@@ -161,10 +161,20 @@ th[data-order=desc]::after{content:" ↓"}
 #sidebar{overflow:hidden}
 #sidebar .app-nav{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#dce0ec transparent}
 #sidebar .app-nav a:focus-visible{outline-offset:-3px}
+@media(min-width:1081px){
+  /* Use the available height before making a short laptop rail scroll.
+     Keep a lower bound for targets when extra modules are registered. */
+  #sidebar .app-nav{display:flex;flex-direction:column;padding-bottom:4px}
+  #sidebar .app-nav small{flex:none}
+  #sidebar .app-nav a{flex:0 1 auto;min-height:28px}
+}
 @media(min-width:1081px) and (max-height:935px){
   .app-nav a{height:clamp(28px,4vh,37px)}
   .app-nav small{margin:8px 12px 2px}
   .room{min-height:46px;margin-block:6px;padding-block:4px}
+}
+@media(min-width:1081px) and (max-height:760px){
+  .app-nav small{margin-top:4px}
 }
 @media(max-width:1080px){.app-nav{padding-bottom:24px}}
 .room-tabs{max-width:1250px;margin:0 auto 20px;display:flex;gap:clamp(13px,2.2vw,30px);border-bottom:1px solid var(--line);overflow:auto;scrollbar-width:thin}

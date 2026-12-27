@@ -70,7 +70,7 @@
   </a>
   {% elif active and active.key in ('open_records','reorganize') %}
   <label class="room" for="{{ 'records-scope' if active.key == 'open_records' else 'reorg-scope' }}" title="切换账号与群">{{ icon("group") }}
-    <span><small>当前账号与群</small><b id="scope-label">选择范围</b></span>{{ icon("down") }}
+    <span id="scope-label">选择范围</span>{{ icon("down") }}
   </label>
   {% elif workbench or governance or scoped %}
   <label class="room" title="切换账号与群">{{ icon("group") }}

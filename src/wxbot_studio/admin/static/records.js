@@ -97,7 +97,10 @@
     });
     var label = (state.groups || []).filter(function (g) { return Number(g.account) === Number(state.account) && Number(g.room) === Number(state.room); })[0];
     var note = $("scope-label");
-    if (note) note.textContent = label ? (label.owner + " · " + label.name) : "未选择";
+    if (note) {
+      note.innerHTML = label ? "<small>" + esc(label.owner || "当前账号") + "</small><b>" + esc(label.name) + "</b>" : "未选择";
+      note.title = label ? (label.owner || "当前账号") + " · " + label.name : "请选择账号与群";
+    }
     if ($("mobile-group")) $("mobile-group").textContent = label ? label.name : "";
     select.disabled = !(state.groups || []).length;
   }

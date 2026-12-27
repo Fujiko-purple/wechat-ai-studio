@@ -18,7 +18,7 @@ class ConsoleNavigation(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         cfg, world = stack.enter_context(sample())
-        cfg.raw["admin"] = {"port": 18895}
+        cfg.raw["admin"] = {"port": 18895, "browse_media": True}
         world.execute("UPDATE groups SET name='摄影社' WHERE scope_id=3")
         world.execute("UPDATE accounts SET display_name='示例助手' WHERE scope_id=2")
         self.client = stack.enter_context(TestClient(create_app(cfg, offline_govern=True),
@@ -117,6 +117,16 @@ class ConsoleNavigation(unittest.TestCase):
                 url = "https://studio.invalid"
                 page.goto(url + "/studio#home")
                 page.locator(".home-heading").wait_for()
+                self.assertTrue(page.locator('.app-nav a[href^="/media"]').is_visible())
+                for height in (720, 768, 850, 936):
+                    page.set_viewport_size({"width": 1366, "height": height})
+                    self.assertTrue(page.locator(".app-nav").evaluate("""nav=>{
+                        const links = [...nav.querySelectorAll("a")];
+                        const bottom = nav.getBoundingClientRect().bottom;
+                        return links.every(a=>a.offsetHeight>=28) &&
+                            links.at(-1).getBoundingClientRect().bottom <= bottom+1;
+                    }"""), height)
+                page.set_viewport_size({"width": 1366, "height": 768})
                 page.locator("#collapse-nav").click()
                 page.locator("body.compact").wait_for()
                 self.assertTrue(page.locator("#mobile-group").is_visible())
@@ -169,7 +179,14 @@ class ConsoleNavigation(unittest.TestCase):
                 page.goto(url + "/records?account=2&room=3")
                 page.locator("#records-scope:enabled").wait_for()
                 self.assertEqual(queries[-1], {"account": 2, "room": 3})
-                self.assertIn("摄影社", page.locator("#scope-label").text_content())
+                self.assertEqual(page.locator("#scope-label b").text_content(), "摄影社")
+                self.assertEqual(page.locator("#scope-label small").text_content(), "示例助手")
+                page.set_viewport_size({"width": 375, "height": 812})
+                page.locator("#menu-toggle").click()
+                page.locator('#sidebar label[for="records-scope"]').click()
+                self.assertFalse(page.locator("#sidebar").is_visible())
+                self.assertTrue(page.locator("#records-scope").evaluate("el=>document.activeElement===el"))
+                page.set_viewport_size({"width": 1366, "height": 768})
                 page.locator('.nav-link[href^="/originals?"]').click()
                 page.locator("#or-content").wait_for()
                 with page.expect_response("**/api/originals/detail"):

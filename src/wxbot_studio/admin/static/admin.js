@@ -292,7 +292,13 @@
     collapse.onclick = () => {compact(!document.body.classList.contains("compact"));revealActive();};
     menu.onclick = () => drawer(true);
     one("#veil").onclick = () => drawer(false);
-    sidebar.onclick = e => { if (e.target.closest("a")) drawer(false); };
+    sidebar.onclick = e => {
+      // The records and reorganization pickers live in the main form.
+      // Release the mobile drawer's inert state before moving focus there.
+      const label = e.target.closest("label.room[for]");
+      if (e.target.closest("a") || label) drawer(false);
+      if (label) document.getElementById(label.htmlFor)?.focus();
+    };
     narrow.addEventListener("change", () => drawer(false));
     one("#skip").onclick = e => { e.preventDefault(); one("#content").focus(); };
     one("#help-toggle").onclick = () => guide.showModal();

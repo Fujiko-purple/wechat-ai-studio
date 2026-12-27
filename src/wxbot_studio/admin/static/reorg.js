@@ -305,8 +305,8 @@
     const s = scopeValue();
     const label = byId("scope-label"), mobile = byId("mobile-group");
     if (label) {
-      label.textContent = s ? s.name + " · " + (s.owner || "账号") : "请选择账号与群";
-      label.title = label.textContent;
+      label.innerHTML = s ? "<small>" + esc(s.owner || "当前账号") + "</small><b>" + esc(s.name) + "</b>" : "请选择账号与群";
+      label.title = s ? (s.owner || "当前账号") + " · " + s.name : "请选择账号与群";
     }
     if (mobile) mobile.textContent = s ? s.name : "";
     AdminUI.setScope?.(s?.account, s?.room);
