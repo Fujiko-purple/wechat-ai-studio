@@ -3,9 +3,37 @@
 {% block styles %}
 <link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/rooms.css?v={{ asset_version }}">
+{% if offline_govern and archive_sync_enabled %}
+<link rel="stylesheet" href="/static/archive-sync.css?v={{ asset_version }}">
+{% endif %}
 {% endblock %}
 {% block content %}
 {% include "_room_tabs.html" %}
+{% if offline_govern and archive_sync_enabled %}
+<details id="archive-sync" class="console-card">
+  <summary>
+    {{ icon("layers") }}<strong>同步群聊</strong>
+    <span id="as-summary">正在查找可读取的群…</span>
+    {{ icon("down") }}
+  </summary>
+  <div class="as-body">
+    <div class="as-status">
+      <div><strong id="as-source">授权来源</strong><span id="as-client"></span></div>
+      <button id="as-reload" type="button" class="text-link">{{ icon("refresh") }}重新发现</button>
+    </div>
+    <div class="as-info" id="as-login"></div>
+    <div class="as-info">仅补入所选群在来源中可读的记录。不会修改来源，也不会触发群回复。</div>
+    <div id="as-error" class="notice-bar" role="alert" hidden></div>
+    <div id="as-result" role="status" hidden>
+      <span id="as-progress"></span>
+      <button type="button" id="as-stop" class="text-link" hidden>停止</button>
+    </div>
+    <input type="search" id="as-find" aria-label="筛选可同步的群" placeholder="搜索账号或群名" autocomplete="off" hidden>
+    <div id="as-groups" class="console-scroll" role="group" aria-label="可读取的群"></div>
+    <div id="as-none" class="as-info" hidden></div>
+  </div>
+</details>
+{% endif %}
 <div id="room-note" class="callout callout-error" role="alert" hidden></div>
 <div id="room-loading" class="empty-state" role="status">正在读取可用的群…</div>
 <div id="room-work" hidden>
@@ -63,5 +91,8 @@
 {% endblock %}
 {% block scripts %}
 <script src="/static/console.js?v={{ asset_version }}"></script>
+{% if offline_govern and archive_sync_enabled %}
+<script src="/static/archive-sync.js?v={{ asset_version }}"></script>
+{% endif %}
 <script src="/static/rooms.js?v={{ asset_version }}"></script>
 {% endblock %}

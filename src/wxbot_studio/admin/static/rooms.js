@@ -363,9 +363,20 @@
   scope.onchange=origin.onchange=()=>refresh();
   $("#ro-reload").onclick=()=>refresh(true);
   window.addEventListener("hashchange",()=>{if(group)refresh(true);});
-  async function open(){
+  async function open(update=false){
     catalog=await request("/api/rooms/open",{});
-    if(!catalog.groups.length){$("#room-loading").textContent="当前没有可用的群。";return;}
+    if(!catalog.groups.length){
+      const panel=$("#archive-sync");
+      if(panel)panel.open=true;
+      $("#room-work").hidden=true;
+      $("#room-loading").hidden=false;
+      scope.replaceChildren();
+      scope.disabled=true;
+      group=null;
+      $("#group-name").textContent="暂无群聊";
+      $("#room-loading").textContent=panel?"本地还没有存档。请在上方选择一个群同步历史。":"当前没有可用的群。";
+      return;
+    }
     const query=new URLSearchParams(location.search);
     let saved;
     try{saved=localStorage.getItem("studio.scope");}catch{}
@@ -374,6 +385,8 @@
     const at=catalog.groups.findIndex(p=>exact?p.account===Number(query.get("account"))&&p.room===Number(query.get("room")):p.account+"/"+p.room===saved);
     scope.value=String(Math.max(0,at));
     scope.disabled=catalog.groups.length<2;
+    // Refresh the picker without closing a detail dialog or resetting a reader's filters.
+    if(update&&group&&at>=0)return;
     if(!AdminUI.offlineGovern){
       $("#ro-origin option[value=recent]").disabled=!catalog.recent;
       if(catalog.recent&&at>=0&&query.get("source")==="recent")origin.value="recent";
@@ -383,5 +396,26 @@
     await refresh();
     if(exact&&at<0)alert("原账号或群不可用，已切回可用群的 Studio 存档。");
   }
-  open().catch(e=>{$("#room-loading").hidden=true;alert(e.message);});
+  const opened=open().catch(e=>{$("#room-loading").hidden=true;alert(e.message);});
+  if(AdminUI.offlineGovern&&$("#archive-sync")){
+    window.mountArchiveSync(async changed=>{
+      await opened;
+      const previous=group;
+      await open(true);
+      const scroll=$("#ro-scroll");
+      if(changed&&previous&&previous===group&&changed.account===group.account&&changed.room===group.room&&
+          page&&!isMembers()&&!active.direction&&!active.query&&!active.actor&&!active.day&&
+          !document.querySelector("dialog[open]")&&scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<8)
+        await refresh(true);
+    },async(account,room)=>{
+      await opened;
+      const i=catalog?.groups.findIndex(p=>p.account===account&&p.room===room)??-1;
+      if(i<0)throw new Error("当前存档中没有找到这个群，请刷新页面后核对。");
+      scope.value=String(i);
+      history.replaceState(null,"","#messages");
+      $("#archive-sync").open=false;
+      await refresh();
+      $("#ro-scroll").focus({preventScroll:true});
+    });
+  }
 })();

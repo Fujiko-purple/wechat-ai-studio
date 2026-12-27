@@ -119,6 +119,9 @@ async def guard(request: Request) -> None:
         if route in _LOCAL:
             return
         action = request.path_params.get("action")
+        if (route == "/api/archive-sync/{action}" and action in {"status", "sync"}
+                and request.app.state.archive_source is not None):
+            return
         if route == "/api/discussions/{action}" and action in {
             "catalogue", "series", "test-order", "replay-series", "find", "open", "later",
             "windows", "topic-runs", "replay",

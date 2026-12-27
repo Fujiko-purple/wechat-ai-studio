@@ -86,7 +86,8 @@ class RegisteredArchive:
         return [
             dict(subject=account["subject"], account_name=account["name"],
                  group_key=gid, group_name=name, binding=account["id"])
-            for account in _registry(self.root) if account["enabled"]
+            for account in _registry(self.root)
+            if account["enabled"] and account["legacy_state"] != "disabled"
             for gid, name in account["groups"]
         ]
 

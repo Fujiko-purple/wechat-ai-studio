@@ -181,6 +181,11 @@ def create_app(
         openapi_url=None,
     )
     app.state.offline_govern = offline_govern
+    app.state.archive_source = None
+    if offline_govern and cfg.get("archive_sync.enabled") is True:
+        from .archive_source import SourceSession, router as archive_router
+        app.state.archive_source = SourceSession(cfg)
+        app.include_router(archive_router)
     app.state.is_stopping = lambda: False
     app.state.runtime = events.RuntimeLog(cfg)
     from ..runtime.observe import Controller
@@ -222,6 +227,7 @@ def create_app(
                 if not offline_govern or key not in offline.HIDDEN_NAV
             ],
             "offline_govern": offline_govern,
+            "archive_sync_enabled": app.state.archive_source is not None,
             "csrf_token": getattr(request.state, "csrf_token", ""),
             "environment": str(cfg.get("app.environment", "local")),
             "show_examples": examples_enabled(cfg),
@@ -325,7 +331,9 @@ def create_app(
     app.state.nav_ready = frozenset(_register_routers(app))
     if offline_govern:
         app.state.nav_ready = app.state.nav_ready - offline.HIDDEN_NAV
-        app.state.runtime.write("管理台", "离线治理模式，消息接入、投递和自动任务均已停用。")
+        app.state.runtime.write("管理台", "离线治理模式，机器人接入、投递和自动任务均已停用。")
+        if app.state.archive_source:
+            app.state.runtime.write("管理台", "群聊管理已开放按群只读同步，未启动自动接收。")
     app.add_middleware(ExampleAssets, show_examples=examples_enabled(cfg))
     app.add_middleware(Monitor, log=app.state.runtime)
     app.add_middleware(SecurityGate, policy=policy)
@@ -346,6 +354,7 @@ def _close_backgrounds(app: FastAPI) -> list[Exception]:
     errors: list[Exception] = []
     for name in (
         "memory_worker", "channels", "media_calendar", "memo_calendar", "calendar", "rehearsal",
+        "archive_source",
     ):
         target = getattr(app.state, name, None)
         closer = getattr(target, "close", None)
