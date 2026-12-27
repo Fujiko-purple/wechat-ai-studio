@@ -76,7 +76,7 @@
   <header class="app-header">
     <button class="quiet" id="menu-toggle" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false">{{ icon("menu") }}</button>
     <h1>{{ '上下文示例' if example else '本轮上下文' if context_view else active.label if active else 'AI Studio' if offline_govern else '示例助手 Studio' }}</h1>
-    {% if offline_govern %}<span class="pill active" title="使用本地存档。不会接收或发送群消息，不运行定时任务。">离线治理</span>
+    {% if offline_govern %}<span class="pill active" title="使用本地存档。不会自动回复或发送群消息，不运行后台任务。">离线治理</span>
     {% elif environment == 'practice' %}<span class="pill active" title="独立演练库，虚构资料。所有修改只在这个演练目录生效。">演练库</span>{% endif %}
     <span id="mobile-group">{{ '虚构示例' if example else '' if workbench or governance or assistant or scoped else '所有账号与群' }}</span>
     <div class="header-actions">
@@ -105,7 +105,11 @@
   <h2 id="guide-title">使用说明</h2>
   {% if offline_govern %}
   <h3>离线治理</h3>
-  <p>先选账号与群，再从「群聊管理」核对存档和成员，或到「知识管家」手动整理。这里不连接微信，不收发群消息，也不运行定时任务。</p>
+  <p>先选账号与群，再从「群聊管理」核对存档和成员，或到「知识管家」手动整理。这里不会自动回复或发送群消息。</p>
+  {% if archive_sync_enabled %}
+  <h3>同步群聊</h3>
+  <p>在「群聊管理」展开「同步群聊」，选择账号下的一个群补入可读记录。同步完成后可按需开启每分钟检查。离开本页即停止检查，已保存的消息可以继续查看。微信运行与最近登录信息仅供核对，不能证明账号在线。</p>
+  {% endif %}
   {% elif environment == 'practice' %}
   <h3>你在独立演练库</h3>
   <p>星桥创作社的消息、作品和成员均为虚构。查看已有任务不消耗模型额度。这里的视图、提案与批准只影响演练库。手动新建 AI 任务仍会使用真实模型，请勿输入私人内容。</p>

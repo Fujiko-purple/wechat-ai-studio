@@ -7,6 +7,7 @@
 - [完整阅读与来源分页](contracts/governance-reading.md) · [执行过程界面](design/governance-reading-timeline.md)
 - [重组试查规模与写锁实测](reports/reorg-trial-cost.md)
 - [接入事件](contracts/access-event.md) · [数据库](contracts/database-schema.md) · [管理台](contracts/studio.md)
+- [发现账号和群、同步存档](runbooks/private-runtime.md#同步群聊) · [只读来源边界](adr/ADR-034-archive-sync.md)
 - [评估工具](../tools/eval/README.md) · [安全边界](../SECURITY.md) · [开发验证](../CONTRIBUTING.md)
 - [用同一份代码评估仓库外的数据副本](runbooks/private-runtime.md)
 

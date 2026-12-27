@@ -887,6 +887,10 @@ last_full_rebuild_at
 | 20 | Member 的 `scope_type='global'` 复合外键 |
 | 25 | FTS 与普通表一致性（`fts_chunks` 等 external-content 维护） |
 
+## 离线存档同步进度
+
+治理工作库中的 `studio_archive_sync` 在首次提交时建立，以来源种类、账号和群为联合主键，保存来源身份摘要、绑定版本、位置和末端锚点、上条消息标识、已核对的本地行号、时间和修订号。发现不建表。工作库事务内校验进度版本，先提交世界库中的消息与 outbox，随后保存进度。中断可去重重放，不推进接收器或投递队列。索引追赶失败可再次检查新增，遇未完成的知识事件不得跳过。备份与恢复须成套包含治理工作库。见 [ADR-034](../adr/ADR-034-archive-sync.md)。
+
 ## Studio 私有配置迁入
 
 适用管理台、搜索服务与本机迁入工具。`world.db.govern.db` 中的 `studio_imports` 以授权账号、种类和版本保存加密的提示词迁移稿。`studio_services` 中的搜索凭据按账号与固定接口隔离，`studio_search` 按版本保存独立设置。`studio_search_cache` 与 `studio_search_counts` 按群身份隔离公开缓存和每日额度。表由 `storage/worklog.py` 的 `CONSOLE` 管理，缺表的早期库读取时按未配置处理。不能反写旧程序、从索引恢复配置或将密文转存为明文。见 [ADR-022](../adr/ADR-022-settings-import-and-search.md)。

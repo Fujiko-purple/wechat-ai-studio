@@ -279,6 +279,8 @@ def main(argv=None) -> int:
         ap.error(str(exc))
     if args.offline_govern:
         print("离线治理已启用。未启动消息接入、投递或自动任务。手动确认治理任务后仍可调用模型。")
+        if app.state.archive_source:
+            print("群聊管理已启用按群只读同步。进入页面发现来源，选择群后才开始导入。")
     ready = sorted(app.state.nav_ready)
     url = (
         "http://"
