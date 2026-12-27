@@ -56,26 +56,33 @@
 <div id="views">
   <div class="v-heading">
     <div class="v-pick">
-      <label for="v-key">{{ icon('layers') }} <span id="v-current">知识视图</span> {{ icon('down') }}
+      <label for="v-key" title="切换知识视图（含已停用）">{{ icon('layers') }}
+        <span id="v-current">知识视图</span><span class="v-all">切换视图</span> {{ icon('down') }}
         <select id="v-key" aria-label="切换知识视图" disabled></select>
       </label>
-      <small id="v-version"></small>
+      <nav id="v-tabs" aria-label="常用视图" hidden></nav>
     </div>
     <div class="v-actions">
+      <a class="btn" href="/views/map" id="v-map" hidden>{{ icon('lineage') }} 知识地图</a>
       <button type="button" id="classification-toggle" class="btn" aria-expanded="false" aria-controls="classification-workspace">分类发布</button>
-      <a class="text-link" href="/originals" id="v-originals">原始资料</a>
-      <a class="btn" href="/views/map" id="v-map">{{ icon('lineage') }} 知识地图</a>
-      {% if show_examples %}<a class="text-link" href="/views/demo">开发示例</a>{% endif %}
-      <a class="text-link" href="/govern?intent=view">{{ icon('spark') }} 请管家设计</a>
-      <a class="btn" href="/wiki">{{ icon('stack') }} 全库检索</a>
       <button id="v-new" class="btn btn-primary" disabled>
         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> 新建视图
       </button>
+      <details id="v-more">
+        <summary class="btn">更多 {{ icon('down') }}</summary>
+        <div class="v-command-list">
+          <p id="v-description"></p>
+          <button type="button" id="v-audit" hidden>{{ icon('lab') }} 抽查分类</button>
+          <button type="button" id="v-log" hidden>{{ icon('clock') }} 历史版本</button>
+          <a href="/govern?intent=view">{{ icon('spark') }} 请管家设计</a>
+          <a href="/originals" id="v-originals">{{ icon('book') }} 原始资料</a>
+          <a href="/wiki">{{ icon('search') }} 全库检索</a>
+          {% if show_examples %}<a href="/views/demo">{{ icon('overview') }} 开发示例</a>{% endif %}
+        </div>
+      </details>
     </div>
   </div>
-  <p id="v-description" class="muted"></p>
   <p id="v-success" role="status" hidden></p>
-  <div id="v-tabs" aria-label="常用视图" hidden></div>
   <div id="v-alert" class="callout callout-error" role="alert" hidden></div>
   <section id="v-ideas" hidden aria-label="管家试分"></section>
   <dialog id="sg-dialog" aria-labelledby="sg-title">
@@ -93,15 +100,12 @@
     <section class="panel" id="v-pane">
       <div id="v-tools" hidden>
         <form id="v-search" autocomplete="off">
-          <label class="v-query">{{ icon('search') }}<input type="search" id="v-q" placeholder="搜索当前视图中的内容" aria-label="搜索当前视图" maxlength="200"><kbd>/</kbd></label>
-          <button class="btn" type="button" id="v-audit" hidden>{{ icon('lab') }} 抽查分类</button>
-          <button class="btn" id="v-settings" type="button">{{ icon('filter') }} 编辑规则</button>
-          <button class="btn" id="v-log" type="button">{{ icon('clock') }} 历史版本</button>
-        </form>
-        <div class="v-meta">
-          <div class="v-total"><span id="v-count" role="status"></span><button type="button" id="v-clear" class="text-link" hidden>清空搜索</button></div>
+          <label class="v-query">{{ icon('search') }}<input type="search" id="v-q" placeholder="搜索当前视图" aria-label="搜索当前视图" maxlength="200"><kbd>/</kbd></label>
+          <button type="button" id="v-clear" class="text-link" hidden>清空搜索</button>
+          <div class="v-total"><span id="v-count" role="status"></span><small id="v-version"></small></div>
           <div id="v-layout" role="group" aria-label="临时切换展示方式"></div>
-        </div>
+          <button class="btn" id="v-settings" type="button">{{ icon('filter') }} 编辑规则</button>
+        </form>
       </div>
       <div id="v-state" hidden></div>
       <div id="v-verification" hidden></div>

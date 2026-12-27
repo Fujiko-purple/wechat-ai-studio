@@ -18,6 +18,10 @@ _ROOT = Path(__file__).resolve().parents[3]
 HIDDEN_NAV = frozenset({"internal", "assistant", "media"})
 
 
+def hidden_nav(cfg: Config) -> frozenset:
+    return HIDDEN_NAV - {"media"} if cfg.get("admin.browse_media") is True else HIDDEN_NAV
+
+
 def check_bind(host: str) -> None:
     value = str(host or "").strip().lower()
     if value == "localhost":
@@ -113,6 +117,12 @@ _LOCAL = {
 
 async def guard(request: Request) -> None:
     route = request.scope["route"].path
+    if request.app.state.cfg.get("admin.browse_media") is True:
+        if request.method in {"GET", "HEAD"} and route == "/media":
+            return
+        if (request.method == "POST" and route == "/api/media/{action}"
+                and request.path_params.get("action") in {"open", "list"}):
+            return
     if request.method in {"GET", "HEAD"} and route in _PAGES:
         return
     if request.method == "POST":

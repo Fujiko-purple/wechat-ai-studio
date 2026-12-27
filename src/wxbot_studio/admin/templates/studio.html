@@ -9,19 +9,8 @@
 <link rel="stylesheet" href="/static/discussions.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/topic-turn.css?v={{ asset_version }}">
 {% endif %}{% endblock %}
-{% block content %}<p role="status">正在连接工作台…</p>{% endblock %}
+{% block content %}<div class="studio-start" role="status">正在读取本群存档…</div>{% endblock %}
 {% block scripts %}
-<template id="art">
-  <svg class="illustration" aria-hidden="true" viewBox="0 0 420 212" preserveAspectRatio="xMaxYMax meet">
-    <circle cx="260" cy="165" r="142" fill="#dfdafe"/><circle cx="260" cy="165" r="120" fill="#d4ceff"/>
-    <path fill="#c4bcff" d="M0 212Q78 158 148 172T310 160Q372 123 420 144V212Z"/>
-    <g transform="translate(134 34) rotate(-10 110 80)"><use href="#whale" width="220" height="160"/></g>
-    <path fill="#a99ff6" d="M44 212Q139 149 226 188Q285 208 350 166Q390 142 420 162V212Z"/>
-    <path fill="#8b80ef" d="M163 212Q196 172 288 195T420 177V212Z"/>
-    <path fill="#fff" d="m116 64 4 11 11 4-11 4-4 11-4-11-11-4 11-4Zm202-42 3 10 10 3-10 3-3 10-3-10-10-3 10-3ZM364 73l2 7 7 2-7 2-2 7-2-7-7-2 7-2Z"/>
-    <g stroke="white" stroke-width="2.5" fill="none" stroke-linecap="round"><circle cx="132" cy="131" r="6"/><circle cx="343" cy="123" r="4"/><path d="M95 187q32-14 58-10m154 5q14-5 36-17m-163 22q8 1 14 4"/></g>
-  </svg>
-</template>
 {% if case_support %}
 <script src="/static/console.js?v={{ asset_version }}"></script>
 {% include "_cases.html" %}

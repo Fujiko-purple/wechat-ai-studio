@@ -64,6 +64,10 @@ window.mountArchiveSync = function (refreshRooms, viewRoom) {
       summary.textContent = !groups.length && !error.hidden ? "来源不可用 · 查看详情" :
         "发现 " + num(groupCount) + " 个群 · 共 " + num(groups.length) + " 项";
     }
+    const panel = $("#archive-sync");
+    panel.classList.toggle("as-active", Boolean(current));
+    panel.classList.toggle("as-problem", !error.hidden);
+    panel.querySelector("summary").title = summary.textContent;
   }
 
   async function discover() {

@@ -28,9 +28,9 @@ def connection(cfg, *, write=False):
     return closing(db.connect(path, readonly=not write))
 
 
-def _legacy_root(cfg, world, owner, source):
+def _legacy_root(cfg, world, owner, source, archive_root=None):
     assets.account(world, owner)
-    base = cfg.base_dir.parent / "wechat-ai-bot-v3"
+    base = archive_root if archive_root is not None else cfg.base_dir.parent / "wechat-ai-bot-v3"
     acct = world.execute("SELECT account_id FROM accounts WHERE scope_id=?", (owner,)).fetchone()[0]
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", acct):
         raise assets.MediaError("原账号标识无法用于定位素材。")
@@ -51,8 +51,8 @@ EXCLUSION_MESSAGES = {
 }
 
 
-def legacy(cfg, world, owner, source, *, diagnostics=None):
-    root = _legacy_root(cfg, world, owner, source)
+def legacy(cfg, world, owner, source, *, diagnostics=None, archive_root=None, self_only=False):
+    root = _legacy_root(cfg, world, owner, source, archive_root)
     found, missing = [], 0
     counts = {key: 0 for key in EXCLUSION_MESSAGES}
     excluded = []
@@ -69,7 +69,11 @@ def legacy(cfg, world, owner, source, *, diagnostics=None):
                 entry["size"] = size
             excluded.append(entry)
     for filename, block, subdir in (("whale.json", "self", "whale"), ("index.json", "group", "")):
+        if self_only and block != "self":
+            continue
         manifest = root / filename
+        if manifest.is_symlink() or not manifest.resolve().is_relative_to(root.resolve()):
+            raise assets.MediaError("原素材清单不在授权目录。")
         if not manifest.is_file() or manifest.stat().st_size > 8 * 1024 * 1024:
             continue
         rows = json.loads(manifest.read_text(encoding="utf-8-sig"))

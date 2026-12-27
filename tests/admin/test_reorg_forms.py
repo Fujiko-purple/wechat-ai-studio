@@ -36,7 +36,8 @@ class ReorgFormsStatic(unittest.TestCase):
                        'id="reorg-trial"', 'id="reorg-trial-title"', 'id="reorg-trial-method"', 'id="reorg-trial-questions"', 'id="reorg-trial-run"', 'id="reorg-trial-status"', 'id="reorg-trial-help"', 'id="reorg-trial-error"', 'id="reorg-trial-result"',
                        'id="reorg-preview-summary"', 'id="reorg-raw-details"', 'id="reorg-preview-out"', 'id="reorg-list-sync-help"'):
             self.assertIn(marker, html, "缺少普通合并/高级计划结构：" + marker)
-        self.assertIn("普通合并", html, "应有普通合并入口标题")
+        self.assertIn('<h3 id="reorg-ordinary-title">合并知识</h3>', html)
+        self.assertIn('<h3 id="reorg-split-title">拆分知识</h3>', html)
         self.assertRegex(html, r'<label[^>]+for="reorg-object-query"[^>]*>[^<]*名称', "按名称选择应有可访问中文标签")
         self.assertRegex(html, r'<details[^>]*(?:reorg-advanced|reorg-json)[^>]*>', "高级 JSON 应保留在折叠高级入口")
         # 高级 JSON 文本域必须仍存在，不以普通表单替换旧入口。

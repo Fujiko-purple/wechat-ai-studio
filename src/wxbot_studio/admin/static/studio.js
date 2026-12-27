@@ -15,8 +15,8 @@ function when(value) {
 }
 const day = t => new Date(t).toISOString().slice(5,10).replace("-", "/");
 const pages = {home:"工作台", records:"回复记录", lab:"检索实验室"};
-const kinds = {chapter:"章节", member:"成员", entity:"词条", work:"作品", meme:"群梗", episode:"事件"};
-const colors = ["#7064e9","#4bbbae","#f5ad64","#7bacef","#ed84ac","#b098ec"];
+const kinds = {chapter:"章节", member:"成员", entity:"词条", work:"作品", meme:"群梗", episode:"事件", record:"通用记录"};
+const colors = ["#3475ea","#20a791","#eca34e","#83b5fa","#d67c9f","#9685d7","#61738d"];
 const empty = text => `<p class="empty">${esc(text)}</p>`;
 const statusBadge = status => {
   const label = {completed:"已生成",failed:"失败",running:"进行中",started:"进行中",cancelled:"已跳过",skipped:"已跳过",blocked:"已拦截"}[status];
@@ -50,7 +50,7 @@ function barChart(rows) {
     ${rows.map(({day:t,count},i)=>{
       const x = 64 + 34 * i, h = count ? Math.max(2, count / top * 108) : 0;
       return `<g><title>${day(t)}　${num(count)} 条</title>
-        <rect x="${x-10}" y="${120-h}" width="20" height="${h}" rx="4" fill="${count===max?"#5e54da":"#aaa3f6"}"/>
+        <rect x="${x-10}" y="${120-h}" width="20" height="${h}" rx="4" fill="${count===max?"#2563eb":"#91b9f6"}"/>
         ${i%2===0 && i<12 || i===13 ? `<text x="${x}" y="145" text-anchor="middle">${day(t)}</text>` : ""}</g>`;
     }).join("")}</svg>`;
 }
@@ -60,7 +60,7 @@ function distribution(o) {
   const list = Object.entries(o.counts).sort((a,b)=>b[1]-a[1]);
   const arcs = list.map(([,count],i)=>{
     const size = 100*count/o.knowledge;
-    const arc = `<circle cx="80" cy="80" r="65" pathLength="100" stroke="${colors[i]}" stroke-width="17" fill="none"
+    const arc = `<circle cx="80" cy="80" r="65" pathLength="100" stroke="${colors[i%colors.length]}" stroke-width="17" fill="none"
       stroke-dasharray="${size - Math.min(size*.12,.55)} 100" stroke-dashoffset="${-offset}" transform="rotate(-90 80 80)"/>`;
     offset += size;
     return arc;
@@ -68,7 +68,7 @@ function distribution(o) {
   return `<div class="distribution">
     <div class="ring"><svg aria-hidden="true" viewBox="0 0 160 160">${arcs.join("")}</svg>
       <div><strong>${num(o.knowledge)}</strong><small>知识条目</small></div>
-    </div><div class="legend">${list.map(([key,n],i)=>`<div><svg width="9" height="9"><circle cx="4.5" cy="4.5" r="4.5" fill="${colors[i]}"/></svg>
+    </div><div class="legend">${list.map(([key,n],i)=>`<div><svg width="9" height="9"><circle cx="4.5" cy="4.5" r="4.5" fill="${colors[i%colors.length]}"/></svg>
       ${esc(kinds[key] || key)} <b>${num(n)}</b></div>`).join("")}</div></div>`;
 }
 
@@ -85,14 +85,17 @@ function searchBox(lab=false) {
     </form>`;
 }
 function home(o) {
-  return `<section class="hero">${$("#art").innerHTML}
-    <div><h2>试查群里的知识</h2>${offlineGovern?
-      `<p>当前使用本地存档，不收发群消息。<a class="text-link" href="/govern?account=${group.account}&amp;room=${group.room}">整理本群知识 ${icon("arrow")}</a></p>`:
-      "<p>查看检索命中了什么，以及哪些材料会进入回复上下文。</p>"}
-    ${searchBox()}${suggestions()}</div>
-    </section>
+  const qs = "?account=" + group.account + "&amp;room=" + group.room;
+  return `<div class="home-heading">
+      <div><h2>${esc(group.name)}</h2><small>${esc(group.owner)} · ${o.last ? "最近消息 "+when(o.last) : "暂无群消息"}</small></div>
+      <div class="toolbar">
+        <a class="btn" href="/rooms${qs}">${icon("records")} 查看群聊</a>
+        <a class="btn" href="/views${qs}">${icon("stack")} 知识库</a>
+        <a class="btn btn-primary" href="/govern${qs}">${icon("bot")} 整理本群知识</a>
+      </div></div>
+    <div class="home-search">${searchBox()}${suggestions()}</div>
     <div class="stats">
-      <section class="panel"><div class="heading"><h2>群聊消息</h2><small>${o.last ? day(o.activity[0].day)+" – "+day(o.activity.at(-1).day)+" · 最后 14 天" : "暂无归档"}</small></div>
+      <section class="panel"><div class="heading"><h2>群聊消息</h2><small>${o.last ? day(o.activity[0].day)+" – "+day(o.activity.at(-1).day)+" · 14 天" : "暂无归档"}</small></div>
       <div class="metric">${num(o.messages)} <small>条已归档</small></div>
       ${o.messages ? barChart(o.activity) : empty("当前群还没有消息")}</section>
       <section class="panel"><div class="heading"><h2>知识分布</h2><small>含可见的共享知识</small></div>
@@ -197,7 +200,7 @@ function matchedViews(views) {
   return `<details id="view-matches">
     <summary>分类辅助匹配「${first}」${views.length>1?"等 "+num(views.length)+" 个视图":""} · 查看依据</summary>
     ${views.map(v=>`<div class="view-hit">
-      <div><a href="/views?view=${esc(encodeURIComponent(v.key))}" class="text-link" title="查看当前视图">${esc(v.name)}</a>
+      <div><a href="/views?account=${group.account}&amp;room=${group.room}&amp;view=${esc(encodeURIComponent(v.key))}" class="text-link" title="查看当前视图">${esc(v.name)}</a>
         <small>v${num(v.version)} · 可辅助查找 ${num(v.total)} 条知识</small></div>
       <small>匹配词　${esc(v.terms.join("、") || "未记录")}</small>
     </div>`).join("")}
@@ -348,7 +351,8 @@ function updateNav() {
 
 function noGroups() {
   if (offlineGovern) {
-    content.innerHTML = empty("存档里还没有可用的群。请核对所选资料库中的账号、群与授权。");
+    content.innerHTML = empty("存档里还没有可用的群。") +
+      '<div class="toolbar"><a class="btn btn-primary" href="/rooms">查看群聊与同步来源</a></div>';
     return;
   }
   content.innerHTML = empty("没有已启用且已关联的群，请检查账号和群的关联设置。")+
@@ -375,12 +379,16 @@ async function render() {
   $("h1").textContent = layout ? "主回复对照" : study ? "同题回答对照" : discussions ? "群聊原题" : pages[current];
   document.title = $("h1").textContent + AdminUI.titleSuffix;
   window.scrollTo(0,0);
-  content.innerHTML = empty("加载中…");
+  // Keep the last successful frame during same-group requests; switching
+  // accounts clears it immediately in choose(). Do not expose stale actions.
+  content.inert = true;
+  content.setAttribute("aria-busy", "true");
   try {
     if (discussions) {
       const root = document.createElement("section");
       root.className="discussions";
       content.replaceChildren(root);
+      content.inert=false;
       await StudioDiscussions.open(root,group,object?decodeURIComponent(object):"",offlineGovern?"":preset||"");
       return;
     }
@@ -388,6 +396,7 @@ async function render() {
       const root = document.createElement("section");
       root.className=study ? "reply-layout study" : "reply-layout";
       content.replaceChildren(root);
+      content.inert=false;
       if (study) await AnswerStudy.open(root, object, preset);
       else await ReplyLayout.open(root, object);
       return;
@@ -432,9 +441,11 @@ async function render() {
       if (ticket!==generation) return;
       overview = o;
       content.innerHTML = current==="home"?home(o):lab();
+      content.inert=false;
       if (prefill) $("#question").focus();
       if (current==="lab" && pending) {
         pending = false;
+        content.removeAttribute("aria-busy");
         await run();
       }
     }
@@ -444,13 +455,18 @@ async function render() {
       if (current==="records") content.insertAdjacentHTML("beforeend", '<a href="#records" class="back-link">返回回复列表</a>');
       if (current==="lab" && id==="object") content.insertAdjacentHTML("beforeend", '<a href="#lab" class="back-link">自行输入问题</a>');
     }
+  } finally {
+    if (ticket === generation) {
+      content.inert = false;
+      content.removeAttribute("aria-busy");
+    }
   }
 }
 
 function choose(i) {
   window.StudioCases?.close();
   group = groups[i];
-  if (location.search) history.replaceState(null,"","/studio?account="+group.account+"&room="+group.room+location.hash);
+  history.replaceState(null,"","/studio?account="+group.account+"&room="+group.room+location.hash);
   AdminUI.setScope(group.account, group.room);
   $("#scope").value = String(i);
   $("#owner").textContent = group.owner || "当前账号";
@@ -462,7 +478,7 @@ function choose(i) {
   draft = query = recordDay = recordStatus = "";
   recent = listScroll = 0;
   page = 1;
-  content.replaceChildren();
+  content.innerHTML = '<div class="studio-start" role="status">正在读取本群存档…</div>';
   render();
 }
 async function start() {

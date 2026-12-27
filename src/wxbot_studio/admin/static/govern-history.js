@@ -1,7 +1,7 @@
 // Explicit room-scoped search. Search terms never become part of the address.
 (() => {
   "use strict";
-  window.browseGovHistory = ({api,host,valid,esc,num,date,status,navigate,message,revoked}) => {
+  window.browseGovHistory = ({api,host,valid,esc,num,date,status,navigate,link,message,revoked}) => {
     const kinds = {member_day:"单日近况",catalog:"现有知识",incremental:"全群增量",range:"按日期"};
     const filters = {all:"全部任务",recover:"有续跑断点",active:"正在运行",broken:"未完整结束",
       suggestions:"有草案",new:"全群增量",range:"按日期",day:"成员近况",knowledge:"仅现有知识"};
@@ -24,7 +24,7 @@
         row.object_title, row.drafts?num(row.drafts)+" 份知识草案":"",
         row.classes?num(row.classes)+" 份分类草案":"", row.recoverable?"有断点":""
       ].filter(Boolean);
-      return `<a href="/govern?run=${encodeURIComponent(row.id)}" data-task="${esc(row.id)}">
+      return `<a href="${esc(link(row.id))}" data-task="${esc(row.id)}">
         <div><b>${esc(row.task)}</b>${status(row)}</div>
         <small>${esc(labels.join(" · "))}</small><small>发起于 ${esc(date(row.created_at))}</small></a>`;
     }

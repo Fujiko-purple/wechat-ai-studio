@@ -1,9 +1,15 @@
 /* records.css · 字段模板与通用记录页面（复用管理台设计变量，无外部依赖） */
-.records-app { display: flex; flex-direction: column; gap: 14px; }
-.records-intro { align-items: flex-start; }
-.records-scopebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; }
+.records-app { --accent:var(--action); display:flex; flex-direction:column; gap:12px; }
+.records-scopebar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.records-scopebar #records-schema-state:empty { display:none; }
 .records-scopebar label { font-weight: 600; white-space: nowrap; }
-.records-scopebar select { min-width: 220px; max-width: 100%; }
+.records-scopebar select { width:min(320px,100%); min-width:0; max-width:100%; }
+@media(max-width:650px){
+  .records-scopebar select{width:calc(100% - 85px)}
+  .records-scopebar .records-spacer{display:none}
+  .records-scopebar a{margin-left:auto}
+  .records-app .records-tab{font-size:13px;padding:7px 5px}
+}
 .records-spacer { flex: 1 1 auto; }
 .records-flash { margin: 0; }
 .records-flash.callout-success { border-color: var(--ok, #2f8f6a); background: color-mix(in srgb, var(--ok, #2f8f6a) 8%, transparent); }
@@ -32,6 +38,11 @@
 .records-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .records-chip { font-size: 0.82em; background: color-mix(in srgb, currentColor 6%, transparent); border-radius: 7px; padding: 2px 6px; max-width: 100%; overflow-wrap: anywhere; }
 .records-empty { color: var(--muted, #667085); padding: 18px 8px; }
+#panel-records:has(#record-list .records-first, #record-list .records-wait) .records-toolbar,
+#record-list:has(.records-empty) + #record-detail:has(> .records-empty:only-child) { display:none; }
+#record-list:has(.records-empty):has(+ #record-detail > .records-empty:only-child) { grid-column:1/-1; text-align:center; }
+#record-list .records-first { display:grid;justify-items:center;gap:8px; }
+.records-first p:first-child { font-size:16px; font-weight:600; color:var(--ink); }
 .records-detail-body h3 { margin-top: 0; overflow-wrap: anywhere; }
 .records-detail-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .records-table { width: 100%; border-collapse: collapse; margin: 10px 0; }

@@ -284,14 +284,14 @@
     if (!scopes.length) { setError("没有已启用的账号与群授权。"); update(); return; }
     if (entry) {
       const i = scopes.findIndex(s => Number(s.account) === entry.account && Number(s.room) === entry.room);
-      if (!entry.account || !entry.room || !entry.draft || i < 0) {
+      if (!entry.account || !entry.room || (entryParams.has("draft") && !entry.draft) || i < 0) {
         els.scope.value = ""; setError("工作稿链接的账号、群或草稿无效，或授权已失效；请选择有权使用的范围。"); update(); return;
       }
       els.scope.value = String(i);
       const expectedGen = scopeGen + 1;
       await switchScope();
       // A→B→A is still a different visit: never load an old entry after a user's switch.
-      if (scopeGen === expectedGen) await loadDraft(entry.draft);
+      if (entry.draft && scopeGen === expectedGen) await loadDraft(entry.draft);
       return;
     }
     let remembered = ""; try { remembered = localStorage.getItem("studio.scope") || ""; } catch {}
@@ -303,6 +303,13 @@
     const gen = ++scopeGen;
     resetForScope();
     const s = scopeValue();
+    const label = byId("scope-label"), mobile = byId("mobile-group");
+    if (label) {
+      label.innerHTML = s ? "<small>" + esc(s.owner || "当前账号") + "</small><b>" + esc(s.name) + "</b>" : "请选择账号与群";
+      label.title = s ? (s.owner || "当前账号") + " · " + s.name : "请选择账号与群";
+    }
+    if (mobile) mobile.textContent = s ? s.name : "";
+    AdminUI.setScope?.(s?.account, s?.room);
     els.list.replaceChildren();
     update();
     if (!s) { listSeq++; return; }
@@ -789,9 +796,9 @@
   }
   function ordinaryModeLockReason(mode){
     const state = mergeState; if (!state) return "";
-    if (state.external) return "高级计划区已有独立输入、旧稿或复合操作，已原样保留，普通合并/拆分不会覆盖；请确认“新建/清空”后才能使用普通编辑器。";
+    if (state.external) return "高级计划已保留，普通合并或拆分不会覆盖它。要重新选择，请先重置计划。";
     const active = ordinaryActiveMode(); if (!active || active === mode) return "";
-    return mode === "split" ? "当前已有普通合并计划或选择，普通拆分不会覆盖；请先点击“新建/清空普通拆分”并确认重置合并后再操作。" : "当前已有普通拆分计划或选择，普通合并不会覆盖；请先点击“新建/清空普通合并”并确认重置拆分后再操作。";
+    return mode === "split" ? "当前合并选择已保留，拆分不会覆盖它。要改做拆分，请点“新建拆分”。" : "当前拆分选择已保留，合并不会覆盖它。要改做合并，请点“新建合并”。";
   }
   function setSharedGeneratedPlan(text, mode){
     const state = mergeState; if (!state) return;
@@ -844,7 +851,7 @@
     const text = els.plan.value;
     const external = !!(state && state.external); const modeLock = external ? "" : ordinaryModeLockReason("merge");
     box.hidden = !external && !modeLock;
-    if (external) box.textContent = "高级计划区当前有独立输入、旧稿或复合操作（已原样保留，普通合并不会覆盖）。普通控件已暂停；请继续在高级 JSON 中编辑，或点击“新建/清空普通合并”并确认替换。";
+    if (external) box.textContent = "高级计划已保留，合并不会覆盖它。可以在下方继续编辑，或点“新建合并”确认替换。";
     else box.textContent = modeLock || "";
   }
   function updateOrdinaryControls(){
@@ -883,8 +890,9 @@
   function mergeActionPrerequisiteReasons(item, action){ const intrinsic = mergeIntrinsicReasons(item); return mergeCandidateReasons(item, action).filter(x => intrinsic.indexOf(x) < 0); }
   function renderMergeObjects(){
     const state = mergeState, box = byId("reorg-object-list"); if (!state || !box) return;
+    box.setAttribute("aria-busy",String(state.loading === true));
     if (!state.items.length) {
-      box.innerHTML = state.loading ? "<p class=muted>正在查找可合并对象…</p>" : (state.loaded ? "<p class=muted>没有符合条件的可合并对象；请调整名称或类型后重试。</p>" : "");
+      box.innerHTML = !state.loading && state.loaded ? "<p class=muted>没有符合条件的知识，请调整名称或类型后重试。</p>" : "";
       return;
     }
     box.innerHTML = state.items.map(item => {
@@ -898,7 +906,7 @@
         (intrinsic.length ? "<span class=\"reorg-object-badge\">不可选</span>" : "<span class=\"reorg-object-badge\">可合并</span>") + "</div>" +
         (item.subtitle ? "<p>" + esc(item.subtitle) + "</p>" : "") +
         "<p>来源 " + esc(counts.sources == null ? 0 : counts.sources) + " · 别名 " + esc(counts.aliases == null ? 0 : counts.aliases) + " · 关系 " + esc(counts.links == null ? 0 : counts.links) + " · 子项 " + esc(counts.children == null ? 0 : counts.children) + "</p>" +
-        (reasons.length ? "<p class=reorg-object-warning role=status>" + esc(Array.from(new Set(reasons)).join("；")) + "</p>" : "") +
+        (reasons.length ? "<p class=\"" + (reasons.length === 1 && reasons[0] === "请先选择保留对象" ? "reorg-prerequisite" : "reorg-object-warning") + "\">" + esc(reasons.join("；")) + "</p>" : "") +
         "<div class=reorg-object-actions><button type=button class=\"btn\" data-merge-action=\"retain\" data-object-id=\"" + id + "\" data-object-version=\"" + esc(item.version) + "\"" + (retainReasons.length ? " disabled" : "") + ">" + (isRetain ? "当前保留对象" : "设为保留对象") + "</button>" +
         "<button type=button class=\"btn\" data-merge-action=\"absorb\" data-object-id=\"" + id + "\" data-object-version=\"" + esc(item.version) + "\"" + (absorbReasons.length ? " disabled" : "") + ">" + (isAbsorb ? "已加入并入对象" : "设为并入对象") + "</button></div></article>";
     }).join("");
@@ -927,11 +935,11 @@
       state.total = Number(data.total == null ? state.items.length : data.total);
       state.page = Number(data.page == null ? pageNo : data.page); state.pages = Math.max(1, Number(data.pages == null ? 1 : data.pages));
       state.more = !!data.more; state.nextPage = data.next_page == null ? null : Number(data.next_page); state.loaded = true; state.loading = false;
-      setListStatus("共 " + state.total + " 个可合并对象；第 " + state.page + " / " + state.pages + " 页。选择对象后会再核实详情与版本。");
+      setListStatus("共 " + state.total + " 个可合并对象");
       renderMergeObjects(); renderMergePager(); updateOrdinaryControls();
     } catch (e) {
       if (seq !== mergeListSeq || gen !== scopeGen || state !== mergeState) return;
-      state.loading = false; renderMergePager(); if (state.external) { renderMergeObjects(); updateOrdinaryControls(); return; } setListStatus("对象查询未完成，请稍后重试。"); setMergeInlineError(msg(e)); updateOrdinaryControls();
+      state.loading = false; renderMergeObjects(); renderMergePager(); if (state.external) { updateOrdinaryControls(); return; } setListStatus("对象查询未完成，请稍后重试。"); setMergeInlineError(msg(e)); updateOrdinaryControls();
     }
   }
 
@@ -1203,7 +1211,7 @@
   }
   function resetOrdinaryMergeExplicit(){
     const state = mergeState; if (!state) return; const text = els.plan.value;
-    if (text.trim() && !window.confirm("高级计划区已有内容（可能是旧稿、普通合并或普通拆分复合计划）。确认清空并重建普通编辑？原高级内容不会保留。")) return;
+    if (text.trim() && !window.confirm("确认清空当前计划和选择？未保存的编辑将丢失，已保存的工作稿不受影响。")) return;
     const hadText = text.trim().length > 0; mergeDetailSeq++; splitDetailSeq++;
     state.retain = null; state.absorbs = []; state.choices = newMergeChoices(); state.hints = {sources:[],links:[]}; clearSharedGeneratedPlan();
     clearSplitSelectionState();
@@ -1257,7 +1265,7 @@
     if (!splitSupportedKind(item.object_type)) reasons.push(splitUnsupportedMessage(item.object_type));
     return reasons;
   }
-  function splitCandidateReasons(item){ const reasons = splitIntrinsicCandidateReasons(item); if (splitState && splitState.source) reasons.push("已选择拆分来源；更换来源请先点击“新建/清空普通拆分”并确认重置"); return Array.from(new Set(reasons)); }
+  function splitCandidateReasons(item){ const reasons = splitIntrinsicCandidateReasons(item); if (splitState && splitState.source) reasons.push("已选择拆分来源；更换来源请先点击“新建拆分”并确认重置"); return Array.from(new Set(reasons)); }
   function renderSplitObjects(){
     const state = splitState, box = byId("reorg-split-list"); if (!state || !box) return;
     if (!state.items.length) { box.innerHTML = state.loading ? "<p class=muted>正在查找可拆来源…</p>" : (state.loaded ? "<p class=muted>没有符合条件的可拆来源；请调整名称或类型后重试。</p>" : ""); return; }
@@ -1284,7 +1292,7 @@
       if (seq !== splitListSeq || gen !== scopeGen || state !== splitState) return;
       if (!data || typeof data !== "object" || (data.account_scope_id != null && Number(data.account_scope_id) !== Number(s.account)) || (data.group_scope_id != null && Number(data.group_scope_id) !== Number(s.room))) throw new Error("对象列表范围与当前账号/群不一致，已忽略。");
       state.items = Array.isArray(data.items) ? data.items.slice() : []; state.total = Number(data.total == null ? state.items.length : data.total); state.page = Number(data.page == null ? pageNo : data.page); state.pages = Math.max(1, Number(data.pages == null ? 1 : data.pages)); state.more = !!data.more; state.nextPage = data.next_page == null ? null : Number(data.next_page); state.loaded = true; state.loading = false;
-      setSplitListStatus("共 " + state.total + " 个可拆来源候选；第 " + state.page + " / " + state.pages + " 页。选择来源后会再次核实详情、版本与可定位原文。"); renderSplitObjects(); renderSplitPager();
+      setSplitListStatus("共 " + state.total + " 个可拆来源候选"); renderSplitObjects(); renderSplitPager();
     } catch (e) { if (seq !== splitListSeq || gen !== scopeGen || state !== splitState) return; state.loading = false; renderSplitPager(); setSplitListStatus("拆分来源查询未完成，请稍后重试。"); setSplitInlineError(msg(e)); }
   }
 
@@ -1362,7 +1370,7 @@
   }
   function updateSplitGuard(){
     const box = byId("reorg-split-guard"); if (!box) return;
-    if (mergeState && mergeState.external) { box.hidden = false; box.textContent = "高级计划区当前有独立输入、旧稿或复合操作（已原样保留，普通拆分不会覆盖）。普通拆分控件已暂停；请继续在高级 JSON 中编辑，或点击“新建/清空普通拆分”并确认重置。"; return; }
+    if (mergeState && mergeState.external) { box.hidden = false; box.textContent = "高级计划已保留，拆分不会覆盖它。可以在下方继续编辑，或点“新建拆分”确认替换。"; return; }
     const lock = ordinaryModeLockReason("split"); box.hidden = !lock; box.textContent = lock || "";
   }
   function updateSplitControls(){
@@ -1390,7 +1398,7 @@
   async function pickSplitSource(id){
     const state = splitState, sel = splitSelectorReady(), s = scopeValue(); if (!state || !sel || !s || !splitRoot()) return;
     const lock = ordinaryModeLockReason("split"); if (lock) { setSplitInlineError(lock); return; }
-    if (state.source) { setSplitInlineError("已选择拆分来源；如需更换，请先点击“新建/清空普通拆分”并确认重置。"); return; }
+    if (state.source) { setSplitInlineError("已选择拆分来源；如需更换，请先点击“新建拆分”并确认重置。"); return; }
     const item = state.items.find(x => Number(x.object_id) === Number(id)); if (!item) return;
     const blocked = splitCandidateReasons(item); if (blocked.length) { setSplitInlineError(blocked.join("；")); return; }
     const gen = scopeGen, seq = ++splitDetailSeq; setSplitInlineError(""); setSplitListStatus("正在核实拆分来源详情、版本与原文范围…");
@@ -1474,8 +1482,20 @@
   els.scope.onchange = async () => {
     const s = scopeValue();
     try { localStorage.setItem("studio.scope", s ? s.account + "/" + s.room : ""); } catch {}
+    if (typeof history === "object") {
+      history.replaceState(null, "", s ? "/reorganize?account=" + s.account + "&room=" + s.room : "/reorganize");
+    }
+    if (returnLink) returnLink.hidden = !s || s.account !== entry.account || s.room !== entry.room;
     await switchScope();
   };
+  [["reorg-object-query", "reorg-object-search"], ["reorg-split-query", "reorg-split-search"]].forEach(([input, button]) => {
+    byId(input)?.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        byId(button).click();
+      }
+    });
+  });
   els.preview.onclick = doPreview; byId("reorg-save").onclick = doSave; els.submit.onclick = doSubmit; els.abandon.onclick = doAbandon; byId("reorg-refresh").onclick = reload;
   els.list.addEventListener("click", e => { const t = e.target; if (!t || !t.closest) return; const retry = t.closest("[data-retry-sync]"); if (retry) { if (!retry.disabled) retryChangesetSync(Number(retry.getAttribute("data-retry-sync"))); return; } const syncRefresh = t.closest("[data-sync-refresh]"); if (syncRefresh) { if (!syncRefresh.disabled) refreshSyncStatus(Number(syncRefresh.getAttribute("data-sync-refresh"))); return; } const b = t.closest("button"); if (!b || busy) return; if (b.dataset.load) loadDraft(b.dataset.load); else if (b.dataset.comp) doCompensate(Number(b.dataset.comp)); });
   const mergeRootEl = mergeRoot();

@@ -20,6 +20,7 @@ from ..runtime import archive, room_controls
 from ..storage import worklog, db
 from ..storage.jobs import current_ms
 from . import data_discussions as discussions
+from . import sticker_previews
 from .data import db_path, open_readonly
 from .data_studio import StudioError, groups
 from .data_assistant import _ticket, _confirm
@@ -112,6 +113,8 @@ class Reader:
         self.base = (
             f"SELECT rowid AS pos,{self.columns} FROM messages WHERE {self.group}=?"
         )
+        self.has_images = self.archived and worklog.exists(world, "media_message_refs")
+        self.stickers = {}
         self.verified = {v["wxid"]: v for v in member_actors(world, scope).values()}
 
     def clean(self, text):
@@ -184,6 +187,25 @@ class Reader:
             return "nickname"
         return "verified" if sender in self.verified else "unlinked"
 
+    def _image_url(self, message):
+        # Never interpret user text, sticker names or file paths as a media link.
+        if not self.has_images:
+            return ""
+        # A disabled explicit binding still supersedes any historic filename.
+        row = self.world.execute(
+            """SELECT CASE WHEN a.enabled=1 THEN a.id ELSE '' END
+               FROM media_message_refs r LEFT JOIN media_assets a
+               ON a.account_scope_id=r.account_scope_id AND a.id=r.asset_id
+               WHERE r.account_scope_id=? AND r.group_scope_id=? AND r.msg_uid=?
+               ORDER BY a.enabled DESC,r.created_at,a.id LIMIT 1""",
+            (self.target.account, self.target.room, message["msg_uid"]),
+        ).fetchone()
+        if row is None:
+            row = sticker_previews.resolve(self.world, self.target, message, self.stickers)
+        if row and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", row[0]):
+            return f"/api/media/{self.target.account}/{row[0]}/image"
+        return ""
+
     def _card(self, r, *, query="", offset=None):
         view = visible(r["content"])
         body = self.clean(view.text) or "〔非文字消息〕"
@@ -217,6 +239,7 @@ class Reader:
             actor=self.actor(sender),
             tag=label,
             kind=r["msg_type"],
+            image_url=self._image_url(r),
             text=body[start:end],
             start=start,
             end=end,
@@ -293,6 +316,10 @@ class Reader:
             older=older,
             newer=newer,
             zone=str(self.zone),
+            # The message list need not wait for an all-speaker aggregation.
+            total=(self.world.execute(
+                "SELECT count(*) FROM messages WHERE group_scope_id=?", (self.target.room,)
+            ).fetchone()[0] if self.archived else None),
             latest=(
                 self.source.execute(
                     f"SELECT max({self.at}) FROM messages WHERE {self.group}=?",
@@ -446,6 +473,8 @@ def dispatch(cfg, action, body):
                 keys,
                 ZoneInfo(cfg.get("app.timezone", "Asia/Shanghai")),
             )
+            if reader.has_images and action != "members":
+                reader.stickers = sticker_previews.read(cfg)
             if action == "messages":
                 return reader.messages(body)
             if action == "detail":

@@ -339,7 +339,7 @@ function findButtonByText(root, text) {
 
 // ───────────────────────── 静态页面夹具 ─────────────────────────
 const REORG_HTML = "<div id=\"reorg-page\" class=\"reorg-page\">\n  <button class=\"btn\" type=\"button\" id=\"reorg-refresh\">刷新变更集</button>\n  <div class=\"panel reorg-scope\"><label for=\"reorg-scope\">账号与群</label><select id=\"reorg-scope\" aria-label=\"选择账号与群\"></select><small id=\"reorg-scope-note\"></small></div>\n  <div id=\"reorg-error\" class=\"callout callout-error\" role=\"alert\" hidden></div>\n  <div id=\"reorg-status\" role=\"status\" aria-live=\"polite\"></div>\n  <section class=\"panel\"><h2>变更集计划</h2><input type=\"hidden\" id=\"reorg-draft-id\"><input type=\"hidden\" id=\"reorg-revision\">\n    <textarea id=\"reorg-plan\" spellcheck=\"false\" rows=\"20\"></textarea>\n    <div class=\"reorg-actions\"><button class=\"btn\" type=\"button\" id=\"reorg-preview\">预览影响</button><button class=\"btn\" type=\"button\" id=\"reorg-save\">保存草稿</button><button class=\"btn btn-primary\" type=\"button\" id=\"reorg-submit\" disabled>送交审核</button><button class=\"btn\" type=\"button\" id=\"reorg-abandon\" hidden>放弃草稿</button></div>\n    <pre id=\"reorg-preview-out\" class=\"reorg-pre\" tabindex=\"0\"></pre></section>\n  <section class=\"panel\"><h2>本范围变更集</h2><div id=\"reorg-list\"><p class=\"empty\">正在加载…</p></div></section>\n</div>";
-const RECORDS_HTML = "<div class=\"records-app\" id=\"records-app\" data-initial-record=\"\">\n  <h2>字段与记录 <small id=\"records-scope-note\">正在加载账号与群…</small></h2>\n  <div class=\"records-scopebar\"><label for=\"records-scope\">账号与群</label><select id=\"records-scope\" aria-label=\"账号与群\" disabled></select><span id=\"records-schema-state\"></span><a href=\"/inbox?view=pending\" id=\"records-pending-link\">待审提案</a></div>\n  <div id=\"records-flash\" class=\"callout records-flash\" role=\"status\" aria-live=\"polite\" hidden></div>\n  <div class=\"records-tabs\" role=\"tablist\">\n    <button type=\"button\" role=\"tab\" class=\"records-tab is-active\" data-tab=\"records\" aria-selected=\"true\">通用记录</button>\n    <button type=\"button\" role=\"tab\" class=\"records-tab\" data-tab=\"templates\" aria-selected=\"false\">字段模板</button>\n    <button type=\"button\" role=\"tab\" class=\"records-tab\" data-tab=\"classes\" aria-selected=\"false\">分类合并与拆分</button>\n    <button type=\"button\" role=\"tab\" class=\"records-tab\" data-tab=\"pending\" aria-selected=\"false\">待审提案</button>\n  </div>\n  <section class=\"records-panel\" id=\"panel-records\" role=\"tabpanel\">\n    <input id=\"record-search\" type=\"search\"><select id=\"record-status-filter\"><option value=\"\">全部状态</option><option value=\"active\">有效</option><option value=\"archived\">已归档</option></select>\n    <button type=\"button\" class=\"btn btn-primary\" id=\"record-new\" disabled>新建记录提案</button>\n    <div id=\"record-list\"></div><div id=\"record-detail\"></div>\n  </section>\n  <section class=\"records-panel\" id=\"panel-templates\" role=\"tabpanel\" hidden>\n    <button type=\"button\" id=\"template-new\">新建模板提案</button><div id=\"template-list\"></div>\n    <div id=\"template-editor\"><h3 id=\"template-editor-title\">模板编辑</h3><div id=\"template-meta\"></div>\n      <textarea id=\"template-definition\" spellcheck=\"false\" rows=\"18\"></textarea>\n      <input id=\"template-rationale\" type=\"text\" maxlength=\"500\">\n      <button type=\"button\" id=\"template-preview\">预览发布影响</button><button type=\"button\" id=\"template-submit\" disabled>提交发布提案</button><button type=\"button\" id=\"template-retire\" hidden>停用模板</button><button type=\"button\" id=\"template-history-btn\" hidden>刷新历史</button>\n      <div id=\"template-preview-result\" hidden></div><div id=\"template-history\"></div>\n    </div>\n  </section>\n  <section class=\"records-panel\" id=\"panel-classes\" role=\"tabpanel\" hidden>\n    <div class=\"pane\"><select id=\"merge-target\"></select><div id=\"merge-sources\"></div><textarea id=\"merge-definition\"></textarea><input id=\"merge-rationale\" type=\"text\">\n      <button type=\"button\" id=\"merge-preview\">预览合并影响</button><button type=\"button\" id=\"merge-submit\" disabled>提交合并提案</button><div id=\"merge-result\" hidden></div></div>\n    <div class=\"pane\"><select id=\"split-source\"></select><select id=\"split-source-status\"><option value=\"retired\">停用</option><option value=\"active\">保持启用</option></select>\n      <textarea id=\"split-source-definition\"></textarea><textarea id=\"split-new-definitions\"></textarea><input id=\"split-rationale\" type=\"text\">\n      <button type=\"button\" id=\"split-preview\">预览拆分影响</button><button type=\"button\" id=\"split-submit\" disabled>提交拆分提案</button><div id=\"split-result\" hidden></div></div>\n    <div><select id=\"history-class\"></select><button type=\"button\" id=\"class-history-btn\">查看历史</button></div><div id=\"class-history\"></div>\n  </section>\n  <section class=\"records-panel\" id=\"panel-pending\" role=\"tabpanel\" hidden><div id=\"pending-list\"></div></section>\n</div>";
+const RECORDS_HTML = "<div class=\"records-app\" id=\"records-app\" data-initial-record=\"\">\n  <h2>字段与记录 <small id=\"scope-label\">正在加载账号与群…</small></h2>\n  <div class=\"records-scopebar\"><label for=\"records-scope\">账号与群</label><select id=\"records-scope\" aria-label=\"账号与群\" disabled></select><span id=\"records-schema-state\"></span><a href=\"/inbox?view=pending\" id=\"records-pending-link\">待审提案</a></div>\n  <div id=\"records-flash\" class=\"callout records-flash\" role=\"status\" aria-live=\"polite\" hidden></div>\n  <div class=\"records-tabs\" role=\"tablist\">\n    <button type=\"button\" role=\"tab\" class=\"records-tab is-active\" data-tab=\"records\" aria-selected=\"true\">通用记录</button>\n    <button type=\"button\" role=\"tab\" class=\"records-tab\" data-tab=\"templates\" aria-selected=\"false\">字段模板</button>\n    <button type=\"button\" role=\"tab\" class=\"records-tab\" data-tab=\"classes\" aria-selected=\"false\">分类合并与拆分</button>\n    <button type=\"button\" role=\"tab\" class=\"records-tab\" data-tab=\"pending\" aria-selected=\"false\">待审提案</button>\n  </div>\n  <section class=\"records-panel\" id=\"panel-records\" role=\"tabpanel\">\n    <input id=\"record-search\" type=\"search\"><select id=\"record-status-filter\"><option value=\"\">全部状态</option><option value=\"active\">有效</option><option value=\"archived\">已归档</option></select>\n    <button type=\"button\" class=\"btn btn-primary\" id=\"record-new\" disabled>新建记录提案</button>\n    <div id=\"record-list\"></div><div id=\"record-detail\"></div>\n  </section>\n  <section class=\"records-panel\" id=\"panel-templates\" role=\"tabpanel\" hidden>\n    <button type=\"button\" id=\"template-new\">新建模板提案</button><div id=\"template-list\"></div>\n    <div id=\"template-editor\"><h3 id=\"template-editor-title\">模板编辑</h3><div id=\"template-meta\"></div>\n      <textarea id=\"template-definition\" spellcheck=\"false\" rows=\"18\"></textarea>\n      <input id=\"template-rationale\" type=\"text\" maxlength=\"500\">\n      <button type=\"button\" id=\"template-preview\">预览发布影响</button><button type=\"button\" id=\"template-submit\" disabled>提交发布提案</button><button type=\"button\" id=\"template-retire\" hidden>停用模板</button><button type=\"button\" id=\"template-history-btn\" hidden>刷新历史</button>\n      <div id=\"template-preview-result\" hidden></div><div id=\"template-history\"></div>\n    </div>\n  </section>\n  <section class=\"records-panel\" id=\"panel-classes\" role=\"tabpanel\" hidden>\n    <div class=\"pane\"><select id=\"merge-target\"></select><div id=\"merge-sources\"></div><textarea id=\"merge-definition\"></textarea><input id=\"merge-rationale\" type=\"text\">\n      <button type=\"button\" id=\"merge-preview\">预览合并影响</button><button type=\"button\" id=\"merge-submit\" disabled>提交合并提案</button><div id=\"merge-result\" hidden></div></div>\n    <div class=\"pane\"><select id=\"split-source\"></select><select id=\"split-source-status\"><option value=\"retired\">停用</option><option value=\"active\">保持启用</option></select>\n      <textarea id=\"split-source-definition\"></textarea><textarea id=\"split-new-definitions\"></textarea><input id=\"split-rationale\" type=\"text\">\n      <button type=\"button\" id=\"split-preview\">预览拆分影响</button><button type=\"button\" id=\"split-submit\" disabled>提交拆分提案</button><div id=\"split-result\" hidden></div></div>\n    <div><select id=\"history-class\"></select><button type=\"button\" id=\"class-history-btn\">查看历史</button></div><div id=\"class-history\"></div>\n  </section>\n  <section class=\"records-panel\" id=\"panel-pending\" role=\"tabpanel\" hidden><div id=\"pending-list\"></div></section>\n</div>";
 
 function createReorgScene(options) {
   options = options || {};
@@ -398,7 +398,7 @@ function recordsSnapshot(scene) {
   const g = id => scene.doc.getElementById(id);
   const flash = g("records-flash");
   return {
-    scope: g("records-scope").value, note: g("records-scope-note").textContent, list: g("record-list").textContent,
+    scope: g("records-scope").value, note: g("scope-label").textContent, list: g("record-list").textContent,
     detail: g("record-detail").textContent.slice(0, 300), flashHidden: flash.hidden, flash: flash.textContent,
     templateDefinition: g("template-definition").value, templatePreviewHidden: g("template-preview-result").hidden,
     templateSubmitDisabled: g("template-submit").disabled, templateHistory: g("template-history").textContent,
@@ -1047,7 +1047,7 @@ scenario("records_record_get_late_success_and_failure_ignored_after_scope_switch
   excludes(snap.detail, "甲群旧记录原题", "旧范围迟到的 record_get 成功响应不得渲染进当前详情");
   excludes(snap.detail, "编辑这条记录", "旧范围记录不得被当作当前可编辑记录");
   eq(snap.scope, "2/22", "迟到记录成功后仍在乙群"); includes(snap.list, "乙记录一", "乙群列表未被旧记录覆盖");
-  eq(scene.replaced.length, 0, "旧范围记录的地址栏更新不得发生；实际=" + fmt(scene.replaced));
+  deepEq(scene.replaced, ["/records?account=2&room=22"], "仅切群更新地址，迟到记录不能污染地址栏");
   // 乙群发起读取后在途，切回甲群，迟到的失败也不得在当前范围弹出。
   click(scene.doc.querySelector('[data-record-id="301"]'));
   const getB = pendingOne(scene, "/api/records/record_get");
@@ -1062,7 +1062,7 @@ scenario("records_record_get_late_success_and_failure_ignored_after_scope_switch
   assert(snap.flashHidden || snap.flash.indexOf("乙群旧读取已无权访问") < 0, "旧范围 record_get 迟到的失败不得显示在当前范围\n     flashHidden=" + snap.flashHidden + " flash=" + fmt(snap.flash));
   includes(snap.list, "甲A新目录记录", "切回甲群后列表正常");
   excludes(snap.detail, "乙记录一", "乙群记录详情不得残留");
-  eq(scene.replaced.length, 0, "过期 record_get 不得改写地址栏；实际=" + fmt(scene.replaced));
+  deepEq(scene.replaced, ["/records?account=2&room=22", "/records?account=1&room=11"], "过期 record_get 不得改写地址栏");
 });
 
 scenario("records_record_open_rapid_clicks_only_latest_selection_applies", async () => {
@@ -1080,7 +1080,7 @@ scenario("records_record_open_rapid_clicks_only_latest_selection_applies", async
   const snap = recordsSnapshot(scene);
   includes(snap.detail, "记录二已选中", "先点击的记录一迟到不能覆盖记录二详情");
   excludes(snap.detail, "记录一迟到旧题", "旧记录详情不得显示");
-  deepEq(scene.replaced, ["/records?record_id=102"], "地址栏只应由最后选中的记录更新");
+  deepEq(scene.replaced, ["/records?account=1&room=11&record_id=102"], "地址栏只应由最后选中的记录更新");
 });
 
 scenario("records_template_preview_edit_during_flight_preserves_edit_and_blocks_submit", async () => {
@@ -1654,7 +1654,7 @@ scenario("records_open_record_in_flight_typing_preserves_edit_and_stays_on_origi
   await recordsOpenRecord(scene, 101, recordInfo(101, "原题一"));
   const title = scene.doc.getElementById("record-title");
   setInput(title, "先修改但未提交");
-  deepEq(scene.replaced, ["/records?record_id=101"], "首次打开只更新一次地址栏");
+  deepEq(scene.replaced, ["/records?account=1&room=11&record_id=101"], "首次打开只更新一次地址栏");
   click(scene.doc.querySelector('[data-record-id="102"]'));
   const req = pendingOne(scene, "/api/records/record_get");
   eq(req.body.record_id, 102, "点击记录二发出读取 102");
@@ -1664,7 +1664,7 @@ scenario("records_open_record_in_flight_typing_preserves_edit_and_stays_on_origi
   eq(title.value, "载入二返回前继续写字", "在途编辑不得被迟到的 record_get 响应覆盖");
   let snap = recordsSnapshot(scene);
   includes(snap.detail, "原题一", "仍停留在原记录一的表单"); excludes(snap.detail, "记录二迟到标题", "迟到载入不得把详情切到记录二");
-  deepEq(scene.replaced, ["/records?record_id=101"], "被编辑代次淘汰的载入响应不得更新地址栏");
+  deepEq(scene.replaced, ["/records?account=1&room=11&record_id=101"], "被编辑代次淘汰的载入响应不得更新地址栏");
   eq(title.value, "载入二返回前继续写字", "输入仍在");
 });
 
@@ -1791,7 +1791,7 @@ scenario("records_quiet_refresh_redraw_preserves_inflight_edits_across_panels", 
   const splitEdit = [classDef("安静刷新在途继续编辑的拆分新类")];
   setInput(scene.doc.getElementById("split-new-definitions"), pretty(splitEdit));
   setSelect(scene.doc.getElementById("split-source-status"), "retired");
-  deepEq(JSON.parse(JSON.stringify(scene.storage.dump())), { "wxbot.records.scope": "1/11" }, "仅保存范围选择，不把编辑稿写进存储");
+  deepEq(JSON.parse(JSON.stringify(scene.storage.dump())), { "studio.scope": "1/11" }, "仅保存范围选择，不把编辑稿写进存储");
   quiet.resolve(CAT_A_NEW);
   await flush(5);
   const snap = recordsSnapshot(scene);

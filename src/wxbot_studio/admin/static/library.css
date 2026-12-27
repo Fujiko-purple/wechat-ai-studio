@@ -18,7 +18,7 @@
 .library .library-meta select{padding:3px 6px;border:0;background:none;color:var(--muted);font-size:13px;min-height:0}
 .library-meta a,.library-fields a,.library-book-head>div>a,.library-turn a{color:var(--action)}
 .library [data-results]{transition:opacity .14s ease}
-.library [aria-busy=true]{opacity:.58;pointer-events:none}
+.library [aria-busy=true]{cursor:progress;pointer-events:none}
 .library .pagination{margin-top:22px}
 .library .empty-state{grid-column:1/-1;width:100%}
 

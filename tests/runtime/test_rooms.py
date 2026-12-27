@@ -64,6 +64,35 @@ class Rooms(unittest.TestCase):
         f.begin()
         f.poll()
 
+    def test_images_require_a_local_binding_for_this_account_and_message(self):
+        from io import BytesIO
+        from PIL import Image
+        from wxbot_studio.ontology import media_assets
+
+        f = self.f
+        self.seed(2)
+        owner, room = f.target.account, f.target.room
+        image = BytesIO()
+        Image.new("RGB", (3, 3), "blue").save(image, format="PNG")
+        asset = media_assets.add(f.world, owner, image.getvalue(), dict(
+            name="演示", kind="image", block="group", tags=[], description="", enabled=True,
+        ))["id"]
+        uid = f.world.execute("SELECT msg_uid FROM messages WHERE source_local_id='same-0'").fetchone()[0]
+        media_assets.bind_message(f.world, owner, room, uid, asset)
+        first = self.api("messages", query="其他内容0")["rows"][0]
+        second = self.api("messages", query="准备第1件")["rows"][0]
+        self.assertEqual(first["image_url"], f"/api/media/{owner}/{asset}/image")
+        self.assertEqual(self.api("detail", ref=first["ref"])["image_url"], first["image_url"])
+        self.assertFalse(second["image_url"])
+        self.assertFalse(self.api("messages", "recent")["rows"][0]["image_url"])
+        f.world.execute("UPDATE media_assets SET enabled=0 WHERE id=?", (asset,))
+        self.assertFalse(self.api("detail", ref=first["ref"])["image_url"])
+        f.world.execute("INSERT INTO scopes VALUES(77,'account','synthetic-other','')")
+        f.world.execute("INSERT INTO accounts VALUES(77,'account','synthetic-other','wxid_other','乙',1,'','')")
+        f.world.execute("INSERT INTO account_groups VALUES(77,?,'active',1,'')", (room,))
+        f.world.execute("UPDATE media_assets SET enabled=1, account_scope_id=77 WHERE id=?", (asset,))
+        self.assertFalse(self.api("detail", ref=first["ref"])["image_url"])
+
     def test_order_is_stable_under_same_second_inserts_and_around(self):
         self.seed()
         for kind in ("archive", "recent"):

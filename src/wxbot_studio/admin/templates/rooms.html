@@ -8,41 +8,41 @@
 {% endif %}
 {% endblock %}
 {% block content %}
-{% include "_room_tabs.html" %}
-{% if offline_govern and archive_sync_enabled %}
-<details id="archive-sync" class="console-card">
-  <summary>
-    {{ icon("layers") }}<strong>同步群聊</strong>
-    <span id="as-summary">正在查找可读取的群…</span>
-    {{ icon("down") }}
-  </summary>
-  <div class="as-body">
-    <div class="as-status">
-      <div><strong id="as-source">授权来源</strong><span id="as-client"></span></div>
-      <button id="as-reload" type="button" class="text-link">{{ icon("refresh") }}重新发现</button>
+<div id="room-surface">
+  <div id="ro-mast" class="{{ 'ro-offline' if offline_govern else 'ro-live' }}">
+    {% include "_room_tabs.html" %}
+    <div class="ro-caption">
+      <div class="ro-switch">
+        <h2 id="room-title"></h2>{{ icon("down") }}
+        <select id="ro-scope" aria-label="选择当前账号和群" disabled></select>
+      </div>
+      <span id="room-description"></span>
     </div>
-    <div class="as-info" id="as-login"></div>
-    <div class="as-info">仅补入所选群在来源中可读的记录。不会修改来源，也不会触发群回复。</div>
-    <div id="as-error" class="notice-bar" role="alert" hidden></div>
-    <div id="as-result" role="status" hidden>
-      <span id="as-progress"></span>
-      <button type="button" id="as-stop" class="text-link" hidden>停止</button>
-    </div>
-    <input type="search" id="as-find" aria-label="筛选可同步的群" placeholder="搜索账号或群名" autocomplete="off" hidden>
-    <div id="as-groups" class="console-scroll" role="group" aria-label="可读取的群"></div>
-    <div id="as-none" class="as-info" hidden></div>
-  </div>
-</details>
-{% endif %}
-<div id="room-note" class="callout callout-error" role="alert" hidden></div>
-<div id="room-loading" class="empty-state" role="status">正在读取可用的群…</div>
-<div id="room-work" hidden>
-  <div class="page-intro">
-    <div><h2 id="room-title"></h2><p id="room-description"></p></div>
+    {% if offline_govern and archive_sync_enabled %}
+    <details id="archive-sync">
+      <summary class="btn" aria-label="同步群聊"><strong>同步<span>群聊</span></strong>{{ icon("down") }}</summary>
+      <div class="as-body">
+        <div class="as-status">
+          <div><strong id="as-source">授权来源</strong><span id="as-summary">正在发现群聊…</span></div>
+          <button id="as-reload" type="button" class="text-link">{{ icon("refresh") }}重新发现</button>
+        </div>
+        <div class="as-info"><span id="as-client"></span><span id="as-login"></span></div>
+        <div class="as-info">只同步所选群的可读消息，不修改来源，不触发回复。</div>
+        <div id="as-error" class="notice-bar" role="alert" hidden></div>
+        <div id="as-result" role="status" hidden>
+          <span id="as-progress"></span>
+          <button type="button" id="as-stop" class="text-link" hidden>停止</button>
+        </div>
+        <input type="search" id="as-find" aria-label="筛选可同步的群" placeholder="搜索账号或群名" autocomplete="off" hidden>
+        <div id="as-groups" class="console-scroll" role="group" aria-label="可读取的群"></div>
+        <div id="as-none" class="as-info" hidden></div>
+      </div>
+    </details>
+    {% endif %}
     <div class="ro-source">
       {% if offline_govern %}
       <input type="hidden" id="ro-origin" value="archive">
-      <a id="ro-govern" class="btn btn-primary" href="/govern">{{ icon("bot") }}整理本群知识</a>
+      <a id="ro-govern" class="btn" href="/govern" aria-label="整理本群知识" title="整理本群知识">整理<span>知识</span></a>
       {% else %}
       <button type="button" id="ro-policy" class="btn">回复规则</button>
       <select id="ro-origin" aria-label="消息来源">
@@ -50,37 +50,44 @@
       </select>
       <button type="button" id="ro-delta" class="btn" hidden>{{ icon("layers") }}核对增量</button>
       {% endif %}
-      <button type="button" id="ro-reload" class="btn">{{ icon("refresh") }}刷新</button>
+      <button type="button" id="ro-reload" class="btn" title="刷新" aria-label="刷新">{{ icon("refresh") }}<span>刷新</span></button>
     </div>
   </div>
-  <section id="ro-chat" class="ro-panel" aria-label="群消息">
-    <form id="ro-filter">
-      <label>{{ icon("search") }}<input type="search" id="ro-text" aria-label="搜索消息" placeholder="搜群友说过的话" maxlength="100" autocomplete="off"></label>
-      <button type="button" class="btn" id="ro-more" aria-expanded="false" aria-controls="ro-who ro-day">{{ icon("filter") }}筛选</button>
-      <select id="ro-who" aria-label="按发言者筛选"><option value="">全部发言者</option></select>
-      <input type="date" min="1970-01-01" max="9998-12-31" aria-label="按日期筛选" id="ro-day">
-      <button type="submit" class="btn-primary">查找</button><button type="reset" class="text-link">清除</button>
-    </form>
-    <div class="ro-nav"><button id="ro-older" class="text-link">{{ icon("up") }}更早</button>
-      <span id="ro-range" role="status"></span>
-      <button id="ro-newer" class="text-link">更晚{{ icon("down") }}</button>
-    </div>
-    <div id="ro-scroll" tabindex="0" aria-label="按时间排列的发言"><div id="ro-list"></div></div>
-    <div class="ro-tail"><span id="ro-hint"></span><button class="text-link" id="ro-back" hidden>返回查找结果</button>
-      <button class="text-link" id="ro-latest">{{ icon("down") }}最新消息</button>
-    </div>
-  </section>
-  <section id="ro-members" class="ro-panel" aria-label="群成员" hidden>
-    <aside>
-      <div class="ro-head">
-        <label>{{ icon("search") }}<input type="search" id="ro-person" placeholder="搜索昵称或曾用名" aria-label="搜索群成员" autocomplete="off" maxlength="80"></label>
-        <div><select id="ro-status" aria-label="按身份筛选"><option value="">所有发言者</option><option value="verified">可核对本人</option><option value="other">身份待核对</option></select>
-        <select id="ro-sort" aria-label="排列群成员"><option value="time">最近发言</option><option value="count">发言最多</option></select></div>
+  <div id="room-note" class="callout callout-error" role="alert" hidden></div>
+  <div id="room-loading" class="empty-state" role="status">正在读取可用的群…</div>
+  <div id="room-work" hidden>
+    <section id="ro-chat" class="ro-panel" aria-label="群消息">
+      <div class="ro-tools">
+        <form id="ro-filter">
+          <label>{{ icon("search") }}<input type="search" id="ro-text" aria-label="搜索消息" placeholder="搜索群消息" maxlength="100" autocomplete="off"></label>
+          <button type="button" class="btn" id="ro-more" aria-expanded="false" aria-controls="ro-who ro-day">{{ icon("filter") }}筛选</button>
+          <select id="ro-who" aria-label="按发言者筛选"><option value="">全部发言者</option></select>
+          <input type="date" min="1970-01-01" max="9998-12-31" aria-label="按日期筛选" id="ro-day">
+          <button type="submit" class="btn">查找</button><button type="reset" class="text-link" hidden>清除</button>
+        </form>
+        <div class="ro-nav">
+          <span id="ro-hint"></span>
+          <button class="text-link" id="ro-back" hidden>返回查找结果</button>
+          <button id="ro-older" class="text-link">{{ icon("up") }}更早</button>
+          <span id="ro-range" role="status"></span>
+          <button id="ro-newer" class="text-link">更晚{{ icon("down") }}</button>
+          <button class="text-link" id="ro-latest" aria-label="最新消息">最新</button>
+        </div>
       </div>
-      <div id="ro-people" role="group" aria-label="成员列表"></div>
-    </aside>
-    <div id="ro-person-info" tabindex="-1"></div>
-  </section>
+      <div id="ro-scroll" tabindex="0" aria-label="按时间排列的发言"><div id="ro-list"></div></div>
+    </section>
+    <section id="ro-members" class="ro-panel" aria-label="群成员" hidden>
+      <aside>
+        <div class="ro-head">
+          <label>{{ icon("search") }}<input type="search" id="ro-person" placeholder="搜索昵称或曾用名" aria-label="搜索群成员" autocomplete="off" maxlength="80"></label>
+          <div><select id="ro-status" aria-label="按身份筛选"><option value="">所有发言者</option><option value="verified">可核对本人</option><option value="other">身份待核对</option></select>
+          <select id="ro-sort" aria-label="排列群成员"><option value="time">最近发言</option><option value="count">发言最多</option></select></div>
+        </div>
+        <div id="ro-people" role="group" aria-label="成员列表"></div>
+      </aside>
+      <div id="ro-person-info" tabindex="-1"></div>
+    </section>
+  </div>
 </div>
 <dialog id="ro-dialog" class="console-dialog" aria-labelledby="ro-heading">
   <div class="console-dialog-head"><h2 id="ro-heading"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div>

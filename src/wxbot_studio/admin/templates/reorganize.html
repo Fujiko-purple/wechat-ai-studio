@@ -3,32 +3,41 @@
 {% block styles %}<link rel="stylesheet" href="/static/reorg.css?v={{ asset_version }}">{% endblock %}
 {% block content %}
 <div id="reorg-page" class="reorg-page">
-  <div class="page-intro"><div><h2>知识重组工作区</h2><p>用固定的合并/拆分变更集整理知识：预览冲突与去向，保存草稿，送交人工审核。这里不会直接应用正式改动；批准仍在待审核完成。</p></div><button class="btn" type="button" id="reorg-refresh">刷新变更集</button></div>
-  <div class="panel reorg-scope"><label for="reorg-scope">账号与群</label><select id="reorg-scope" aria-label="选择账号与群"></select><small id="reorg-scope-note"></small></div>
+  <div class="reorg-scope">
+    <label for="reorg-scope">账号与群</label>
+    <select id="reorg-scope" aria-label="选择账号与群"></select>
+    <small id="reorg-scope-note">合并和拆分需人工批准才生效</small>
+    <a class="text-link reorg-mobile-jump" href="#reorg-review">预览与送审</a>
+    <a class="text-link reorg-mobile-jump" href="#reorg-history">重组记录</a>
+  </div>
   <div id="reorg-error" class="callout callout-error" role="alert" hidden></div>
   <div id="reorg-status" role="status" aria-live="polite"></div>
   <div class="reorg-grid">
-    <section class="panel">
-      <h2>变更集计划</h2>
-      <p class="muted">用普通合并或普通拆分按类型和名称选择对象，界面绑定当前版本并生成同一份现有计划；预览、保存和送审后先显示普通中文摘要，完整原始回执在折叠高级详情中查看。高级 JSON 保留给旧稿、复合操作或精确编辑，所有计划由服务端严格校验。</p>
+    <section class="reorg-editor" aria-label="重组计划">
       <section id="reorg-ordinary-merge" class="reorg-ordinary" aria-labelledby="reorg-ordinary-title">
-        <div class="reorg-ordinary-head"><div><h3 id="reorg-ordinary-title">普通合并（单组同类型）</h3><p class="muted">按对象类型和名称选择保留对象与并入对象；界面绑定当前对象版本并生成下方现有计划交预览、保存和送审。受限、截断、空壳或不兼容对象不可选，不要求手写编号、版本或 JSON。</p></div><button type="button" class="btn" id="reorg-ordinary-reset">新建/清空普通合并</button></div>
+        <div class="reorg-ordinary-head">
+          <h3 id="reorg-ordinary-title">合并知识</h3>
+          <p class="muted">先选保留对象，再选要并入的同类对象。</p>
+          <button type="button" class="text-link" id="reorg-ordinary-reset" title="清空当前选择，重新合并">新建合并</button>
+        </div>
         <div id="reorg-ordinary-guard" class="callout notice reorg-ordinary-guard" role="status" hidden></div>
         <div class="reorg-ordinary-search">
-          <div class="reorg-field"><label for="reorg-object-query">按名称查找可合并对象</label><input id="reorg-object-query" type="search" maxlength="100" placeholder="输入名称或短摘要" autocomplete="off"></div>
+          <div class="reorg-field"><label for="reorg-object-query">名称或摘要</label><input id="reorg-object-query" type="search" maxlength="100" placeholder="输入名称或短摘要" autocomplete="off"></div>
           <div class="reorg-field"><label for="reorg-object-type">对象类型</label><select id="reorg-object-type" aria-label="按对象类型筛选可合并对象"><option value="">全部可合并类型</option></select></div>
           <button type="button" class="btn" id="reorg-object-search">查找对象</button>
         </div>
-        <div id="reorg-object-list-status" class="muted" role="status" aria-live="polite"></div>
+        <div class="reorg-results-head">
+          <div id="reorg-object-list-status" class="muted" role="status" aria-live="polite">正在读取可合并的知识…</div>
+          <div class="reorg-pager"><button type="button" class="btn" id="reorg-object-prev" disabled>上一页</button><span id="reorg-object-page" role="status"></span><button type="button" class="btn" id="reorg-object-next" disabled>下一页</button></div>
+        </div>
         <div id="reorg-object-list" class="reorg-object-list" role="list" aria-label="可合并对象候选"></div>
-        <div class="reorg-pager"><button type="button" class="btn" id="reorg-object-prev" disabled>上一页</button><span id="reorg-object-page" role="status"></span><button type="button" class="btn" id="reorg-object-next" disabled>下一页</button></div>
         <div id="reorg-ordinary-error" class="callout callout-error" role="alert" hidden></div>
         <div class="reorg-merge-selection">
           <div><h4>保留对象</h4><div id="reorg-merge-retain" class="reorg-selected-box" aria-live="polite">尚未选择保留对象。</div></div>
-          <div><h4>并入对象（与保留对象同类型）</h4><div id="reorg-merge-absorb-list" class="reorg-selected-box" aria-live="polite">尚未选择并入对象。</div></div>
+          <div><h4>并入对象</h4><div id="reorg-merge-absorb-list" class="reorg-selected-box" aria-live="polite">尚未选择并入对象。</div></div>
         </div>
         <div class="reorg-merge-details">
-          <h4>业务字段差异与处理方式</h4><div id="reorg-merge-fields" class="reorg-diff-list"></div>
+          <h4>字段差异</h4><div id="reorg-merge-fields" class="reorg-diff-list"></div>
           <h4>来源去向</h4><div id="reorg-merge-sources" class="reorg-diff-list"></div>
           <h4>别名去向</h4><div id="reorg-merge-aliases" class="reorg-diff-list"></div>
           <h4>关系去向</h4><div id="reorg-merge-links" class="reorg-diff-list"></div>
@@ -36,12 +45,16 @@
         </div>
       </section>
       <section id="reorg-ordinary-split" class="reorg-ordinary reorg-ordinary-split" aria-labelledby="reorg-split-title">
-        <div class="reorg-ordinary-head"><div><h3 id="reorg-split-title">普通拆分（单组同类）</h3><p class="muted">按名称选择完整可拆来源，编辑多个同类型新部分的字段，并各自勾选本群原消息整条或片段。首版支持实体、梗、话题、作品与章节等常规对象；成员不推定身份，通用记录当前不支持，均明确标注不可用。</p></div><button type="button" class="btn" id="reorg-split-reset">新建/清空普通拆分</button></div>
+        <div class="reorg-ordinary-head">
+          <h3 id="reorg-split-title">拆分知识</h3>
+          <p class="muted">从一条知识拆出多条，分别指定原文。成员和通用记录暂不支持。</p>
+          <button type="button" class="text-link" id="reorg-split-reset" title="清空当前选择，重新拆分">新建拆分</button>
+        </div>
         <div id="reorg-split-guard" class="callout notice reorg-ordinary-guard" role="status" hidden></div>
         <div class="reorg-ordinary-search">
-          <div class="reorg-field"><label for="reorg-split-query">按名称查找可拆来源</label><input id="reorg-split-query" type="search" maxlength="100" placeholder="输入名称或短摘要" autocomplete="off"></div>
+          <div class="reorg-field"><label for="reorg-split-query">名称或摘要</label><input id="reorg-split-query" type="search" maxlength="100" placeholder="输入名称或短摘要" autocomplete="off"></div>
           <div class="reorg-field"><label for="reorg-split-type">来源类型</label><select id="reorg-split-type" aria-label="按来源类型筛选可拆对象"><option value="">全部可拆类型</option></select></div>
-          <button type="button" class="btn" id="reorg-split-search">查找可拆来源</button>
+          <button type="button" class="btn" id="reorg-split-search">查找来源</button>
         </div>
         <div id="reorg-split-list-status" class="muted" role="status" aria-live="polite"></div>
         <div id="reorg-split-list" class="reorg-object-list" role="list" aria-label="可拆来源候选"></div>
@@ -63,33 +76,41 @@
       </section>
       <input type="hidden" id="reorg-draft-id"><input type="hidden" id="reorg-revision">
       <details id="reorg-advanced-json" class="reorg-advanced">
-        <summary>高级：直接编辑重组计划 JSON（保留旧稿、复合操作或精确编辑）</summary>
+        <summary>高级编辑 · 计划 JSON</summary>
         <label for="reorg-plan">计划 JSON</label>
         <textarea id="reorg-plan" spellcheck="false" rows="20" aria-describedby="reorg-plan-help"></textarea>
-        <small id="reorg-plan-help">JSON 操作由服务端严格校验：只使用 merge / split 固定字段。界面普通合并/拆分生成的同一份计划可以继续在这里查看或手工编辑；手工改动或载入旧稿后，普通控件会暂停并保留原高级内容，直到明确确认替换。页面默认显示普通中文摘要，完整原始 JSON 在本区下方的折叠高级详情中查看。</small>
+        <small id="reorg-plan-help">支持 merge 和 split。载入旧稿或手工编辑后，普通编辑器暂停，确认清空才会替换计划。</small>
       </details>
+    </section>
+    <div class="reorg-side">
+    <section class="panel" id="reorg-review">
+      <h2>预览与送审</h2>
+      <p class="muted">先预览影响并保存草稿，送审后由人工批准。</p>
       <div class="reorg-actions"><button class="btn" type="button" id="reorg-preview">预览影响</button><button class="btn" type="button" id="reorg-save">保存草稿</button><button class="btn btn-primary" type="button" id="reorg-submit" disabled>送交审核</button><button class="btn" type="button" id="reorg-abandon" hidden>放弃草稿</button></div>
-      <section id="reorg-trial" class="reorg-trial" aria-labelledby="reorg-trial-title">
-        <h3 id="reorg-trial-title">同题试查（本地对象入选对照）</h3>
-        <p id="reorg-trial-method" class="muted">说明：试查只在隔离临时副本上运行普通本地检索，比较重组后仍有效的本地目标对象是否进入候选。它仅反映本地对象入选情况，不是模型评分，也不代表回答质量或收益保证。</p>
-        <label for="reorg-trial-questions">试查问题（每行一个，最多12条，每条最多1000字）</label>
-        <textarea id="reorg-trial-questions" rows="4" spellcheck="false" aria-describedby="reorg-trial-method reorg-trial-help"></textarea>
-        <div class="reorg-trial-actions"><button type="button" class="btn" id="reorg-trial-run" disabled>运行同题试查</button><span id="reorg-trial-status" class="muted" role="status" aria-live="polite"></span></div>
-        <small id="reorg-trial-help">评估目标由服务端根据当前计划自动推导，无需手写对象编号；试查不会修改正式知识库或索引。只有成功计分的试查问题才会绑定当前稿，供保存或送审携带并由服务端回显实际结果。</small>
-        <div id="reorg-trial-error" class="callout callout-error" role="alert" hidden></div>
-        <section id="reorg-trial-result" class="reorg-trial-result" aria-live="polite" hidden></section>
-      </section>
       <section id="reorg-preview-summary" class="reorg-receipt" aria-label="预览与回执中文摘要" aria-live="polite" hidden></section>
       <details id="reorg-raw-details" class="reorg-advanced reorg-raw-receipt" hidden>
         <summary>高级：查看预览/回执原始 JSON</summary>
         <pre id="reorg-preview-out" class="reorg-pre" tabindex="0" aria-label="原始预览或回执 JSON"></pre>
       </details>
+      <section id="reorg-trial" class="reorg-trial" aria-labelledby="reorg-trial-title">
+        <h3 id="reorg-trial-title">同题试查</h3>
+        <p id="reorg-trial-method" class="muted">在本地副本比较重组前后的命中，不修改正式库，不评估回答质量。</p>
+        <label for="reorg-trial-questions">每行一个问题，最多 12 行，每行 1,000 字</label>
+        <textarea id="reorg-trial-questions" rows="3" spellcheck="false" aria-describedby="reorg-trial-method reorg-trial-help"></textarea>
+        <div class="reorg-trial-actions"><button type="button" class="btn" id="reorg-trial-run" disabled>运行同题试查</button><span id="reorg-trial-status" class="muted" role="status" aria-live="polite"></span></div>
+        <small id="reorg-trial-help">仅将成功计分的问题随当前稿保存或送审。</small>
+        <div id="reorg-trial-error" class="callout callout-error" role="alert" hidden></div>
+        <section id="reorg-trial-result" class="reorg-trial-result" aria-live="polite" hidden></section>
+      </section>
     </section>
-    <section class="panel">
-      <h2>本范围变更集</h2>
-      <p id="reorg-list-sync-help" class="muted">正式结果与检索索引同步状态分开显示：已应用或已补偿的正式结果不会因索引同步失败而改变；仅服务端标记可重试时显示“重试同步”，不会重复审批。同步状态需手动刷新，不自动轮询。</p>
+    <section class="panel" id="reorg-history">
+      <div class="reorg-history-head"><h2>本群重组记录</h2><button class="text-link" type="button" id="reorg-refresh">刷新变更集</button></div>
+      <details class="reorg-history-help"><summary>生效与索引同步</summary>
+        <p id="reorg-list-sync-help" class="muted">索引同步失败不会撤销已批准的改动。可手动刷新状态，出现“重试同步”时可安全重试，无需重复审批。</p>
+      </details>
       <div id="reorg-list"><p class="empty">正在加载…</p></div>
     </section>
+    </div>
   </div>
 </div>
 {% endblock %}

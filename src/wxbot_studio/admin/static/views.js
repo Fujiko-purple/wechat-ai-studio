@@ -12,7 +12,10 @@
   const icon = key => `<svg class="icon" aria-hidden="true"><use href="#${key}"/></svg>`;
   const symbols = {cards:"home",list:"menu",timeline:"clock"};
   const keyOf = group => group.account + "/" + group.room;
-  const path = key => key ? "/views?view=" + encodeURIComponent(key) : "/views";
+  const scopedUrl = (url, params = {}) => url + "?" + new URLSearchParams({
+    account:group.account, room:group.room, ...params
+  });
+  const path = key => scopedUrl("/views", key ? {view:key} : {});
   const api = (name, body = {}) => AdminUI.api("/api/views/" + name, {method:"POST",
     json:{...body,account:group.account,room:group.room}});
   const message = err => typeof err.payload?.error==="string" ? err.payload.error : "暂时无法连接，请刷新核对当前版本后再试。";
@@ -84,6 +87,7 @@
   function reset() {
     ++serial;
     ideas.dispose();
+    pendingView(false);
     $("space").hidden=false;
     clearTimeout(timer);
     current = shown = edit = null;
@@ -96,6 +100,8 @@
     $("map").hidden = true;
     $("version").textContent = "";
     $("description").textContent = "";
+    $("log").hidden = $("audit").hidden = true;
+    $("more").open = false;
     $("success").hidden = true;
     $("success").textContent = "";
     $("tools").hidden = $("state").hidden = true;
@@ -115,6 +121,7 @@
       $("results").replaceChildren();
       id("scope").disabled = $("key").disabled = $("new").disabled = true;
       group = catalog = null;
+      AdminUI.setScope(null,null);
     } else if (!shown) {
       $("results").innerHTML = '<p class="empty">请重新选择视图，或检查当前账号与群。</p>';
     }
@@ -126,6 +133,7 @@
     $("error").textContent = "";
     $("error").hidden = true;
     $("confirm").textContent = button;
+    $("confirm").disabled = false;
     modalAction = fn;
     $("dialog").showModal();
   }
@@ -150,7 +158,8 @@
       $("confirm").disabled = !modalAction && $("dialog").open;
     }
   };
-  $("dialog").onclose = () => { $("confirm").disabled = false; modalAction = null; };
+  // A queued close event from the last prompt may arrive after the next one opens.
+  $("dialog").onclose = () => { if (!$("dialog").open) modalAction = null; };
   function leave(fn) {
     if (sending) return;
     if (!dirty) return fn();
@@ -176,11 +185,25 @@
       views.forEach(v=>list.append(new Option(v.name,v.key)));
       select.append(list);
     }
-    select.disabled = !catalog.views.length;
+    select.disabled = false;
     $("tabs").hidden = false;
-    $("tabs").innerHTML = `<a href="/views?ideas=1" data-ideas>${icon("spark")}<span>管家试分</span></a>` + live.map(v=>`<a href="${esc(path(v.key))}" data-switch="${esc(v.key)}" title="${esc(v.name)}">
-      ${icon(symbols[v.layout] || "stack")}<span>${esc(v.name)}</span></a>`).join("");
+    $("tabs").innerHTML = live.map(v=>`<a href="${esc(path(v.key))}" data-switch="${esc(v.key)}" title="${esc(v.name)}">
+      <span>${esc(v.name)}</span></a>`).join("") +
+      `<a href="${esc(scopedUrl("/views",{ideas:1}))}" data-ideas>${icon("spark")}<span>管家试分</span></a>`;
     $("new").disabled = false;
+  }
+  function markTab(key) {
+    const strip = $("tabs");
+    for (const a of strip.querySelectorAll("a")) {
+      if (key && (a.dataset.switch || ":ideas")===key) a.setAttribute("aria-current","page");
+      else a.removeAttribute("aria-current");
+    }
+    // Scroll only the horizontal strip, leaving the reader's place untouched.
+    const active = strip.querySelector("[aria-current]");
+    if (!active) return;
+    const item = active.getBoundingClientRect(), bounds = strip.getBoundingClientRect();
+    if (item.right > bounds.right) strip.scrollLeft += item.right - bounds.right;
+    else if (item.left < bounds.left) strip.scrollLeft += item.left - bounds.left;
   }
   function ideaHeading() {
     $("space").hidden=true;
@@ -188,9 +211,9 @@
     $("current").textContent="管家试分";
     $("map").hidden=false;
     $("map").target="_self";
+    $("map").href=scopedUrl("/views/map");
     $("map").innerHTML=icon("lineage")+" 知识地图";
-    $("tabs").querySelector("[data-ideas]").setAttribute("aria-current","page");
-    for (const a of $("tabs").querySelectorAll("[data-switch]")) a.removeAttribute("aria-current");
+    markTab(":ideas");
     document.title="管家试分"+AdminUI.titleSuffix;
   }
   function heading() {
@@ -202,12 +225,12 @@
       "v" + current.version + (current.archived ? " · 已停用" : "") : "";
     $("description").textContent = shown?.definition.description || "";
     document.title = name + AdminUI.titleSuffix;
-    $("tabs").querySelectorAll("a").forEach(a=>{
-      if (a.dataset.switch && a.dataset.switch===key) a.setAttribute("aria-current","page");
-      else a.removeAttribute("aria-current");
-    });
+    markTab(key);
   }
   function safeTarget(row) {
+    if (Number.isSafeInteger(row.id) && row.id > 0 && row.href === "/records?record_id=" + row.id) {
+      return esc(scopedUrl("/records",{record_id:row.id}));
+    }
     return /^\/(?:wiki\/[1-9]\d*|bookshelf\/[1-9]\d*(?:\?chapter=[1-9]\d*)?)$/.test(row.href)
       ? row.href : "/wiki/" + Number(row.id);
   }
@@ -216,16 +239,17 @@
       <use href="#vista-${n%5}"/></svg>`;
   }
   const nameOf = row => esc(row.title || "未命名");
-  const reason = row => row.reason ? `<small class="v-reason" title="${esc(row.reason)}">${esc(row.reason)}</small>` : "";
+  const reason = row => row.reason && row.reason!=="符合视图条件" ?
+    `<small class="v-reason" title="${esc(row.reason)}">${esc(row.reason)}</small>` : "";
   function field(row,key) {
     const v = row.values?.[key];
     return v !== "" && v != null ? String(v) : "—";
   }
   function groupRows(rows,layout,fields) {
     if (layout==="list") {
-      return `<div class="v-table"><table><thead><tr><th>名称</th>${fields.map(f=>`<th>${esc(label(catalog.fields,f))}</th>`).join("")}</tr></thead>
+      return `<div class="v-table"><table><thead><tr><th>名称</th>${fields.map(f=>`<th data-column="${esc(f)}">${esc(label(catalog.fields,f))}</th>`).join("")}</tr></thead>
         <tbody>${rows.map(row=>`<tr><th scope="row"><a href="${safeTarget(row)}">${nameOf(row)}</a>${reason(row)}</th>
-          ${fields.map(f=>`<td data-caption="${esc(label(catalog.fields,f))}"><span title="${esc(field(row,f))}">${esc(field(row,f))}</span></td>`).join("")}</tr>`).join("")}
+          ${fields.map(f=>`<td data-column="${esc(f)}" data-caption="${esc(label(catalog.fields,f))}"><span title="${esc(field(row,f))}">${esc(field(row,f))}</span></td>`).join("")}</tr>`).join("")}
         </tbody></table></div>`;
     }
     const gallery = layout==="cards";
@@ -244,8 +268,8 @@
     $("log").hidden = !!edit || !current;
     $("settings").hidden = !!edit || !current || current.archived || current.latest!==current.version;
     if ($("audit")) $("audit").hidden = !canAudit || $("settings").hidden || !["kinds","any","all","none","domains","categories"].some(k=>def.match[k]?.length);
-    $("count").textContent = "共 "+num(total)+" 条 · " + label(catalog.groups,def.group_by) + " · " +
-      label(catalog.sorts,def.sort) + (altLayout && def.layout!==layout ? " · 临时布局" : "");
+    $("count").textContent = [num(total)+" 条", def.group_by!=="none" && label(catalog.groups,def.group_by),
+      label(catalog.sorts,def.sort), altLayout && def.layout!==layout && "临时布局"].filter(Boolean).join(" · ");
     $("clear").hidden = !$("q").value;
     $("layout").innerHTML = Object.entries(catalog.layouts).map(([k,name])=>
       `<button data-layout="${esc(k)}" aria-pressed="${layout===k}" aria-label="${esc(name)}" title="${esc(name)}">${icon(symbols[k]||"stack")}</button>`).join("");
@@ -371,6 +395,7 @@
   }
   function editRules({key="",version=0,definition={},restore=false,snapshot=null,filtered=current?.filtered,verification=snapshot?.verification || current?.verification}={}) {
     ++serial;
+    $("log").hidden = $("audit").hidden = true;
     clearTimeout(timer);
     $("results").removeAttribute("aria-busy");
     edit = {key,version,restore,snapshot,filtered,unavailable:verification?.missing || 0};
@@ -378,7 +403,7 @@
     side(restore?"恢复视图":key?"编辑规则":"新建视图",
       `<div id="v-form-alert" role="alert" hidden></div>
         ${filtered?'<p class="notice">部分指定条目已不可见，不会写入新版本。若筛选条件留空，将包含所有可见知识。请核对后再预览。</p>':""}
-        ${key?'<button class="text-link v-copy" data-act="copy">以此为基础新建</button>':'<a class="text-link v-copy" href="/govern?intent=view">让管家提议视图 '+icon("arrow")+'</a>'}
+        ${key?'<button class="text-link v-copy" data-act="copy">以此为基础新建</button>':'<a class="text-link v-copy" href="'+esc(scopedUrl("/govern",{intent:"view"}))+'">让管家提议视图 '+icon("arrow")+'</a>'}
         ${buildForm(definition)}`,true);
     $("definition").onsubmit = e=>{ e.preventDefault(); preview(); };
     $("definition").oninput = () => {
@@ -567,13 +592,57 @@
     if (matchMedia("(max-width:960px)").matches) $("space").classList.remove("show-side");
     $("pane").scrollIntoView({block:"start"});
   }
+  function pendingView(busy) {
+    // Keep the previous table at its original height until its replacement is
+    // available. Only the view picker stays interactive during a switch.
+    $("space").inert = busy;
+    $("more").inert = busy;
+    $("map").inert = busy;
+    if (busy) $("results").setAttribute("aria-busy","true");
+    else $("results").removeAttribute("aria-busy");
+  }
+  async function switchTable(key) {
+    const request = ++serial;
+    clearTimeout(timer);
+    pendingView(true);
+    markTab(key);
+    error();
+    try {
+      const data = await api("read",{key});
+      if (request!==serial) return;
+      currentPath=location.pathname+location.search;
+      current=shown=data;
+      $("q").value=altLayout="";
+      $("success").hidden=true;
+      content();
+    } catch (err) {
+      if (request!==serial) return;
+      if ([401,403,404].includes(err.status)) reset();
+      else {
+        history.replaceState(null,"",currentPath);
+        heading();
+      }
+      fail(err);
+    } finally {
+      if (request===serial) pendingView(false);
+    }
+  }
   function openPage() {
     if (!group || !catalog) return;
+    const params = new URLSearchParams(location.search);
+    const live = catalog.views.find(v=>!v.archived);
+    const draftLink = ["focus","before","flow","compare"].some(k=>params.has(k));
+    const key = params.get("view") || live?.key;
+    if (current && !edit && $("editor").hidden && $("ideas").hidden &&
+        !params.has("new") && !params.has("ideas") && !params.has("run") &&
+        !draftLink && key && !app.classList.contains("classification-mode")) {
+      return switchTable(key);
+    }
     reset();
     currentPath = location.pathname + location.search;
-    const params = new URLSearchParams(location.search);
     if (params.get("new")==="1") return editRules();
-    if (params.get("ideas")==="1" || (catalog.has_suggestions && !params.has("view") && !params.has("run"))) {
+    if (params.get("ideas")==="1" || (!params.has("view") && !params.has("run") &&
+        (draftLink || !live && catalog.has_suggestions))) {
       ideaHeading();
       const ticket=serial;
       return ideas.show(params).catch(err=>{
@@ -595,7 +664,6 @@
       }).catch(err=>{if(request===serial)fail(err);});
       return;
     }
-    const key = params.get("view") || catalog.views.find(v=>!v.archived)?.key;
     if (key) return read(key);
     $("results").innerHTML = `<div class="v-hint">${art(1)}<h2>新建一个知识视图</h2>
       <p>可以手动按条件归集知识，或从管家的分类草案生成视图。</p>
@@ -622,13 +690,20 @@
     id("owner").textContent = group.owner || "当前账号";
     id("group-name").textContent = id("mobile-group").textContent = group.name;
     AdminUI.setScope(group.account,group.room);
-    id("v-originals").href="/originals?"+new URLSearchParams({account:group.account,room:group.room});
+    $("originals").href=scopedUrl("/originals");
+    $("more").querySelector('a[href^="/govern"]').href=scopedUrl("/govern",{intent:"view"});
     try { localStorage.setItem("studio.scope",keyOf(group)); } catch {}
     $("tabs").replaceChildren();
     $("key").replaceChildren();
     $("key").disabled = $("new").disabled = true;
     document.title = "知识视图" + AdminUI.titleSuffix;
-    if (!first) history.replaceState(null,"","/views");
+    const params = new URLSearchParams(location.search);
+    if (!first) history.replaceState(null,"",path());
+    else if (!params.has("account")) {
+      params.set("account",group.account);
+      params.set("room",group.room);
+      history.replaceState(null,"","/views?"+params+location.hash);
+    }
     const request = serial;
     try {
       const data = await api("catalog",{watch:true});
@@ -681,7 +756,7 @@
   $("key").onchange = e=>{
     const key = e.target.value;
     e.target.value = edit?.key ?? current?.key ?? "";
-    leave(()=>navigate(key===":ideas"?"/views?ideas=1":path(key)));
+    leave(()=>navigate(key===":ideas"?scopedUrl("/views",{ideas:1}):path(key)));
   };
   $("search").onsubmit = e=>{ e.preventDefault(); search(); };
   $("q").oninput = e=>{
@@ -691,7 +766,7 @@
     timer = setTimeout(()=>search(),280);
   };
   $("clear").onclick = ()=>{ $("q").value="";search(); };
-  $("new").onclick = ()=>leave(()=>navigate("/views?new=1"));
+  $("new").onclick = ()=>leave(()=>navigate(scopedUrl("/views",{new:1})));
   if ($("audit")) $("audit").onclick = async () => {
     if (sending || !current || edit || $("dialog").open) return;
     if (!auditModel) return error("抽查需要配置模型。重启时可用 --ask-key 输入本机网关密钥。");
@@ -742,7 +817,7 @@
     if (!b || b.disabled || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (b.hasAttribute("data-ideas")) {
       e.preventDefault();
-      leave(()=>navigate("/views?ideas=1"));
+      leave(()=>navigate(scopedUrl("/views",{ideas:1})));
     }
     if (b.dataset.switch) {
       e.preventDefault();
@@ -755,7 +830,7 @@
     if (b.dataset.page) search(Number(b.dataset.page),true);
     if (b.dataset.version) read(current.key,Number(b.dataset.version));
     switch (b.dataset.act) {
-      case "create": navigate("/views?new=1");break;
+      case "create": navigate(scopedUrl("/views",{new:1}));break;
       case "save": save();break;
       case "reselect":
         if (edit?.origin&&edit.snapshot?.adjustment) ideas.revise(edit.origin,0,edit.snapshot.definition.match.include);
@@ -769,11 +844,21 @@
         break;
     }
   });
+  document.addEventListener("click",e=>{
+    if (!e.target.closest("#v-more") || e.target.closest("a,button")) $("more").open=false;
+  });
   document.addEventListener("keydown",e=>{
     if (e.defaultPrevented || e.isComposing || document.querySelector("dialog[open]")) return;
+    if (e.key==="Escape" && $("more").open) {
+      $("more").open=false;
+      $("more").querySelector("summary").focus();
+      return;
+    }
+    if (app.classList.contains("classification-mode")) return;
     if (e.key==="Escape" && !$("editor").hidden) close();
     if (e.key==="/" && !$("tools").hidden && !e.target.closest("input,textarea,select")) {
       e.preventDefault();
+      $("more").open=false;
       $("q").focus();
     }
   });
@@ -781,11 +866,33 @@
     if (dirty && !sending) { e.preventDefault(); e.returnValue=""; }
   });
   window.addEventListener("popstate",()=>{
-    if (!dirty && !sending) return openPage();
+    if (location.pathname+location.search===currentPath && !$("space").inert) return;
+    const restorePage=()=>{
+      const params=new URLSearchParams(location.search);
+      if (groups && !id("scope").disabled && (params.has("account") || params.has("room")) &&
+          (!group || String(group.account)!==params.get("account") || String(group.room)!==params.get("room"))) {
+        const i=groups.findIndex(g=>String(g.account)===params.get("account") && String(g.room)===params.get("room"));
+        if (i>=0) return choose(i,true);
+        reset();
+        group=catalog=null;
+        id("scope").value="";
+        id("owner").textContent="";
+        id("group-name").textContent=id("mobile-group").textContent="选择范围";
+        AdminUI.setScope(null,null);
+        $("tabs").replaceChildren();
+        $("key").replaceChildren();
+        $("key").disabled=$("new").disabled=true;
+        $("results").replaceChildren();
+        return error("此链接的账号或群不可用，请重新选择。");
+      }
+      openPage();
+    };
+    if (!dirty && !sending) return restorePage();
     const next = location.pathname + location.search;
     history.pushState(null,"",currentPath);
-    if (!$("dialog").open) leave(()=>navigate(next,true));
+    if (!$("dialog").open) leave(()=>{dirty=false;history.replaceState(null,"",next);restorePage();});
   });
-  window.addEventListener("pageshow",e=>{ if(e.persisted) location.reload(); });
+  // The shared revision watcher revalidates a restored page. Reloading the
+  // document would discard the user's unsaved editor and scroll position.
   start();
 })();

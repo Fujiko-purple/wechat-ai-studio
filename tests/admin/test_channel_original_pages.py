@@ -55,7 +55,7 @@ class ConsolePages(unittest.TestCase):
             before=world.execute("PRAGMA data_version").fetchone()[0]
             response=self.client.get("/originals")
             self.assertEqual(response.status_code,200)
-            self.assertIn("不代表已经完成治理或正式发布",response.text)
+            self.assertIn("核对导入时的原文与分类。正式知识以审核结果为准。",response.text)
             self.assertNotIn("/examples/context",response.text)
             self.assertIn('aria-label="原库分类"',response.text)
             csrf=re.search(r'name="csrf-token" content="([^"]+)"',response.text)[1]

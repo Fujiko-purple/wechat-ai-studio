@@ -129,7 +129,10 @@ def test_common_navigation_and_linked_assets():
         for asset in re.findall(r'(?:src|href)="(/static/[^"]+)"', html):
             assert re.search(r"[?]v=[a-f0-9]{12}$", asset)
             response = client.get(asset)
-            assert response.status_code == 200 and response.headers["cache-control"] == "no-cache"
+            assert response.status_code == 200
+            shared = asset.split("?")[0] in ("/static/admin.css", "/static/studio.css", "/static/admin.js", "/static/favicon.svg")
+            expected = "private, max-age=3600, immutable" if shared else "no-cache"
+            assert response.headers["cache-control"] == expected
 
 
 def test_directory_and_group_prefill_have_separate_scopes():

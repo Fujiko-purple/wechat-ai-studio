@@ -2,17 +2,20 @@
 {% block title %}运行日志 · 示例助手 Studio{% endblock %}
 {% block styles %}
 <link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/logs.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/runtime.css?v={{ asset_version }}">
 {% endblock %}
 {% block content %}
 <div class="log-switch">
   <nav aria-label="日志视图">
-    <a href="/logs" aria-current="page">{{ icon("logs") }}实时日志</a>
-    <a href="/logs/history">{{ icon("clock") }}执行记录</a>
+    <a href="/logs" aria-current="page">实时日志</a>
+    <a href="/logs/history">执行记录</a>
   </nav>
+  <span class="log-counts" id="counts">正在读取日志…</span>
   <div class="toolbar">
-    <a href="/ops" class="text-link">{{ icon("activity") }}运行状态</a>
-    <button type="button" class="btn" id="check-now" title="检查知识库、权限和同步状态。在内存副本比对全文索引，磁盘库只读，不调用模型">{{ icon("shield") }}运行巡检</button>
+    <button type="button" class="btn" id="reload-logs" title="重新读取本机日志缓冲，保留筛选条件">{{ icon("refresh") }}刷新</button>
+    <button type="button" class="btn" id="check-now" title="在内存副本核对知识库、权限和索引。磁盘库只读，不调用模型">{{ icon("shield") }}巡检</button>
+    <a href="/ops" class="btn">{{ icon("activity") }}运行状态</a>
   </div>
 </div>
 <section aria-label="筛选日志" class="log-filters">
@@ -31,8 +34,9 @@
 <div id="stream-note" hidden role="status"><span></span><button class="text-link" id="dismiss-note">知道了</button></div>
 <section class="terminal" aria-label="本机 Studio 运行日志">
   <div class="terminal-bar">
-    <div class="stream-status" data-state="pending"><i></i><span id="connection" role="status">正在连接</span></div>
     <span class="terminal-source" id="process-name">Studio</span>
+    <span id="connected-since" title="当前管理台进程运行时间"></span>
+    <div class="stream-status" data-state="pending"><i></i><span id="connection" role="status">正在连接</span></div>
     <div class="term-tools">
       <button id="toggle-live" aria-pressed="true" title="暂停接收日志，恢复时从上次位置补齐"><span class="pause-symbol"></span><span>暂停</span></button>
       <button id="follow" aria-pressed="true" title="始终跟随最新日志">{{ icon("down") }}跟随</button>
@@ -51,15 +55,13 @@
     <button id="jump-live" hidden>{{ icon("down") }}<span>回到最新</span></button>
   </div>
   <div class="term-foot">
-    <span id="counts">正在读取日志…</span>
     <button id="restore-lines" hidden>恢复清屏前的记录</button>
-    <button id="earlier" hidden>载入更早的日志</button>
-    <span id="connected-since" title="当前管理台进程运行时间"></span>
+    <button id="earlier" hidden>加载更早日志</button>
   </div>
 </section>
 <div class="live-tip">
-  <span>{{ icon("help") }}仅显示当前 Studio 进程，未接入微信收发。清屏只影响本页。</span>
-  <a href="/studio#lab" class="text-link" target="_blank" rel="noopener">在新窗口试查 {{ icon("external") }}</a>
+  <span>仅当前进程，未接入微信收发。清屏只影响本页。</span>
+  <a href="/studio#lab" class="text-link" target="_blank" rel="noopener" title="在新窗口试查">检索试查 {{ icon("external") }}</a>
 </div>
 <dialog id="log-detail" class="console-dialog" aria-labelledby="log-heading">
   <div class="console-dialog-head"><h2 id="log-heading"></h2><button class="quiet" data-close aria-label="关闭详情">{{ icon("close") }}</button></div>

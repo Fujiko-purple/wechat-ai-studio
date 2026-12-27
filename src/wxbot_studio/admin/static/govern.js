@@ -13,7 +13,8 @@
     ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[c]);
   const icon = id => `<svg aria-hidden="true" class="icon"><use href="#${id}"/></svg>`;
   const num = n => Number.isFinite(n) ? n.toLocaleString("zh-CN") : "—";
-  const link = id => "/govern?run=" + encodeURIComponent(id);
+  const link = id => "/govern?" + (id ? "run=" + encodeURIComponent(id) + "&" : "") +
+    "account=" + group.account + "&room=" + group.room;
   const states = {queued:"排队中", running:"进行中", completed:"已完成", failed:"失败", cancelled:"已停止", partial:"部分完成"};
   const actions = {archive_object:"归档", create_object:"新增", update_object:"修改", add_source:"补充来源", add_alias:"添加别名"};
   const labels = {alias:"别名", match_mode:"匹配方式", title:"标题", term:"名称", meaning:"含义", usage_context:"使用场合", origin_summary:"由来",
@@ -81,6 +82,7 @@
     unsent.clear();
     operatorSamples = [];
     group = job = reference = selected = null;
+    AdminUI.setScope(null,null);
     detailSeq++; resetProgramReceiptsState();
     root.replaceChildren();
     const box = document.createElement("div");
@@ -1365,11 +1367,16 @@
       const {runs} = await api("history");
       if (key !== historyTicket) return;
       const id = new URLSearchParams(location.search).get("run");
-      list.innerHTML = runs.map(row=>`<a href="${esc(link(row.id))}" data-run="${esc(row.id)}" ${row.id===id?'aria-current="page"':""}>
+      const scroll = list.scrollTop;
+      update("runs", runs.map(row=>`<a href="${esc(link(row.id))}" data-run="${esc(row.id)}" ${row.id===id?'aria-current="page"':""}>
         <b>${esc(row.task)}</b><small>${status(row)} ${esc(date(row.created_at))}</small></a>`).join("") ||
-        "<small>还没有任务。开始整理后，可以在这里查看进度。</small>";
+        "<small>还没有任务。开始整理后可在这里查看进度。</small>");
+      list.scrollTop = scroll;
     } catch (err) {
-      if (key === historyTicket && !revoked(err)) list.textContent = message(err);
+      if (key === historyTicket && !revoked(err)) {
+        if (list.markup) alert("任务列表更新失败，保留上次结果。请点击列表旁的刷新。");
+        else list.textContent = message(err);
+      }
     }
   }
   function showList(open) {
@@ -1377,7 +1384,7 @@
     $("list").setAttribute("aria-expanded",open);
   }
   function navigate(id) {
-    const target = id ? link(id) : "/govern";
+    const target = link(id);
     if (location.pathname + location.search !== target) history.pushState(null,"",target);
     renderPage();
   }
@@ -1480,13 +1487,13 @@
     $("task").setSelectionRange(index,index+6);
     if (!model) alert("需要配置 AI 模型才能由管家提出视图。也可在知识库直接创建。");
   }
-  function choose(i) {
+  function choose(i, restore=false) {
     if (group) {
       memo();
       modified = false;
-      history.replaceState(null,"","/govern");
     }
     group = options.groups[i];
+    if (!restore) history.pushState(null,"",link());
     if (!options.startupModels) options.startupModels=options.models;
     const [first,...others]=options.startupModels;
     const stages=group.model_stages||[];
@@ -1494,6 +1501,7 @@
     if(!stages.includes("curator")&&stages.length&&others.length)options.models=[first,...others,group.account_model];
     $("model").replaceChildren(...options.models.map(m=>new Option(m.label,m.id)));
     $("runs").replaceChildren();
+    $("runs").markup = "";
     el("scope").value = String(i);
     el("owner").textContent = group.owner || "当前账号";
     el("group-name").textContent = el("mobile-group").textContent = $("room").textContent = group.name;
@@ -1503,6 +1511,39 @@
     last.hidden = last.disabled = !group.last_day;
     last.textContent = group.last_day ? "最近归档日 " + group.last_day.slice(5) : "最近归档日";
     renderPage();
+  }
+  function restorePage() {
+    if (!options?.groups?.length || !el("govern")) return;
+    const params = new URLSearchParams(location.search);
+    let saved;
+    try { saved = localStorage.getItem("studio.scope"); } catch {}
+    const specified = params.has("account") || params.has("room");
+    // A group article can supply just its room. Accept an unambiguous room
+    // or its current account, never an arbitrary first account on that room.
+    const matches = options.groups.filter(g=>
+      (!params.has("account") || String(g.account)===params.get("account")) &&
+      (!params.has("room") || String(g.room)===params.get("room")));
+    const match = options.groups.indexOf(matches.find(g=>keyOf(g)===saved) ||
+      (matches.length===1 ? matches[0] : undefined));
+    const invalid = specified && match < 0;
+    const index = Math.max(0,match);
+    const target = options.groups[index];
+    if (invalid || !params.has("account") || !params.has("room")) {
+      // Older unscoped bookmarks still work. Pin the selected room before
+      // leaving this entry so Back never picks up another tab's selection.
+      const query = invalid ? new URLSearchParams() : params;
+      query.set("account",target.account);
+      query.set("room",target.room);
+      history.replaceState(null,"","/govern?"+query);
+    }
+    if (group === target) renderPage();
+    else choose(index,true);
+    if (invalid) alert("原账号或群不可用，已取消引用。请重新选择范围。");
+    else if (specified && params.has("memberDay") && !params.has("run")) {
+      const chosen=params.get("memberDay");
+      const day=/^\d{4}-\d\d-\d\d$/.test(chosen)&&chosen<=options.today?chosen:(group.last_day||options.today);
+      memberDay.open(group,day,options.today,Number(params.get("focusMember"))||0);
+    }
   }
   async function start() {
     try {
@@ -1518,22 +1559,7 @@
 
       $("batches").max = options.max_batches;
       $("zone").textContent = options.timezone;
-      let saved;
-      try { saved = localStorage.getItem("studio.scope"); } catch {}
-      const params=new URLSearchParams(location.search);
-      const room=Number(params.get("room")),account=Number(params.get("account"));
-      const matches=g=>(!room||g.room===room)&&(!account||g.account===account);
-      const current=options.groups.findIndex(g=>keyOf(g)===saved && matches(g));
-      const match=options.groups.findIndex(matches);
-      const invalid=match<0 || (params.has("room")&&!room) || (params.has("account")&&!account);
-      if(invalid) history.replaceState(null,"","/govern");
-      choose(current>=0?current:Math.max(0,match));
-      if(invalid) alert("原账号或群不可用，已取消引用。请重新选择范围。");
-      else if (params.has("memberDay")&&account&&room&&!params.has("run")){
-        const chosen=params.get("memberDay");
-        const day=/^\d{4}-\d\d-\d\d$/.test(chosen)&&chosen<=options.today?chosen:(group.last_day||options.today);
-        memberDay.open(group,day,options.today,Number(params.get("focusMember"))||0);
-      }
+      restorePage();
       for (const b of [el("scope"),$("sync"),$("reset"),$("new"),$("coverage"),$("overlaps"),$("archive"),$("archive-small"),$("progress-small"),$("day"),$("day-small"),$("search-history")]) b.disabled = false;
     } catch (err) {
       if (!revoked(err)) alert(message(err), "reload");
@@ -1603,7 +1629,7 @@
       case "gov-search-history": {
         const token=dialog("本群全部任务","");
         window.browseGovHistory({api,host:$("modal-content"),valid:()=>token===modalTicket,
-          esc,num,date,status,navigate,message,revoked});
+          esc,num,date,status,navigate,link,message,revoked});
         break;
       }
       case "gov-day":
@@ -1660,7 +1686,14 @@
     if (selected) closeInspector();
     else showList(false);
   });
-  window.addEventListener("popstate",renderPage);
-  window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+  window.addEventListener("popstate",restorePage);
+  window.addEventListener("pageshow", e => {
+    if (!e.persisted || !group) return;
+    // Recheck access and the selected task, but never replay a submission or
+    // revive an old confirmation. Unsent text remains in this document only.
+    if ($("dialog").open && !busy) closeDialog();
+    refreshHistory();
+    if (job && !busy) loadJob(job.id);
+  });
   start();
 })();

@@ -234,7 +234,7 @@
     $("#stale").hidden = true;
     render();
     history.replaceState(null, "", "/assistant?account="+data.account+(location.hash||"#persona"));
-    $$("[data-profile]").forEach(a => a.href = "/assistant?account="+data.account+"#"+a.dataset.profile);
+    AdminUI.setScope(data.account,null);
   }
 
   function diff(before, after) {

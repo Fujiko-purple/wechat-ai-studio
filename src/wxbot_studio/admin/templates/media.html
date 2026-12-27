@@ -5,17 +5,57 @@
 <link rel="stylesheet" href="/static/media.css?v={{ asset_version }}">
 {% endblock %}
 {% block content %}
-<div class="page-intro"><div><h2>图片与表情</h2><p>管理这个账号的图片、可用表情和群友收藏。</p></div>
-<div class="ma-actions"><button class="btn" id="ma-intake">自动接入</button><button class="btn" id="ma-settings">图片跟随</button><button class="btn" id="ma-stickers">自动表情</button><button class="btn" id="ma-legacy">从旧程序导入</button><button class="btn-primary" id="ma-upload">导入图片</button></div></div>
+<div class="ma-head">
+  <label class="ma-owner">{{ icon("bot") }} <span>当前账号</span>
+    <select id="ma-owner" aria-label="素材所属账号" disabled><option>载入中…</option></select>
+  </label>
+  <div class="ma-actions">
+    {% if offline_govern %}<small>仅浏览本地素材</small>{% endif %}
+    <button class="btn" type="button" id="ma-refresh" disabled>{{ icon("refresh") }} 刷新</button>
+    {% if not offline_govern %}
+    <details id="ma-more">
+      <summary class="btn">管理 {{ icon("down") }}</summary>
+      <div>
+        <button id="ma-stickers" disabled>{{ icon("spark") }} 自动表情</button>
+        <button id="ma-settings" disabled>{{ icon("image") }} 图片跟随</button>
+        <button id="ma-intake" disabled>{{ icon("layers") }} 自动接入</button>
+        <button id="ma-legacy" disabled>{{ icon("download") }} 从旧程序导入</button>
+      </div>
+    </details>
+    <button class="btn-primary" id="ma-upload" disabled>
+      <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>导入图片
+    </button>
+    {% endif %}
+  </div>
+</div>
 <div id="ma-alert" role="alert" class="callout callout-error" hidden></div>
+{% if not offline_govern %}<div id="ma-drop" hidden>松开以预览要导入的图片</div>{% endif %}
 <form id="ma-filter" class="ma-toolbar">
-<input id="ma-query" type="search" aria-label="搜索名称、标签或说明" placeholder="搜索名称、标签或说明" maxlength="100">
-<select id="ma-kind" aria-label="素材种类"><option value="">全部素材</option><option value="sticker">表情</option><option value="image">对话图片</option></select>
-<select id="ma-block" aria-label="素材集"><option value="">全部素材集</option><option value="self">账号可用</option><option value="group">群友收藏</option></select>
-<select id="ma-state" aria-label="启用状态"><option value="">所有状态</option><option value="enabled">已启用</option><option value="disabled">已停用</option></select>
-<select id="ma-sort" aria-label="排列方式"><option value="name">按名称</option><option value="recent">最近导入</option><option value="usage">历史发送最多</option></select><button class="btn" type="submit">查找</button>
+  <div id="ma-block" role="group" aria-label="素材集">
+    <button type="button" data-block="" aria-pressed="true">全部</button>
+    <button type="button" data-block="self" aria-pressed="false">本号自设</button>
+    <button type="button" data-block="group" aria-pressed="false">群友收藏</button>
+  </div>
+  <select id="ma-kind" aria-label="素材种类"><option value="">全部类型</option><option value="sticker">表情</option><option value="image">对话图片</option></select>
+  <select id="ma-state" aria-label="启用状态"><option value="">全部状态</option><option value="enabled">已启用</option><option value="disabled">已停用</option></select>
+  <select id="ma-sort" aria-label="排列方式"><option value="name">按名称</option><option value="recent">最近导入</option><option value="usage">历史发送最多</option></select>
+  <div class="ma-search">
+    <input id="ma-query" type="search" aria-label="搜索名称、标签或说明" placeholder="搜索名称、标签或说明" maxlength="100">
+    <button class="btn" type="submit" aria-label="查找">{{ icon("search") }}</button>
+  </div>
+  <button type="button" class="text-link" id="ma-clear" hidden>清空筛选</button>
 </form>
-<div class="ma-selection"><label><input type="checkbox" id="ma-all">选择本页</label><span id="ma-count" role="status"></span><button class="text-link" id="ma-enable" disabled>启用所选</button><button class="text-link" id="ma-disable" disabled>停用所选</button></div>
+<div class="ma-selection">
+  {% if not offline_govern %}<label><input type="checkbox" id="ma-all" disabled>选择本页</label>{% endif %}
+  <span id="ma-count" role="status"></span>
+  {% if not offline_govern %}
+  <small id="ma-drop-tip">可拖入图片</small>
+  <div id="ma-bulk" hidden><span id="ma-selected"></span>
+    <button class="text-link" id="ma-enable" disabled>启用所选</button>
+    <button class="text-link" id="ma-disable" disabled>停用所选</button>
+  </div>
+  {% endif %}
+</div>
 <div id="ma-grid" class="ma-grid" aria-live="polite"><p>正在读取素材…</p></div>
 <div class="ma-pager"><button class="btn" id="ma-prev" disabled>上一页</button><span id="ma-page"></span><button class="btn" id="ma-next" disabled>下一页</button></div>
 <dialog id="ma-dialog" class="console-dialog" aria-labelledby="ma-heading"><div class="console-dialog-head"><h2 id="ma-heading"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div><div class="console-dialog-body"></div><div class="dialog-feedback" role="alert" hidden></div><div class="console-dialog-footer"></div></dialog>

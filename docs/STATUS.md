@@ -6,7 +6,9 @@
 
 当前入口是[离线治理](runbooks/private-runtime.md)。已有存档可直接选账号、看群和成员、进入本群治理，不需要单独维护示例库。该模式只处理外部副本，启动不拉取新消息、不发送也不恢复自动任务。显式确认的模型任务及人工审批仍可用。
 
-分支 `feat/archive-discovery` 基于[离线治理分支](https://github.com/Fujiko-purple/wechat-ai-studio/pull/3)，新增[只读同步](runbooks/private-runtime.md#同步群聊)。外部实例可选本机 Alpha 读取服务或已登记的旧明文存档，按账号和群发现、去重、分批导入，离开页面停止定时检查。微信进程与最近登录只能提供线索。未验证真实 Alpha 服务、在线身份或客户端全量读取。当前全量回归使用 248 份测试文件，2,886 项通过，0 失败。另启用无网络浏览器测试，核对桌面与 375 像素宽的同步、停止和续传。
+开发分支 `feat/compact-console` 基于[只读同步分支](https://github.com/Fujiko-purple/wechat-ai-studio/pull/4)。[管理台](design/compact-console.md)按操作分组，消息、成员、管家、知识视图、记录、重组与原件之间传递账号群范围。先显示原序消息再补成员统计。支持[离线查看表情和核对旧消息预览](runbooks/private-runtime.md#查看已导入的表情)。[回归记录](reports/compact-console.md)包含加载、返回、断网与撤权场景，最终在临时库启用浏览器用例后，255 份测试文件共 2,913 项通过，0 失败。
+
+分支 `feat/archive-discovery` 基于[离线治理分支](https://github.com/Fujiko-purple/wechat-ai-studio/pull/3)，新增[只读同步](runbooks/private-runtime.md#同步群聊)。外部实例可选本机 Alpha 读取服务或已登记的旧明文存档，按账号和群发现、去重、分批导入，离开页面停止定时检查。微信进程与最近登录只能提供线索。未验证真实 Alpha 服务、在线身份或客户端全量读取。当时全量回归使用 248 份测试文件，2,886 项通过，0 失败。另启用无网络浏览器测试，核对桌面与 375 像素宽的同步、停止和续传。
 
 功能分支 `feat/offline-governance` 在[性能改动](https://github.com/Fujiko-purple/wechat-ai-studio/pull/2)上继续，后者基于[公开开发迁移](https://github.com/Fujiko-purple/wechat-ai-studio/pull/1)。这些分支按依赖顺序审查，不能假设主分支已经包含它们。接手先检查当前分支与远端。离线版本全量回归分六路运行 244 份测试文件，共 2,851 项通过，0 失败。另在临时合成资料上验证桌面和窄屏浏览与跳转流程。
 

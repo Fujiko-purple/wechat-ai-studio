@@ -1,33 +1,39 @@
-#archive-sync{max-width:1250px;margin:0 auto 18px;padding:0;container:archive/inline-size;overflow-wrap:anywhere}
+/* A compact toolbar disclosure. Details content spans all of the toolbar columns. */
+#archive-sync,#archive-sync[open]::details-content{display:contents}
 #archive-sync summary,.as-status,.as-row,.as-actions,#as-result{display:flex;align-items:center;gap:12px}
-#archive-sync summary{list-style:none;padding:13px 19px;border-radius:14px;color:var(--action)}
+#archive-sync summary{grid-column:3;grid-row:1;list-style:none;cursor:pointer;justify-self:end}
 #archive-sync summary::-webkit-details-marker{display:none}
-#archive-sync summary:hover{background:#fafaff}
-#archive-sync summary strong{flex:none;color:var(--ink);font-size:15px}
-#archive-sync summary .icon:last-child{margin-left:auto;width:17px}
-#archive-sync[open] summary .icon:last-child{transform:rotate(180deg)}
+#archive-sync summary strong{font-weight:500}
+#archive-sync summary .icon{width:14px;height:14px}
+#archive-sync[open] summary{color:var(--action);background:var(--tint)}
+#archive-sync[open] summary .icon{transform:rotate(180deg)}
+#archive-sync:is(.as-active,.as-problem) summary::before{content:"";background:var(--action);width:7px;height:7px;border-radius:50%}
+#archive-sync.as-problem summary::before{background:#bd5306}
+.as-body{grid-column:1/-1;grid-row:2;min-width:0;overflow-wrap:anywhere;border-radius:9px;background:var(--paper);border:1px solid var(--line);padding:12px 16px 3px;container:archive/inline-size}
 #as-summary,.as-info,.as-row small,.as-warn,#as-result,#archive-sync button{font-size:13px}
 #as-summary,.as-info,.as-row small,#as-client{color:var(--muted)}
-.as-body{border-top:1px solid var(--line);padding:14px 19px 5px}
 .as-status,.as-row,#as-result{justify-content:space-between}
 .as-status{margin-bottom:4px}
-#as-client,.as-row small{display:inline-block;margin-left:8px}
+#as-summary,.as-row small{display:inline-block;margin-left:8px}
+#as-client{display:inline-block;margin-right:8px}
 .as-status button,#as-stop{flex:none}
-#as-find{width:100%;margin-top:12px}
-#as-groups{max-height:min(44dvh,430px);margin-top:12px}
-.as-row{border-top:1px solid var(--line);padding:13px 2px}
-.as-row .as-info{margin-top:3px}
-.as-actions{flex:none;padding-right:4px;gap:15px;flex-wrap:wrap}
-.as-actions button{min-height:34px}
+#as-find{width:100%;margin-top:10px}
+#as-groups{max-height:min(36dvh,360px);margin-top:10px}
+.as-row{border-top:1px solid var(--line);padding:10px 2px}
+.as-row .as-info{margin-top:2px}
+.as-actions{flex:none;padding-right:4px;gap:12px;flex-wrap:wrap}
+.as-actions button{min-height:32px}
 .as-actions .btn{color:var(--action);padding:6px 11px}
 .as-warn{color:#924f1d;margin-top:4px}
-#as-result,#as-error{padding:9px 13px;border-radius:9px;margin:12px 0 5px}
+#as-result,#as-error{padding:8px 12px;border-radius:7px;margin:10px 0 4px}
 #as-result{background:var(--tint);color:var(--action)}
 #as-none{padding:5px 0 12px}
+@container rooms (max-width:660px){
+  #archive-sync summary{grid-column:2}
+  .as-body{grid-row:3;padding:10px 12px 3px}
+}
 @container archive (max-width:680px){
-  #archive-sync summary,.as-body{padding-inline:13px}
-  #archive-sync summary{gap:8px;align-items:center}
-  .as-row{align-items:flex-start;flex-direction:column;gap:8px}
-  .as-actions{gap:13px;max-width:100%}
-  #as-client{display:block;margin-left:0;font-size:13px}
+  .as-row{align-items:flex-start;flex-direction:column;gap:6px}
+  .as-actions{gap:12px;max-width:100%}
+  #as-summary{display:block;margin-left:0;font-size:12px}
 }

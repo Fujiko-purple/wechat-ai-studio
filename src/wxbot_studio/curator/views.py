@@ -240,10 +240,12 @@ def visible_versions(world, scope):
 def revision(world, scope, bucket, heads):
     # The world repository touches object versions for edits, links, sources and aliases.
     # Direct edits to a source message do not advance the linked object's version.
+    # Start with the approved source links, then seek each referenced message.
+    # Letting SQLite start with the room instead scans its entire chat history.
     refs = world.execute(
         "SELECT DISTINCT os.object_id, m.msg_uid,m.ts_ms,m.sender_name,substr(m.content,1,321) "
         "FROM object_sources os JOIN objects o ON o.id=os.object_id AND o.status='active' "
-        "JOIN messages m ON m.msg_uid=os.msg_uid AND m.group_scope_id=? "
+        "CROSS JOIN messages m ON m.msg_uid=os.msg_uid AND m.group_scope_id=? "
         "WHERE o.scope_id IN (?,?) OR (o.scope_id=? AND os.sharing_approved=1) "
         "ORDER BY 1,2",
         (scope.group_scope_id, scope.group_scope_id, scope.account_scope_id, scope.global_scope_id),
@@ -349,7 +351,17 @@ def _catalogue(world, params, terms):
 
 def facet_choices(world, scope):
     """Only use labels and counts from the currently visible objects, never global suggestions."""
-    rows = _catalogue(world, _params(world, scope), set()).values()
+    # The pickers require two fields. Do not materialize chapter text, source
+    # counts and relation lists before the operator can even select a view.
+    rows = list(world.execute(
+        """SELECT COALESCE(e.entity_type,w.work_type,parent.work_type,'') AS category,
+                  COALESCE(e.domain,k.domain,'') AS domain """
+        + _VISIBLE
+        + """ LEFT JOIN works w ON w.object_id=o.id AND w.scope_id=o.scope_id
+              LEFT JOIN entities e ON e.object_id=o.id AND e.scope_id=o.scope_id
+              LEFT JOIN memes k ON k.object_id=o.id AND k.scope_id=o.scope_id """
+        + _WHERE + " ORDER BY o.id", _params(world, scope),
+    ))
     result = {}
     for key, (field, _) in FACETS.items():
         counts = Counter(
