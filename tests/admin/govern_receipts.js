@@ -94,7 +94,7 @@ scenario("receipts_detail_renders_public_metadata_safely_without_links_or_paths"
   const paramsDuplicates = {similarity_threshold:0.82, max_pairs:20};
   const outputDuplicates = {threshold:0.82,exact_groups:[],near_pairs:[],shared_source_groups:[],truncated:false,summary:{item_count:2,exact_group_count:0,candidate_pair_count:0,returned_pair_count:0,shared_source_group_count:0}};
   const artifacts = [ {name:"核对报告.txt",media_type:"text/plain",sha256:shaA,size_bytes:2048,path:"C:\\secret\\report.txt",url:"https://evil.invalid/download/report.txt",download:"inline"}, {name:"<img src=x>.txt",media_type:"text/plain",sha256:shaB,size_bytes:12,relative_path:"../../secret/raw.txt"} ];
-  const itemA = receiptF(1, { purpose:purposeA, program:"duplicates.analyze", program_version:"2.3.4", attempt:2, input_refs:["m3","m4"], public_args:{schema:"w4.program_input_public.v1",program:"duplicates.analyze",program_version:"2.3.4",params:paramsDuplicates,input_sha256:shaA,materials_sha256:shaA,ref_count:2,op_key:"duplicates.analyze@2.3.4:sha256:" + hexF(1)}, started_at:"2026-12-21T01:00:00Z", updated_at:"2026-12-21T01:00:03Z", finished_at:"2026-12-21T01:00:03Z", output:outputDuplicates, output_chars:4321, output_bytes:4567, output_sha256:shaB, artifacts:artifacts, artifacts_truncated:false, raw_input:"SECRET_RAW_INPUT", relative_path:"/home/secret/private.db", audit_json:"SECRET_AUDIT" });
+  const itemA = receiptF(1, { purpose:purposeA, program:"duplicates.analyze", program_version:"2.3.4", attempt:2, input_refs:["m3","m4"], public_args:{schema:"w4.program_input_public.v1",program:"duplicates.analyze",program_version:"2.3.4",params:paramsDuplicates,input_sha256:shaA,materials_sha256:shaA,ref_count:2,op_key:"duplicates.analyze@2.3.4:sha256:" + hexF(1)}, started_at:"2026-12-21T01:00:00Z", updated_at:"2026-12-21T01:00:03Z", finished_at:"2026-12-21T01:00:03Z", output:outputDuplicates, output_chars:4321, output_bytes:4567, output_sha256:shaB, artifacts:artifacts, artifacts_truncated:false, raw_input:"SECRET_RAW_INPUT", relative_path:"/home/Example/private.db", audit_json:"SECRET_AUDIT" });
   const longPurpose = "公开目的：" + "很长的公开说明。".repeat(55);
   const itemB = receiptF(2, { purpose:longPurpose });
   const scene = await bootGovern(jobF(pageF([itemA,itemB], {total:2,limit:10})));
@@ -114,7 +114,7 @@ scenario("receipts_detail_renders_public_metadata_safely_without_links_or_paths"
   for (const marker of ["开始时间", "结束时间", "2026-12-21T01:00:00Z", "2026-12-21T01:00:03Z"]) includes(ta, marker, "显示执行时间字段 " + marker);
   includes(ta, "核对报告.txt", "显示产物名"); includes(ta, "text/plain", "显示产物媒体类型"); includes(ta, "2,048 字节", "产物大小以字节显示"); includes(ta, shaA, "显示产物摘要 sha256"); includes(ta, "<img src=x>.txt", "恶意产物名按字面显示"); includes(ta, "12 字节", "第二产物大小显示");
   eq(box.querySelector("img"), null, "服务端文本不得注入 img 元素"); eq(box.querySelector("b"), null, "服务端文本不得注入 b 元素"); eq(box.querySelector("a"), null, "回执区不得渲染下载/任意外链"); eq(box.querySelector("[href]"), null, "回执区不存在任意链接"); eq(box.querySelector("[download]"), null, "回执区无下载属性");
-  for (const secret of ["SECRET_RAW_INPUT", "SECRET_AUDIT", "C:\\secret", "/home/secret", "https://evil.invalid", "../../secret"]) excludes(box.innerHTML, secret, "未公开字段/路径/任意 URL 不得进入 DOM：" + secret);
+  for (const secret of ["SECRET_RAW_INPUT", "SECRET_AUDIT", "C:\\secret", "/home/Example", "https://evil.invalid", "../../secret"]) excludes(box.innerHTML, secret, "未公开字段/路径/任意 URL 不得进入 DOM：" + secret);
   const outDetails = q(a, "details[data-receipt-output]"); eq(!!outDetails.open, false, "结构化输出默认折叠"); const outPre = q(outDetails, "pre"); includes(outPre.textContent, "near_pairs", "折叠输出保留结构化内容"); includes(outPre.textContent, "0.82", "折叠输出保留参数相关数据");
   const purposeDetails = q(b, "details[data-receipt-purpose-fold]"); eq(!!purposeDetails.open, false, "长公开目的默认折叠"); includes(purposeDetails.textContent, longPurpose, "展开后可见完整长目的"); assert(q(purposeDetails, "summary").textContent.length < longPurpose.length, "折叠摘要不直接铺满长文"); includes(tb, "展开", "长文入口有明确展开提示");
   const rawDetails = all(a, "details[data-receipt-raw]"); assert(rawDetails.length >= 1, "高级公开 JSON 以折叠详情提供审计"); for (const d of rawDetails) eq(!!d.open, false, "原始 JSON 详情默认折叠");
@@ -416,6 +416,50 @@ scenario("receipts_stale_older_page_403_after_group_switch_is_ignored_without_re
   includes(scene.doc.getElementById("gov-name").textContent, "新任务", "当前乙群新任务界面保持");
   deepEq(scene.admin.scopes.slice(-1)[0], [2,22], "当前管理范围仍为乙群");
   eq(scene.calls.length, before, "迟到旧范围错误不触发额外请求");
+});
+
+scenario("execution_opens_once_for_active_task_and_respects_manual_fold", async()=>{
+  const active=jobF(pageF([]),{status:"queued",summary:"任务排队中"});
+  const scene=await bootGovern(active), execution=q(scene.doc,"#gov-execution");
+  eq(execution.open,true,"首次进入排队任务自动显示执行过程");
+  execution.open=false;
+  for(const status of ["running","completed"]){
+    const poll=scene.timers.take(t=>t.ms===1200 && !t.cleared);assert(poll,"活动任务继续沿用轮询");poll.fn();await flush(4);
+    pendingOne(scene,"detail").resolve({...active,status,summary:"本次"+status});await flush(8);
+    for(const h of pendingCalls(scene,"history"))h.resolve({runs:[]});await flush(3);
+    eq(execution.open,false,"同任务刷新或完成不强行展开用户已收起的过程");
+  }
+});
+
+scenario("completion_preserves_open_execution_and_historical_entry_starts_folded", async()=>{
+  const history=[{id:"JOB2",task:"另一已完成任务",status:"completed",created_at:"2026-12-21T02:00:00Z"}];
+  const active=jobF(pageF([]),{status:"running",summary:"进行中"});
+  const scene=await bootGovern(active,{runs:history}), execution=q(scene.doc,"#gov-execution");
+  eq(execution.open,true,"运行任务自动展开");
+  const poll=scene.timers.take(t=>t.ms===1200 && !t.cleared);poll.fn();await flush(4);
+  pendingOne(scene,"detail").resolve({...active,status:"completed",summary:"完成结果仍可访问"});await flush(8);
+  for(const h of pendingCalls(scene,"history"))h.resolve({runs:history});await flush(4);
+  eq(execution.open,true,"同任务完成不强行收起已打开过程");
+  includes(q(scene.doc,"#gov-conclusion").textContent,"完成结果仍可访问","完成路径保留");
+  click(q(q(scene.doc,"#gov-runs"),'a[data-run="JOB2"]'));await flush(4);
+  pendingLast(scene,"detail").resolve(jobF(pageF([]),{id:"JOB2",task:"另一已完成任务"}));await flush(8);
+  for(const h of pendingCalls(scene,"history"))h.resolve({runs:history});await flush(3);
+  eq(execution.open,false,"进入另一已完成历史任务默认收起");
+});
+
+scenario("paged_catalog_meter_uses_server_read_counts_without_incremental_zeroes", async()=>{
+  const scene=await bootGovern(jobF(pageF([]),{model:"m1",mode:"catalog",catalog_sources:true,catalog_source_paging:true,selected:0,processed:0,
+    reading_progress:{complete_objects:2,total_objects:5},source_progress:{read:3,readable:9}}));
+  const meter=q(scene.doc,"#gov-meter").textContent;
+  includes(meter,"已读材料 2 / 5 份","材料完整数来自server DTO");includes(meter,"已读来源 3 / 9 条","来源完整数来自server DTO");
+  excludes(meter,"完整检查","按需来源任务不借用群增量完整检查字段");excludes(meter,"选中","不显示虚假的选中0");
+});
+
+scenario("pending_reading_meter_and_legacy_range_keep_distinct_meanings", async()=>{
+  const scene=await bootGovern(jobF(pageF([]),{model:"m1",mode:"catalog",catalog_sources:true,catalog_source_paging:true}));
+  includes(q(scene.doc,"#gov-meter").textContent,"按需读取","尚无阅读进度时不虚构0/0完整度");
+  const legacy=await bootGovern(jobF(pageF([]),{model:"m1",mode:"range",total:10,selected:7,processed:4}));
+  const meter=q(legacy.doc,"#gov-meter").textContent;includes(meter,"选中 7 条","旧range选中字段保留");includes(meter,"完整检查 4 条","旧range检查字段保留");
 });
 
 // SCENARIOS_INSERT

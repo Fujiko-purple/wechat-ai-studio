@@ -1,5 +1,13 @@
 # Studio R0–R3 · 隔离检索回放
 
+## 治理长文与来源续页
+
+`python -B tools/eval/govern_reading_live.py` 默认不请求模型，不发现本机服务。只有在已授权的独立环境中设置 `STUDIO_EVAL_BASE_URL`、`STUDIO_EVAL_MODEL`、`STUDIO_EVAL_KEY` 并显式加 `--live` 才会发出合成任务请求。也可传 `--base-url`、`--model` 和 `--key-env`，最后一项只填环境变量名。该任务检查长文完整交付、两条来源分页、分类工作稿及零自动送审。模型可能产生费用，输出和配置留在仓库外。
+
+离线整链用 `python -B tools/eval/govern_workbench_browser.py --viewport both`，使用临时合成库和协议模型，不需要上述变量。浏览器检查与真实模型结果分开报告。
+
+## 检索回放
+
 在 Studio 根目录执行 `python tools/eval/memory_replay.py`。第一行打印临时 JSON 路径，后面逐题列出进入上下文的来源、缺口、禁用项、违规与原因。回归测试用 `python tools/run_all_tests.py --filter memory_replay`。进程退出码反映执行器是否运行成功，算法失败保留在报告里。
 
 使用 [虚构资料](../../docs/design/memory-cases.json) 初始化临时 world 和 index，锁定只读后所有题共享不可变快照。含外群、同刻和未来消息。调用现有 L2 run_recall 和 L3 compile_context，跳过真实路由、向量模型、回复、发群和审批。raw-v1 使用原问题降级计划，manual-v1 使用根据问题和语境预写的检索词。两条路径均调用长期检索，故无需检索的题即使返回空也失败。未测线上 v3，不能推算本体收益。

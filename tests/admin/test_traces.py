@@ -35,7 +35,7 @@ from wxbot_studio.storage import db, schema_index, schema_world  # noqa: E402
 NOW = "2026-12-10T00:00:00Z"
 GROUP_A = "90000001@chatroom"
 GROUP_B = "90000002@chatroom"
-GROUP_A_NAME = "专业杀猪屠宰场"
+GROUP_A_NAME = "云帆读书演练群"
 #: 每页 20 条，造 25 条正好验证翻页（第 2 页 5 条）
 TRACE_COUNT = 25
 #: 这三条单独定制：1 = 坏 JSON、2 = 缺 L3 阶段、3 = 带密钥字段（脱敏用例）
@@ -223,8 +223,8 @@ def _trace_payload(index: int) -> str:
             "config_version": 2,
             "values": {
                 "llm.providers[0].base_url": "http://127.0.0.1:7863/v1",
-                "llm.providers[0].api_key": "sk-SHOULD-NOT-LEAK",
-                "llm.access_token": "tok-SHOULD-NOT-LEAK",
+                "llm.providers[0].api_key": "sk-synthetic-SHOULD-NOT-LEAK",
+                "llm.access_token": "SYNTHETIC_tok-SHOULD-NOT-LEAK",
             },
         },
         "weird_extra": {"note": "未识别字段也要折在 details 里"},
@@ -456,7 +456,7 @@ def test_detail_redacts_secret_looking_keys():
     """脱敏红线：键名含 key/token/secret/password/authorization 的值一律 ***。"""
     _tmp, _cfg, client = _fixture()
     body = client.get("/traces/" + _trace_id(INDEX_SECRET)).text
-    for leaked in ("sk-SHOULD-NOT-LEAK", "tok-SHOULD-NOT-LEAK", "sk-ATTEMPT-LEAK"):
+    for leaked in ("sk-synthetic-SHOULD-NOT-LEAK", "SYNTHETIC_tok-SHOULD-NOT-LEAK", "sk-ATTEMPT-LEAK"):
         assert leaked not in body, "密钥漏到页面上了：" + leaked
     assert "***" in body, "要留下 *** 占位，让人一眼看出被打码"
     assert "api_key" in body and "access_token" in body, "被打码的键名本身仍可见（便于排查）"

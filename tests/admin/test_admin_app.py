@@ -73,7 +73,7 @@ def _seed_world(path: Path) -> dict:
         conn.execute(
             "INSERT INTO groups(scope_id, wx_group_id, name, created_at, updated_at)"
             " VALUES(?, ?, ?, ?, ?)",
-            (scope_id, "90000001@chatroom", "专业杀猪屠宰场", NOW, NOW),
+            (scope_id, "90000001@chatroom", "云帆读书演练群", NOW, NOW),
         )
         conn.execute(
             "INSERT INTO scopes(scope_type, scope_key, created_at) VALUES('account', 'acc-1', ?)",
@@ -230,7 +230,7 @@ def test_dashboard_renders_real_counts():
     response = client.get("/")
     assert response.status_code == 200, response.text[:300]
     body = response.text
-    assert "专业杀猪屠宰场" in body, "群名应出现在页面上"
+    assert "云帆读书演练群" in body, "群名应出现在页面上"
     assert "示例作品05" not in body, "首页只给计数，不列作品名（书架页才有）"
     assert "1,656" not in body  # 占位：本夹具的切片数是 1，避免断言到别的库
     assert ">1<" in body or "chunks" in body

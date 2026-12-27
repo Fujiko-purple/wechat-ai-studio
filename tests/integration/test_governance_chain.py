@@ -32,8 +32,8 @@ from wxbot_studio.storage import db, schema_world  # noqa: E402
 
 TS = "2026-12-10T00:00:00Z"
 NOW_MS = int(datetime(2026, 12, 10, tzinfo=timezone.utc).timestamp() * 1000)
-LONG_POST = "第一章·古人再临\n" + "一处幽林中，一个七八岁的孩子正在奔跑。" * 40
-SECOND_POST = "第三章·乐园惊逢\n" + "余岁摇了摇床上的孟起，孟起嗯哼了两声。" * 30
+LONG_POST = "第一章·渡口来信\n" + "渡口的邮差背起行囊，准备迎接第一班船。" * 40
+SECOND_POST = "第三章·灯塔初见\n" + "阿棠提着旧灯走到塔下，远处传来两声汽笛。" * 30
 
 
 # ---------------------------------------------------------------- 夹具

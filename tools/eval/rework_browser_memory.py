@@ -407,7 +407,7 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
                 {"meta": meta_before, "items": items_before[:900], "notice": notice_before[:220]})
         visible_text = page.locator("body").inner_text()
         require("memory.draft.no_synthetic_secret_or_sender_wxid",
-                "sk-api-review-secret-123456" not in visible_text and "wxid_" not in visible_text,
+                "sk-synthetic-api-review-secret-123456" not in visible_text and "wxid_" not in visible_text,
                 "只读工作稿页面不得暴露注入假模型的合成密钥或 sender_wxid")
         overflow("memory.draft.viewed.no_horizontal_overflow")
 
@@ -454,7 +454,7 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
                 and len(trial_cases) >= 3 and any("正例" in case for case in trial_cases)
                 and any("反例" in case for case in trial_cases)
                 and all("变更前：" in case and "变更后：" in case for case in trial_cases)
-                and "sk-api-review-secret-123456" not in preview_text and "wxid_" not in preview_text,
+                and "sk-synthetic-api-review-secret-123456" not in preview_text and "wxid_" not in preview_text,
                 "单项预览应显示命中条目的变更、具名带时点来源摘录及已评分正反例试查结果",
                 {"ready": ready_text, "heading": heading_text, "sources": source_blocks[:2],
                  "trial_cases": trial_cases[:4]})
@@ -610,7 +610,7 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
                 approve_label == "批准这条" and ITEM0_TITLE in inbox_text
                 and "每周三负责整理群精华" in inbox_text and SOURCE_QUOTE in inbox_text and "小A" in inbox_text
                 and ITEM1_TITLE not in inbox_text
-                and "sk-api-review-secret-123456" not in inbox_text
+                and "sk-synthetic-api-review-secret-123456" not in inbox_text
                 and not page.locator("#review-confirm").evaluate("el => el.open === true"),
                 "人工收件箱详情应显示待批目标字段、原话来源与批准按钮，不混入第 2 项或内部身份",
                 {"approve_label": approve_label, "url": page.url})
@@ -777,7 +777,7 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
                 "回读应确认仅第 1 项已批准并保留人工备注与原提案链接，第 2 项仍未送审且不自动批准",
                 {"meta": readback_meta, "first": first_final[:520], "second": second_final[:420]})
         readback_body = page.locator("body").inner_text()
-        require("memory.readback.no_secret_or_sender_identity", "sk-api-review-secret-123456" not in readback_body
+        require("memory.readback.no_secret_or_sender_identity", "sk-synthetic-api-review-secret-123456" not in readback_body
                 and "wxid_" not in readback_body, "回读界面不得暴露合成密钥或 sender_wxid")
         overflow("memory.readback.approved_item.no_horizontal_overflow")
 

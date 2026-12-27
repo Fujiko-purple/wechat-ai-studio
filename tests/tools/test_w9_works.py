@@ -35,9 +35,9 @@ REAL_V3 = ROOT.parent / "wechat-ai-bot-v3" / "data" / "bot.db"
 
 
 def test_split_header_body_uses_marker():
-    header, body = w9_works.split_header_body("作者：群友｜2026-10-09 贴\n———— 原文 ————\n“啊！！！”")
+    header, body = w9_works.split_header_body("作者：群友｜2026-10-09 贴\n———— 原文 ————\n“咦！！！”")
     assert "作者" in header, header
-    assert body.strip() == "“啊！！！”", body
+    assert body.strip() == "“咦！！！”", body
 
 
 def test_split_header_body_without_marker_keeps_all():
@@ -111,14 +111,14 @@ def test_clean_title_keeps_bracketed():
 
 
 def test_clean_title_from_book_mark():
-    title, rule = w9_works.clean_title("啊！！！", "", "《定死之刻》\n七天后，我一定会死。")
-    assert title == "《定死之刻》", title
+    title, rule = w9_works.clean_title("咦！！！", "", "《远岛信标》\n天亮后，灯塔将会亮起。")
+    assert title == "《远岛信标》", title
     assert rule == "clue:book_mark", rule
 
 
 def test_clean_title_from_title_label():
-    title, rule = w9_works.clean_title("第一章是这样的", "", "@示例助手 第一章是这样的：\n标题叫古人再临。\n一处幽林中……")
-    assert title == "古人再临", title
+    title, rule = w9_works.clean_title("第一章是这样的", "", "@示例助手 第一章是这样的：\n标题叫石桥挂钟。\n镇上的钟楼前……")
+    assert title == "石桥挂钟", title
     assert rule == "clue:title_label", rule
 
 
@@ -132,14 +132,14 @@ def test_clean_title_rejects_long_labeled_title():
 
 def test_clean_title_never_uses_second_line():
     # 第一行就是现标题（正文首行=标题），不能顺手拿第二句正文当标题
-    title, rule = w9_works.clean_title("定死之刻", "", "定死之刻\n七天后，\n我一定会死……")
-    assert title == "定死之刻", title
+    title, rule = w9_works.clean_title("远岛信标", "", "远岛信标\n天亮后，\n灯塔将会亮起……")
+    assert title == "远岛信标", title
     assert rule == "keep:no_clue", rule
 
 
 def test_clean_title_keeps_when_first_line_is_dialogue():
-    title, rule = w9_works.clean_title("“啊！！！”", "", "“啊！！！”\n尖叫声响彻云霄。")
-    assert title == "“啊！！！”", title
+    title, rule = w9_works.clean_title("“咦！！！”", "", "“咦！！！”\n远处的铃声停了。")
+    assert title == "“咦！！！”", title
     assert rule == "keep:no_clue", rule
 
 

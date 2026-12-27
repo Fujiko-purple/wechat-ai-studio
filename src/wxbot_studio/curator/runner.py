@@ -14,7 +14,7 @@ from ..ontology import archival
 from ..ontology.draft_policy import digest, DraftError
 from ..storage import db
 from . import agent, archive_review, drafts, activity, comparison, view_checks, view_audit, discovery, sequence_review, topic_probe
-from . import program_recovery, manifest
+from . import program_recovery, manifest, source_paging
 from .inventory import Inventory, batch_metrics
 from .investigation import investigate
 from .manifest import MODEL, VERSION, Problem, authorize, verify_batch
@@ -179,13 +179,16 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
         log.save(bucket, job, data)
 
     try:
+        source_range = spec.get("catalog_source_grant")
+        range_detail = (f"本次授权 {source_range['readable']} 条关联原话，按需分页读取，启动时不预载全文。"
+                        if source_range else f"本次选择 {spec['selected']} 条，共 {len(batches)} 批。")
         save_step(
-            "确定处理范围", f"本次选择 {spec['selected']} 条，共 {len(batches)} 批。"
+            "确定处理范围", range_detail
         )
         trace.note(
             "context",
             "确定任务范围",
-            f"本次 {len(batches)} 批 · {spec['model_label']}",
+            range_detail + " · " + spec["model_label"],
             inputs=dict(
                 task=spec["task"],
                 mode=spec["mode"],
@@ -227,7 +230,7 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
             )
             call = None if local else model_routes.worker(service,world,scope,spec,client,service.llm or _provider(client))
             program_ancestors = ()
-            if point is not None and not local and (program_recovery.point_has_program(point) or
+            if point is not None and not local and (point.get("reading_checkpoint") or program_recovery.point_has_program(point) or
                     any(isinstance(op, dict) and "work_item" in op for op in point.get("operations", []))):
                 # Only run_program checkpoints need the server-bound recover=true owner chain.
                 program_ancestors = program_recovery.receipt_owners(log, bucket, job, spec)
@@ -283,7 +286,9 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
                         subject=spec["object"] if spec.get("day_review") else None,
                         roster=spec.get("roster_digest"),
                     )
-                    if spec.get("catalog_sources"):
+                    if spec.get("catalog_source_grant"):
+                        source_paging.SourceReader(world, scope, spec["catalog_source_grant"]).verify()
+                    elif spec.get("catalog_sources"):
                         current_sources, _ = manifest.catalog_sources(world, scope, spec)
                         if digest([p.reference() for p in current_sources]) != digest(spec.get("catalog_evidence", [])):
                             raise Problem("已授权的关联原话或来源关系发生变化，请重新预览。", 409)

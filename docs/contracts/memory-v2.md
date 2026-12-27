@@ -20,8 +20,8 @@
 
 ~~~json
 {"needs":[
-  {"key":"n1","subject":"星禾","question":"养父是谁","sources":["entity","message"]},
-  {"key":"n2","subject":"星禾","question":"被抱回的经过","sources":["chapter"]}
+  {"key":"n1","subject":"青禾","question":"养父是谁","sources":["entity","message"]},
+  {"key":"n2","subject":"青禾","question":"被抱回的经过","sources":["chapter"]}
 ]}
 ~~~
 

@@ -1,5 +1,7 @@
 # WeChat AI Studio
 
+This is the primary development repository. Governance now includes paged long-text reading, coverage confirmed only after model delivery, source pagination, recovery, and a compact execution timeline. See the [development status](docs/STATUS.md), [roadmap](docs/ROADMAP.md), and [migration review](docs/reports/public-development-migration.md) for verified scope and remaining work.
+
 [中文](README.md) · [MIT license](LICENSE)
 
 WeChat AI Studio is a local workspace for reviewing group knowledge. An agent drafts changes, a person checks the source messages and scope, and the application checks versions before applying approved changes. The reply pipeline keeps the conversation in order. This build cannot send messages to WeChat.

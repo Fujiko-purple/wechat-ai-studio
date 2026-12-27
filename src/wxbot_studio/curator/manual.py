@@ -34,6 +34,7 @@ from . import (
 )
 from .inventory import Inventory
 from . import model_routes
+from . import source_paging
 from .manifest import MODEL, LABELS, Problem, authorize, collect, source
 from .workspace import Journal, binding, dumps
 
@@ -118,6 +119,29 @@ def _public(world, scope, row, tz=None, *, index_path=None):
     row["work_items"] = [_work_public(world, scope, item, index_path=index_path) for item in row.get("work_items", [])]
     row.pop("work_receipts", None)
     row.pop("catalog_evidence", None)
+    reading_state = row.pop("_reading_state", None)
+    source_state = row.pop("_source_reading_state", None)
+    source_grant = row.pop("catalog_source_grant", None)
+    if row.get("status") not in ("queued", "running"):
+        if reading_state:
+            try:
+                reader = task_workbench.Workbench(world, None, scope, allowed_uids=set(),
+                    task_id=row["id"], defer_observation=True)
+                row["reading_progress"] = reader.restore_reading_state(reading_state)
+                if len(row["reading_progress"]["objects"]) != len(reading_state.get("entries", {})):
+                    row["reading_progress"].update(status="invalidated",
+                        total_objects=len(reading_state.get("entries", {})),
+                        message="部分旧材料已不可见，历史覆盖不能继续使用。")
+            except (Problem, ValueError, KeyError, TypeError):
+                row["reading_progress"] = {"objects": [], "complete_objects": 0,
+                    "total_objects": row.get("reading_progress", {}).get("total_objects", 0),
+                    "status": "invalidated", "message": "旧阅读范围或版本已失效，需重新核对。"}
+        if source_state and source_grant:
+            try:
+                row["source_progress"] = source_paging.SourceReader(world, scope, source_grant, source_state).status()
+            except (Problem, ValueError, KeyError, TypeError):
+                row["source_progress"] = dict(row.get("source_progress", {}), status="invalidated", valid=False,
+                    pending_pages=0, message="关联原话已有变化，旧覆盖不能继续使用。")
     for finding in row.get("findings",[]):
         lead=finding.get("archive_candidate")
         if lead:
@@ -269,7 +293,9 @@ def _preview(spec, batches, signed):
     warnings = []
     focused = bool(spec.get("source_refs") or spec.get("compare_ids"))
     if spec["mode"] == "catalog" and not focused:
-        warnings.append("查阅现有知识及下方逐条列出的已关联原话，仅这些原话可作为新工作稿依据，不推进增量。"
+        warnings.append("按需查阅本次固定范围的关联原话，可在同范围内继续翻页；下方仅为首批预览，未读完不能作为完整依据，不推进群聊增量。"
+                        if spec.get("catalog_source_grant") else
+                        "查阅现有知识及下方逐条列出的已关联原话，仅这些原话可作为新工作稿依据，不推进增量。"
                         if spec.get("catalog_sources") else "仅使用现有知识，不取群聊原文，不推进增量。")
     if spec.get("workbench_version") and spec["model"] != "local" and not any(spec.get(key) for key in (
         "source_refs", "compare_ids", "day_review", "archive_ids", "sequence", "probe_topics", "discover", "audit_view",
@@ -566,12 +592,17 @@ class Manual:
             if action not in ("preview", "start"):
                 raise Problem("未知管家操作", 404)
             spec = manifest.parameters(payload, self.tz, self.log.since(bucket), models)
+            spec["reading_version"] = 1
             use_catalog_sources = payload.get("catalog_sources", False)
             if type(use_catalog_sources) is not bool or use_catalog_sources and (
                 spec["mode"] != "catalog" or spec["model"] == "local" or any(payload.get(key) for key in (
                     "compare_ids", "test_target", "view_checks", "archive_ids", "probe_topics", "discover", "audit_view", "resume_trial"))):
                 raise Problem("关联原话授权仅适用于普通的 AI 现有知识整理。")
             spec["catalog_sources"] = use_catalog_sources
+            use_source_paging = payload.get("catalog_source_paging", False)
+            if type(use_source_paging) is not bool or use_source_paging and not use_catalog_sources:
+                raise Problem("来源分页需要先选择关联原话的整理范围。")
+            spec["catalog_source_paging"] = use_source_paging
             audit = trial = probe = archive_list = None
             if payload.get("archive_ids"):
                 spec["archive_ids"]=payload["archive_ids"]
@@ -724,6 +755,8 @@ class Manual:
                 if not spec["parent"] or payload.get("resume"):
                     raise Problem("恢复须指定一项中断任务，不可同时补跑。")
                 original = recovery.parent_spec(self.log, bucket, spec)
+                # An older task keeps its original observation and source boundaries.
+                spec["reading_version"] = original.get("reading_version", 0)
             if payload.get("resume") is True and spec["mode"] == "range":
                 prev = self.log.get(bucket, spec["parent"])
                 if (
@@ -799,6 +832,7 @@ class Manual:
                             "to_date",
                             "series",
                             "catalog_sources",
+                            "catalog_source_paging",
                         )
                     ):
                         return {"id": job}
@@ -922,13 +956,22 @@ class Manual:
                     ),
                 )
                 if spec["catalog_sources"]:
-                    selected, source_stats = manifest.catalog_sources(world, scope, spec)
-                    if any(activity.safe_text(p.text) != p.text for p in selected):
-                        raise Problem("关联原话包含需要隐藏的私密标记，请选择其他知识范围。", 409)
-                    spec["catalog_evidence"] = [p.reference() for p in selected]
-                    batches = [selected]
-                    selected_messages = [{"uid": p.uid, "sender": activity.safe_text(p.sender), "text": p.text,
-                        "ts": p.ts, "ref": f"m{i}"} for i, p in enumerate(selected, 1)]
+                    if spec["catalog_source_paging"]:
+                        grant = source_paging.prepare(world, scope, spec)
+                        spec["catalog_source_grant"] = grant
+                        page = source_paging.SourceReader(world, scope, grant).read({"limit": 3, "chars": 1600})
+                        selected_messages = page["messages"]
+                        source_stats = dict(grant, paging=True, selected=len(selected_messages),
+                                            scanned=grant["total"], more=page["more"])
+                        batches = [[]]  # A preview is not an observation delivered to the model.
+                    else:
+                        selected, source_stats = manifest.catalog_sources(world, scope, spec)
+                        if any(activity.safe_text(p.text) != p.text for p in selected):
+                            raise Problem("关联原话包含需要隐藏的私密标记，请选择其他知识范围。", 409)
+                        spec["catalog_evidence"] = [p.reference() for p in selected]
+                        batches = [selected]
+                        selected_messages = [{"uid": p.uid, "sender": activity.safe_text(p.sender), "text": p.text,
+                            "ts": p.ts, "ref": f"m{i}"} for i, p in enumerate(selected, 1)]
             else:
                 batches, stats = collect(world, scope, spec, covered)
             spec.update(stats)

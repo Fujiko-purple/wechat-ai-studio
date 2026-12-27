@@ -32,7 +32,7 @@ from wxbot_studio.ontology import proposals  # noqa: E402
 from wxbot_studio.storage import db, schema_world  # noqa: E402
 
 TS = "2026-12-10T00:00:00Z"
-LONG = "第一章·古人再临\n" + "一处幽林中，一个七八岁的孩子正在奔跑。" * 20
+LONG = "第一章·渡口来信\n" + "渡口的邮差背起行囊，准备迎接第一班船。" * 20
 
 
 def _world():

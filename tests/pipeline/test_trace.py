@@ -85,11 +85,11 @@ def _trace(**over) -> tracemod.TurnTrace:
 def test_to_json_is_valid_json_and_redacts_key_names():
     """密钥的键名与值都不能出现（键名本身也是线索，一律丢弃并只记条数）。"""
     trace = _trace(
-        notes={"api_key": "sk-live-DEADBEEF123456", "Authorization": "Bearer zzz", "user": "小A"},
+        notes={"api_key": "sk-synthetic-live-DEADBEEF123456", "Authorization": "Bearer zzz", "user": "小A"},
         config_snapshot={
             "config_version": 3,
             "values": {
-                "llm.providers[0].api_key": "sk-live-DEADBEEF123456",
+                "llm.providers[0].api_key": "sk-synthetic-live-DEADBEEF123456",
                 "llm.providers[0].model_id": "fake-1",
                 "bot.access_token": "tok-123",
             },
@@ -99,7 +99,7 @@ def test_to_json_is_valid_json_and_redacts_key_names():
     lowered = blob.lower()
     assert "api_key" not in lowered, "trace 里出现了密钥键名"
     assert "bearer" not in lowered, "trace 里出现了 Bearer"
-    assert "sk-live" not in lowered
+    assert "sk-synthetic-live" not in lowered
     assert "deadbeef" not in lowered
     assert "access_token" not in lowered
     assert "tok-123" not in lowered
@@ -144,7 +144,7 @@ def test_usage_token_counters_survive_redaction():
 
 def test_packet_summary_keeps_sizes_not_body():
     """缺口 G4：trace 不能变成第二个正文库——只看得到长度与条数，看不到原文。"""
-    secret = "这是不该进 trace 的完整聊天原文：暗河第三章里主角说了很多私人细节。"
+    secret = "SYNTHETIC_这是不该进 trace 的完整聊天原文：暗河第三章里主角说了很多私人细节。"
     packet = ContextPacket(question="暗河第三章讲了什么")
     packet.add("recent_timeline", secret, provenance={"msg_uid": MSG_UID})
     packet.add("ontology_assets", "《暗河》简介")

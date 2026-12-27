@@ -11,8 +11,9 @@ import copy
 import json
 import sys
 import tempfile
+import time
 import traceback
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -22,9 +23,11 @@ sys.path[:0] = [str(ROOT / "src"), str(Path(__file__).parent), str(ROOT / "tests
 from rework_browser import BrowserAcceptance, IsolatedServer
 from rework_browser_fixture import seed_fixture, _merge_plan
 from wxbot_studio.curator.manual import Manual
+from wxbot_studio.curator.activity import Activity
 from wxbot_studio.curator import view_store, views
 from wxbot_studio.curator.manifest import authorize
 from wxbot_studio.curator.workspace import Journal, binding
+from wxbot_studio.ontology import repo
 from wxbot_studio.search import indexer
 from wxbot_studio.storage import db
 from test_agent_programs import CLASS_DEF, TEMPLATE_DEF
@@ -36,10 +39,37 @@ TEMPLATE_TITLE = "发布核对字段（治理任务浏览器合成）"
 RECORD_TITLE = "页面生成的发布交接记录（治理任务浏览器合成）"
 FOLLOWUP_RECORD_TITLE = "新模板批准后的后续交接记录（治理任务浏览器合成）"
 REORG_TITLE = "页面生成的交接合并编辑稿（治理任务浏览器合成）"
+READING_TITLE = "长文续读与来源分页验收材料（纯合成）"
+READING_BODY = "合成阅读段落：核对完整字段、来源与明确版本，继续下一段。" * 280
+READING_SOURCE = "合成群友补充：这段原话用于验证分页续读，不能把未读片段当作完整依据。" * 90
 
 
 def tool(name, **args):
     return {"tool": name, "arguments": args}
+
+
+def latest_tool_result(messages, name):
+    """Read the exact prior tool observation seen by the protocol model."""
+    marker=f'<untrusted_tool_result tool="{name}">'
+    for message in reversed(messages):
+        content=message.get("content","")
+        if marker not in content:
+            continue
+        wrapped=content.split(marker,1)[1].split("</untrusted_tool_result>",1)[0]
+        body=wrapped.split("<untrusted_chat_log>",1)[1].split("</untrusted_chat_log>",1)[0]
+        return json.loads(body.strip())
+    return None
+
+
+def next_source_page(messages):
+    previous=latest_tool_result(messages,"read_sources")
+    if previous is not None:
+        if not previous.get("more"):
+            return {"done":True,"summary":"长文与关联来源已完整阅读；没有自动发布任何知识。"}
+        if not isinstance(previous.get("next"),str):
+            raise AssertionError("actual source continuation missing")
+        return tool("read_sources",cursor=previous["next"],limit=1,chars=1800)
+    return tool("read_sources",limit=1,chars=1800)
 
 
 def model_script(fixture):
@@ -91,6 +121,15 @@ def run_viewport(name, viewport, evidence_dir=None):
             fixture=seed_fixture(root)
             with closing(db.connect(fixture["world_db"])) as conn:
                 conn.execute("INSERT INTO object_sources(object_id,msg_uid,source_role,created_at) VALUES(?,?,'evidence','2026-12-20T08:00:00Z')",(fixture["entities"]["a1"],"syn-a-msg-1"))
+                # Ordinary synthetic baseline only; never seed a reading receipt or task result.
+                fixture["reading_object"]=repo.create_object(conn,"entity",fixture["groups"]["a"],
+                    {"canonical_name":READING_TITLE,"entity_type":"procedure","domain":"合成验收",
+                     "summary":"用于核对长文分段和完整阅读累计。","detail":READING_BODY})
+                source_time=conn.execute("SELECT max(ts_ms) FROM messages WHERE group_scope_id=?",(fixture["groups"]["a"],)).fetchone()[0]+1
+                conn.execute("INSERT INTO messages(msg_uid,group_scope_id,sender_wxid,sender_name,msg_type,content,ts_ms,created_at) VALUES(?,?,?,?,'text',?,?,'2026-12-20T08:00:00Z')",
+                    ("syn-reading-source",fixture["groups"]["a"],"wxid_fixture_reading","合成核对成员",READING_SOURCE,source_time))
+                for uid in ("syn-a-msg-1","syn-reading-source"):
+                    conn.execute("INSERT INTO object_sources(object_id,msg_uid,source_role,created_at) VALUES(?,?,'evidence','2026-12-20T08:00:00Z')",(fixture["reading_object"],uid))
                 conn.commit()
                 # Initial synthetic baseline only, before any browser task or approval.
                 with closing(db.connect(fixture["index_db"])) as index:
@@ -102,7 +141,34 @@ def run_viewport(name, viewport, evidence_dir=None):
             model=ProtocolModel(model_script(fixture))
             service=Manual(server.cfg,llm=model,spawn=lambda fn:fn())
             browser=BrowserAcceptance(root=root,fixture=fixture,server=server,evidence_dir=evidence_dir,timeout_ms=15000,channel=None)
-            with patch("wxbot_studio.admin.routers.govern.Manual",lambda cfg:service):
+            original_running=Activity.running
+            original_request=service.request
+            requests_in_flight=[]
+            def diagnose_request(action,payload):
+                record={"action":action,"started":time.monotonic(),"finished":False}
+                requests_in_flight.append(record)
+                try:
+                    return original_request(action,payload)
+                except Exception as exc:
+                    report.setdefault("request_exceptions",[]).append({
+                        "action":action,"type":type(exc).__name__,"traceback":traceback.format_exc()})
+                    raise
+                finally:
+                    record.update(finished=True,elapsed_ms=int((time.monotonic()-record["started"])*1000))
+            @contextmanager
+            def diagnose_activity(activity,*args,**kwargs):
+                try:
+                    with original_running(activity,*args,**kwargs) as event:
+                        yield event
+                except Exception as exc:
+                    # Synthetic fixture diagnostics only; product activity intentionally
+                    # hides backend traces. Preserve the actual failure for this harness.
+                    report.setdefault("backend_exceptions",[]).append({
+                        "type":type(exc).__name__,"tool":kwargs.get("tool",""),
+                        "traceback":traceback.format_exc(),
+                    })
+                    raise
+            with patch("wxbot_studio.admin.routers.govern.Manual",lambda cfg:service), patch.object(Activity,"running",diagnose_activity), patch.object(service,"request",side_effect=diagnose_request):
                 server.start()
                 browser.open_browser()
                 ctx,_=browser.new_isolated_context(viewport)
@@ -138,6 +204,35 @@ def run_viewport(name, viewport, evidence_dir=None):
                 def current_detail():
                     ident=parse_qs(urlsplit(page.url).query)["run"][0]
                     return service.request("detail",{"account":fixture["accounts"]["a"],"room":fixture["groups"]["a"],"id":ident})
+                # Real API enqueue with a controlled spawn queue: the page sees an
+                # actual queued job, then a real detail poll, not an injected DTO.
+                queued=[]
+                queue_model=ProtocolModel([{"done":True,"summary":"排队验收已完成，执行记录仍可查看。"}])
+                service.spawn=queued.append
+                service.llm=queue_model
+                page.goto(server.base_url+"/govern")
+                page.locator("#gov-task").wait_for()
+                page.locator("#gov-task").fill("验证排队任务的实时执行区，仅盘点，不形成知识变更。")
+                page.locator("#gov-window").select_option("catalog")
+                page.locator("#gov-model").select_option(index=1)
+                page.locator("#gov-preview").click()
+                page.locator("#gov-consent").check()
+                page.locator("#gov-ok").click()
+                page.wait_for_function("() => document.querySelector('#gov-outcome')?.textContent.includes('排队中')")
+                queued_detail=current_detail()
+                check("actual queued task automatically opens execution",queued_detail["status"]=="queued" and len(queued)==1 and page.locator("#gov-execution").evaluate("e=>e.open"))
+                page.locator("#gov-execution > summary").click()
+                check("operator can fold queued execution",not page.locator("#gov-execution").evaluate("e=>e.open"))
+                with page.expect_response(lambda response:response.url.endswith("/api/govern/detail") and response.request.post_data_json.get("id")==queued_detail["id"],timeout=15000) as queued_poll:
+                    page.wait_for_timeout(1500)
+                check("real polling preserves the operator fold",queued_poll.value.status==200 and not page.locator("#gov-execution").evaluate("e=>e.open"))
+                queued.pop(0)()
+                page.wait_for_function("() => document.querySelector('#gov-outcome')?.textContent.includes('已完成')")
+                check("queue completion keeps fold and shows real result",not page.locator("#gov-execution").evaluate("e=>e.open") and "排队验收已完成" in page.locator("#gov-conclusion").inner_text())
+                check("queued task did not change formal knowledge",counts(fixture["world_db"])==baseline)
+                service.spawn=lambda fn:fn()
+                service.llm=model
+                report["queue_model_calls"]=len(queue_model.calls)
                 page.goto(server.base_url+"/govern")
                 page.locator("#gov-task").wait_for()
                 page.locator("#gov-task").fill(TITLE)
@@ -158,6 +253,9 @@ def run_viewport(name, viewport, evidence_dir=None):
                 check("preview is read only",counts(fixture["world_db"])==baseline)
                 page.locator("#gov-consent").check()
                 page.locator("#gov-ok").click()
+                page.wait_for_function("() => new URL(location.href).searchParams.has('run') && /已完成|失败|部分完成|已停止/.test(document.querySelector('#gov-outcome')?.textContent || '')")
+                first_detail=current_detail()
+                check("first real task completed",first_detail["status"]=="completed",first_detail.get("summary"))
                 page.locator(".gw-card").first.wait_for()
                 page.wait_for_function("() => document.querySelectorAll('.gw-card').length===4")
                 detail=current_detail()
@@ -172,6 +270,17 @@ def run_viewport(name, viewport, evidence_dir=None):
                 screenshot("four-outcomes")
                 check("execution starts collapsed",not page.locator("#gov-execution").evaluate("e=>e.open"))
                 page.locator("#gov-execution > summary").click()
+                check("one disclosure opens the actual execution timeline",page.locator("#gov-activity .ga-events").is_visible() and page.locator("#gov-activity .ga-toggle").count()==0)
+                check("timeline retains every saved event in order",page.locator("#gov-activity [data-event]").evaluate_all("rows=>rows.map(r=>Number(r.dataset.event))")==[e["seq"] for e in detail["events"]])
+                check("tool groups show real recorded tools",page.locator("#gov-activity .ga-tool-group").count()>0 and page.locator("#gov-activity [data-kind='tool']").count()==len(tool_events))
+                check("recorded model is visible in the timeline","cn:deepseek-v4.1-flash" in page.locator("#gov-activity").inner_text())
+                inspect_event=next(e for e in detail["events"] if e.get("tool")=="inspect")
+                inspect_selector=f"#gov-activity [data-event='{inspect_event['seq']}']"
+                page.locator(inspect_selector+" .ga-detail-toggle").click()
+                page.locator(inspect_selector+" .ga-payload").wait_for(state="visible")
+                check("actual tool payload loads only on detail request",latest("event")["event"]["seq"]==inspect_event["seq"])
+                check("tool JSON is available but initially folded",page.locator(inspect_selector+" .ga-technical").count()==1 and not page.locator(inspect_selector+" .ga-technical").evaluate("e=>e.open"))
+                check("expanded timeline fits viewport",overflow())
                 check("program receipt is reachable",page.locator("#gov-program-receipts").is_visible())
                 page.locator("#gov-execution > summary").click()
 
@@ -209,8 +318,12 @@ def run_viewport(name, viewport, evidence_dir=None):
                 page.locator("#gov-preview").click()
                 page.locator("#gov-consent").check()
                 page.locator("#gov-ok").click()
-                page.wait_for_function("() => document.querySelector('#gov-outcome')?.textContent.includes('已完成')")
+                # This synchronous test worker performs six isolated child programs.
+                # Measured completion crossed the ordinary 15s page timeout; give
+                # only this explicit aggregate task a bounded 60s wait.
+                page.wait_for_function("() => /已完成|失败|部分完成|已停止/.test(document.querySelector('#gov-outcome')?.textContent || '')",timeout=60000)
                 analysis_detail=current_detail()
+                check("actual analysis task completed",analysis_detail["status"]=="completed",analysis_detail.get("summary"))
                 expected_programs={"provenance.reconcile","rules.trial","changeset.verify","retrieval.compare","duplicates.analyze","longtext.align"}
                 program_items=analysis_detail["program_receipts"]["items"]
                 check("six programs run through actual page task",{r["program"] for r in program_items}==expected_programs and all(r["state"]=="completed" for r in program_items),[{"program":r["program"],"state":r["state"]} for r in program_items])
@@ -403,8 +516,68 @@ def run_viewport(name, viewport, evidence_dir=None):
                 page.locator("#gov-catalog-sources").check()
                 page.locator("#gov-preview").click()
                 page.locator("#gov-consent").wait_for()
-                check("catalog preview shows exact authorized originals","本次授权核对的关联原话" in page.locator("#gov-modal-content").inner_text() and "发布前先核对交接清单" in page.locator("#gov-modal-content").inner_text())
+                source_preview=latest("preview")["catalog_sources"]
+                shown=page.locator("#gov-modal-content .gw-section blockquote p").all_text_contents()
+                with closing(db.connect(fixture["world_db"],readonly=True)) as conn:
+                    expected_excerpts=[conn.execute("SELECT content FROM messages WHERE msg_uid=?",(row["uid"],)).fetchone()[0][row["offset"]:row["end"]]
+                                       for row in source_preview["messages"]]
+                check("catalog preview shows exact original excerpts and the fixed range","本次固定范围" in page.locator("#gov-modal-content").inner_text() and shown==expected_excerpts and len(shown)>0 and source_preview.get("paging") is True)
                 close()
+
+                # A new page-created task reads long object fields and every source page.
+                # The model can only continue from actual returned cursors; the page
+                # cannot grant completion or fabricate a server reading receipt.
+                reading_id=fixture["reading_object"]
+                reading_model=ProtocolModel([
+                    tool("inspect",id=reading_id),
+                    *[tool("read_material",kind="object",id=reading_id,field="detail",offset=offset,limit=1800)
+                      for offset in range(0,len(READING_BODY),1800)],
+                    *[next_source_page]*12,
+                ])
+                service.llm=reading_model
+                reading_baseline=counts(fixture["world_db"])
+                page.goto(server.base_url+f"/govern?account={fixture['accounts']['a']}&room={fixture['groups']['a']}")
+                page.locator("#gov-task").wait_for()
+                page.locator("#gov-window").select_option("catalog")
+                page.locator("#gov-add").click()
+                page.locator("#gov-modal-content input[type='search']").fill(READING_TITLE)
+                page.get_by_role("button",name=READING_TITLE,exact=False).click()
+                page.locator("#gov-ref").wait_for(state="visible")
+                check("long reading uses the page-selected object",READING_TITLE in page.locator("#gov-ref").inner_text())
+                page.locator("#gov-task").fill("完整阅读引用知识的所有字段，并分页核对本次关联原话；只阅读，不自动发布。")
+                page.locator("#gov-model").select_option(index=1)
+                page.locator("#gov-options > summary").click()
+                page.locator("#gov-depth").select_option("extended")
+                page.locator("#gov-catalog-sources").check()
+                page.locator("#gov-preview").click()
+                page.locator("#gov-consent").wait_for()
+                preview=latest("preview")
+                check("page source preview binds a pageable fixed range",preview["catalog_sources"].get("paging") is True and preview["catalog_sources"]["total"]==2 and preview["catalog_sources"].get("object")==reading_id)
+                check("source preview is only an excerpt",sum(len(r["text"]) for r in preview["catalog_sources"]["messages"]) < len(READING_SOURCE))
+                page.locator("#gov-consent").check()
+                page.locator("#gov-ok").click()
+                page.wait_for_function("() => new URL(location.href).searchParams.has('run') && /已完成|失败|部分完成|已停止/.test(document.querySelector('#gov-outcome')?.textContent || '')",timeout=60000)
+                reading_detail=current_detail()
+                check("real long reading task completes",reading_detail["status"]=="completed",reading_detail.get("summary"))
+                objects=reading_detail.get("reading_progress",{}).get("objects",[])
+                read_object=next((r for r in objects if r["kind"]=="object" and r["id"]==reading_id),{})
+                check("all long fields really delivered before complete",read_object.get("complete") is True and read_object["covered_chars"]==read_object["total_chars"] and read_object["total_chars"]>5000,read_object)
+                source_progress=reading_detail.get("source_progress",{})
+                check("source ledger covers full originals not preview",source_progress.get("read")==2 and source_progress.get("partial")==0 and source_progress.get("remaining")==0 and source_progress.get("processed")==0,source_progress)
+                reading_progress=reading_detail["reading_progress"]
+                meter=page.locator("#gov-meter").inner_text()
+                check("paged catalogue top meter uses exact reading DTO",f"已读材料 {reading_progress['complete_objects']} / {reading_progress['total_objects']}" in meter and f"已读来源 {source_progress['read']} / {source_progress['readable']}" in meter)
+                check("paged catalogue top meter does not claim incremental checks","完整检查" not in meter and "选中" not in meter)
+                check("source cursor actually used across multiple tool calls",sum(e.get("tool")=="read_sources" for e in reading_detail["events"])>=3 and any('"cursor"' in message["content"] for call in reading_model.calls for message in call if message["role"]=="assistant"))
+                check("reading alone leaves formal data unchanged",counts(fixture["world_db"])==reading_baseline)
+                page.locator("#gov-execution > summary").click()
+                page.locator(".ga-reading > summary").click()
+                page.locator(".ga-source-progress > summary").click()
+                check("real reading DTO reaches the page",READING_TITLE in page.locator(".ga-reading").inner_text() and "1 / 1 份已读完" in page.locator(".ga-reading").inner_text())
+                check("real source DTO keeps read and proposed evidence distinct","2 / 2 条已读完" in page.locator(".ga-source-progress").inner_text() and "已作为建议依据" in page.locator(".ga-source-progress").inner_text())
+                check("long reading progress fits viewport",overflow())
+                screenshot("long-reading-sources")
+                report["reading_model_calls"]=len(reading_model.calls)
 
                 page.goto(url);page.locator(".gw-card").first.wait_for()
                 # Current authorization revocation clears both task and modal content.
@@ -425,15 +598,32 @@ def run_viewport(name, viewport, evidence_dir=None):
             report["traceback"]=traceback.format_exc()
             report["responses"]=responses[-6:] if "responses" in locals() else []
             report["page_errors"]=errors if "errors" in locals() else []
+            report["request_activity"]=[dict(row,elapsed_ms=int((time.monotonic()-row["started"])*1000) if not row["finished"] else row["elapsed_ms"])
+                for row in requests_in_flight] if "requests_in_flight" in locals() else []
+            report["thread_stacks"]={str(ident):"".join(traceback.format_stack(frame)) for ident,frame in sys._current_frames().items()}
+            if evidence_dir:
+                evidence_dir.mkdir(parents=True,exist_ok=True)
+                (evidence_dir/(name+"-failure-before-cleanup.json")).write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
             if browser and browser.context and evidence_dir:
                 evidence_dir.mkdir(parents=True,exist_ok=True)
                 for context in browser._isolated_contexts:
                     if context.pages:context.pages[-1].screenshot(path=str(evidence_dir/(name+"-failed.png")),full_page=True)
         finally:
             report["browser_cleanup"]=browser.close_browser() if browser else {"ok":True}
+            waiting=time.monotonic()
+            while "requests_in_flight" in locals() and any(not row["finished"] for row in requests_in_flight) and time.monotonic()-waiting<60:
+                time.sleep(.1)
+            report["own_request_drain_ms"]=int((time.monotonic()-waiting)*1000)
+            report["own_requests_finished"]=not any(not row["finished"] for row in requests_in_flight) if "requests_in_flight" in locals() else True
+            report["request_timings"]=[{k:row.get(k) for k in ("action","finished","elapsed_ms")} for row in requests_in_flight] if "requests_in_flight" in locals() else []
             report["server_cleanup"]=server.stop() if server else {"ok":True}
+            if evidence_dir:
+                # Preserve a failed attempt even if Windows delays releasing a
+                # synthetic database and TemporaryDirectory cleanup then fails.
+                evidence_dir.mkdir(parents=True,exist_ok=True)
+                (evidence_dir/(name+"-attempt.json")).write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     report["temporary_cleanup"]=not root.exists()
-    report["success"]=report["success"] and report["browser_cleanup"]["ok"] and report["server_cleanup"]["ok"] and report["temporary_cleanup"]
+    report["success"]=report["success"] and report["browser_cleanup"]["ok"] and report["server_cleanup"]["ok"] and report["temporary_cleanup"] and report["own_requests_finished"]
     return report
 
 

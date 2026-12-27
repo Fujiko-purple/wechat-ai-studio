@@ -16,7 +16,7 @@ def describe(row):
     return dict(
         batch=point["batch"],
         round=point["round"],
-        tools=len(point["operations"]),
+        tools=len(point["operations"]) + sum(point.get("reading_checkpoint", {}).get("folded_counts", {}).values()),
         drafts=point["drafts"],
         classes=point["classes"],
         work_items=point.get("work_items", 0),
@@ -29,6 +29,8 @@ def parent_spec(log, bucket, spec):
     original = log.get(bucket, spec["parent"])
     if spec.get("catalog_sources", False) != original.get("catalog_sources", False):
         raise Problem("断点恢复需保留原来的关联原话授权。", 409)
+    if spec.get("catalog_source_paging", False) != original.get("catalog_source_paging", False):
+        raise Problem("断点恢复不能扩展原来的来源分页授权。", 409)
     if original.get("workbench_version", 0) != spec.get("workbench_version", 0):
         raise Problem("治理工具版本已变化，请重新预览任务，旧记录仍可查阅。", 409)
     if spec.get("screen", False) != original.get("screen", False):
@@ -83,17 +85,18 @@ def check(original, spec, batches, inventory):
         or original.get("comparison_digest") != spec.get("comparison_digest")
         or original.get("begin") != spec["begin"]
         or original["end"] != spec["end"]
+        or original.get("catalog_source_grant") != spec.get("catalog_source_grant")
     ):
         raise Problem("原话、身份、目录或视图已有变化，旧断点已失效，请重新整理。", 409)
     spec["point_digest"] = digest(point)
     return point
 
 
-def record(batch, inventory, activity, operations, created, categories, work_items=()):
+def record(batch, inventory, activity, operations, created, categories, work_items=(), *, reading_checkpoint=None):
     # No raw model outputs, chat contents, live references to the parent job or hidden states.
-    if not operations or len(operations) > MAX_REPLAY_TOOLS:
+    if (not operations and not reading_checkpoint) or len(operations) > MAX_REPLAY_TOOLS:
         return None
-    return dict(
+    result = dict(
         batch=activity.batch,
         round=activity.round,
         pieces=digest([p.reference() for p in batch]),
@@ -103,3 +106,6 @@ def record(batch, inventory, activity, operations, created, categories, work_ite
         classes=len(categories),
         work_items=len(work_items),
     )
+    if reading_checkpoint is not None:
+        result["reading_checkpoint"] = reading_checkpoint
+    return result

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from itertools import combinations
 import json
+import re
 
 from ..ontology import draft_policy
 from . import activity, charter, comparison, views
@@ -17,12 +18,12 @@ TOOLS = {
     "overlaps": "查找重复与同源线索",
 }
 INSTRUCTIONS = """catalog {} 查看总量、类别、领域、来源分布和一页短摘要。先看分布再缩小范围，不必逐页扫完。
-可选 query 短语，any/all/none 为任一/全部/排除的关键词数组，查名称、别名、作者、领域、分类与正文；cross 为共同命中数。可选 kinds、domains、categories 数组及 source=direct/indirect/missing（本群来源、关联线索、待核对），条件同时满足。page 从 1 开始，limit 1–16，sample=true 按类别与来源分散取样。
+可选 query 短语，any/all/none 为任一/全部/排除的关键词数组，查名称、别名、作者、领域、分类与正文；cross 为共同命中数。可选 kinds、domains、categories 数组及 source=direct/indirect/missing（本群来源、关联线索、待核对），条件同时满足。page 从 1 开始，limit 1–16，sample=true 按类别与来源分散取样。续页优先保持原筛选和limit并传返回的next_cursor，不同时传page；游标绑定当前目录与关联来源，变化后明确失效。coverage_page只表示这页返回了哪些目录条目，不表示已读完它们的正文或已治理。
 overlaps {} 查可见知识的同名 name、正文相同 body、共用本群原话 source 三类线索。可按 criterion 取一种，target 指定一个知识编号，page 从 1 起。每组先给两个样本，传 key 和 page 可逐页看完整名单。线索不代表内容应当合并。先看作品归属和独立来源，再用 inspect_many 核对。
 inspect_many {"ids":[1,2]} 一次核对 1–8 个可见条目的内容片段、版本、来源、关联及待审查重线索。sources 是本群已关联原话数，approved_sources 是其中能核对到批准证据的数量。shared_sources 指同一条关联消息，unique_sources 只数不同消息，不说明其内容支持该知识。pending 为相关待审数量，pending_exact 为 query 同名待审数量。仅作排重线索，不是确认事实。"""
 # Keep an entire page within the driver’s single-observation budget.
 MAX_RESULT_CHARS = 8_800
-_KEYS = {"query", "any", "all", "none", "kinds", "domains", "categories", "source", "sample", "page", "limit"}
+_KEYS = {"query", "any", "all", "none", "kinds", "domains", "categories", "source", "sample", "page", "limit", "cursor"}
 
 
 def _text(value):
@@ -247,8 +248,33 @@ def _catalog(inv, args):
             counts[key] += 1
         ordered = [i for _, _, i in sorted(positions)]
     total = len(ordered)
+    filters = dict(query=query, kinds=sorted(kinds), domains=sorted(domains), categories=sorted(categories),
+                   any=sorted(any_of), all=sorted(all_of), none=sorted(excluded), source=source,
+                   sample=sample, limit=limit)
+    sources = list(inv.world.execute(
+        "SELECT os.object_id,os.msg_uid,os.source_role,os.sharing_approved "
+        "FROM object_sources os JOIN messages m ON m.msg_uid=os.msg_uid "
+        "JOIN json_each(?) pick ON pick.value=os.object_id WHERE m.group_scope_id=? "
+        "ORDER BY os.object_id,os.msg_uid,os.source_role",
+        (dumps(ordered), inv.scope.group_scope_id),
+    ))
+    snapshot = draft_policy.digest([inv.binding, inv.signature(), filters, ordered,
+                                   [[i, _source(inv, i), sorted(inv.related.get(i, []))] for i in ordered],
+                                   [list(s) for s in sources]])
+    start = (page - 1) * limit
+    cursor = args.get("cursor")
+    if cursor is not None:
+        if "page" in args or not isinstance(cursor, str) or not re.fullmatch(r"c1:[a-f0-9]{64}:\d{1,10}", cursor):
+            raise Problem("请使用返回的next_cursor续页，不同时传page，并保持原筛选和limit。")
+        _, prior, position = cursor.split(":")
+        if prior != snapshot:
+            raise Problem("目录、来源或筛选条件已变化，旧游标失效，请重新查第一页。", 409)
+        start = int(position)
+        if start >= total or start % limit:
+            raise Problem("目录游标位置无效。", 409)
+        page = start // limit + 1
     pending, exact = _pending(inv, query)
-    found, _ = _details(inv, ordered[(page - 1) * limit : page * limit], pending, terms=positive)
+    found, _ = _details(inv, ordered[start : start + limit], pending, terms=positive)
     stats = dict(
         kinds=dict(Counter(rows[i]["kind"] for i in ordered)),
         sources=dict(Counter(_source(inv, i) for i in ordered)),
@@ -268,6 +294,10 @@ def _catalog(inv, args):
         more=page * limit < total,
         limit=limit,
         sample=sample,
+        snapshot=snapshot,
+        next_cursor=f"c1:{snapshot}:{start + limit}" if start + limit < total else None,
+        coverage_page=dict(position=start, returned=len(found), total=total,
+                           ids=[r["id"] for r in found], kind="catalogue_entries_only"),
         stats=stats,
         pending_exact=exact,
         cross=[dict(terms=[a, b], count=n) for (a, b), n in cross.most_common(8)],

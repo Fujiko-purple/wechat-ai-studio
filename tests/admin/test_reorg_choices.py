@@ -118,7 +118,7 @@ class ReorgChoicesAdminTests(unittest.TestCase):
         self.corrupt_json_record = self._raw_record("坏JSON记录", "坏JSON摘要", "{bad-json-secret-corrupt-json")
         self.corrupt_scalar_record = self._raw_record(
             "损坏标量记录", "损坏标量摘要",
-            {"owner": {"secret": "secret-owner-raw"}, "status": ["secret-status-raw"],
+            {"owner": {"secret": "SYNTHETIC_secret-owner-raw"}, "status": ["secret-status-raw"],
              "handover": "secret-handover-raw", "related": "secret-related-raw"})
         self.corrupt_extra_record = self._raw_record(
             "未知键记录", "未知键摘要",
@@ -617,7 +617,7 @@ class ReorgChoicesAdminTests(unittest.TestCase):
             self.assertIn("record_value_invalid:" + name, obj["incomplete_reasons"])
         self.assertTrue(obj["incomplete"], obj)
         self.assertEqual((obj["reorganizable"], obj["blocked_operations"]), (blocked, ["merge", "split"]))
-        for raw in ("secret-owner-raw", "secret-status-raw", "secret-handover-raw", "secret-related-raw"):
+        for raw in ("SYNTHETIC_secret-owner-raw", "secret-status-raw", "secret-handover-raw", "secret-related-raw"):
             self.assertNotIn(raw, text)
         # 模板未定义键不回显、不静默算完整。
         obj, text = self._detail_obj(self.corrupt_extra_record)
