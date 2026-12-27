@@ -13,7 +13,7 @@
 {% set drift = coverage.get('issues') %}
 {% set issue = failed or page_errors or drift %}
 <div class="inspect stack">
-  {% if nav_items | selectattr("key","equalto","rooms") | selectattr("ready") | list %}
+  {% if not offline_govern and nav_items | selectattr("key","equalto","rooms") | selectattr("ready") | list %}
   <div class="inspect-between">
     <small>本页核对数据与任务。观察新消息或试答，请在群聊预演中选择一个群。</small>
     <a href="/rehearsal" class="text-link">{{ icon("activity") }} 群聊预演 {{ icon("arrow") }}</a>

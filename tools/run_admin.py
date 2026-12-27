@@ -6,6 +6,7 @@
     python tools/run_admin.py                      # 原配置
     python tools/run_admin.py --port 8890
     python tools/run_admin.py --host 0.0.0.0       # 必须先配 admin.access_token
+    python tools/run_admin.py --offline-govern --config 外部实例配置  # 仅浏览和手动治理副本
 
 为什么单独一个脚本：`serve` 要 app 实例，而 app 需要配置与安全策略；
 把「读取配置 → 校验策略 → 起服务」放在一处，避免每次手写三段代码。
@@ -21,16 +22,19 @@ from contextlib import closing
 import sys
 from pathlib import Path
 
+from yaml import YAMLError
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from wxbot_studio.admin.app import create_app  # noqa: E402
+from wxbot_studio.admin import offline  # noqa: E402
 from wxbot_studio.admin.security import (  # noqa: E402
     AdminSecurityError,
     AdminSecurityPolicy,
     is_loopback,
 )
-from wxbot_studio.core.config import Config, deep_merge, load_config  # noqa: E402
+from wxbot_studio.core.config import Config, ConfigError, deep_merge, load_config  # noqa: E402
 
 
 from wxbot_studio.search import index_integrity
@@ -156,6 +160,10 @@ def main(argv=None) -> int:
     ap.add_argument(
         "--config", default=None, help="额外配置文件（叠加在 config.local.yaml 之上）"
     )
+    ap.add_argument(
+        "--offline-govern", action="store_true",
+        help="仅在本机开放仓库外副本的浏览、手动治理与审核，不启动接入、投递或自动任务",
+    )
     indices = ap.add_mutually_exclusive_group()
     indices.add_argument(
         "--text-copy",
@@ -189,7 +197,26 @@ def main(argv=None) -> int:
     if args.list_gateway_models and not args.configured_gateway:
         ap.error("--list-gateway-models 需与 --configured-gateway 一起使用。")
 
-    cfg = load_config(args.config)
+    if args.offline_govern:
+        if not args.config or not Path(args.config).is_absolute():
+            ap.error("--offline-govern 需要 --config 指定仓库外实例配置的绝对路径。")
+        if args.list_gateway_models:
+            ap.error("离线治理不在启动时请求网关模型清单。")
+        try:
+            source = offline.external_file(Path(args.config))
+            cfg = load_config(source, base_dir=ROOT, include_local=False)
+            offline.check_bind(args.host if args.host is not None else cfg.get("admin.host", "127.0.0.1"))
+            # Validate before --text-copy / --index-db can open a database.
+            offline.external_file(cfg.path("paths.world_db"))
+            if args.index_db is not None:
+                offline.external_file(args.index_db)
+        except AdminSecurityError as exc:
+            ap.error(str(exc))
+        except (ConfigError, YAMLError, ValueError, OSError, RuntimeError):
+            # YAML errors may contain the original credential line.
+            ap.error("请检查仓库外离线配置的文件格式与路径。")
+    else:
+        cfg = load_config(args.config)
     override = {}
     if args.host is not None:
         override.setdefault("admin", {})["host"] = args.host
@@ -246,7 +273,12 @@ def main(argv=None) -> int:
         if not is_loopback(policy.bind_host):
             ap.error("交互输入仅适用于本机管理台。")
         _ask_gateway_key()
-    app = create_app(cfg, policy=policy)
+    try:
+        app = create_app(cfg, policy=policy, offline_govern=args.offline_govern)
+    except AdminSecurityError as exc:
+        ap.error(str(exc))
+    if args.offline_govern:
+        print("离线治理已启用。未启动消息接入、投递或自动任务。手动确认治理任务后仍可调用模型。")
     ready = sorted(app.state.nav_ready)
     url = (
         "http://"
@@ -254,7 +286,7 @@ def main(argv=None) -> int:
         + ":"
         + str(policy.port)
     )
-    print("群工作台 " + url + "/studio")
+    print(("离线知识管家 " + url + "/govern") if args.offline_govern else ("群工作台 " + url + "/studio"))
     print("全库概览 " + url + "/")
     print("已就绪页面：" + (", ".join(ready) if ready else "（仅首页）"))
     for problem in app.state.router_errors:
@@ -269,11 +301,12 @@ def main(argv=None) -> int:
             file=sys.stderr,
         )
 
-    print(
-        "模型功能已配置，运行前仍需确认范围。"
-        if os.environ.get("STUDIO_EVAL_KEY")
-        else "仅本地功能，未配置模型。"
-    )
+    if not args.offline_govern:
+        print(
+            "模型功能已配置，运行前仍需确认范围。"
+            if os.environ.get("STUDIO_EVAL_KEY")
+            else "仅本地功能，未配置模型。"
+        )
     if args.check_only:
         print("只读检查结束，未启动服务。")
         return 1 if app.state.router_errors else 0

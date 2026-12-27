@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -36,7 +36,7 @@ from starlette.staticfiles import StaticFiles
 
 from ..core import events
 from ..core.config import Config, load_config
-from . import data
+from . import data, offline
 from .examples import ExampleAssets, enabled as examples_enabled
 from .routers.runtime import Monitor
 from .security import (
@@ -144,11 +144,18 @@ def create_app(
     cfg: Config | None = None,
     *,
     policy: AdminSecurityPolicy | None = None,
+    offline_govern: bool = False,
 ) -> FastAPI:
     """装配管理台。配置不成立时抛 AdminSecurityError（宁可起不来，也不要裸奔）。"""
+    if offline_govern:
+        if cfg is None:
+            raise AdminSecurityError("请显式指定离线治理副本配置。")
+        cfg = offline.isolate(cfg)
     cfg = cfg or load_config()
     policy = policy or AdminSecurityPolicy.from_config(cfg)
     assert_loopback_bind(policy)
+    if offline_govern:
+        offline.check_bind(policy.bind_host)
 
     tz_name = str(cfg.get("app.timezone", "Asia/Shanghai") or "Asia/Shanghai")
     try:
@@ -168,10 +175,12 @@ def create_app(
 
     app = FastAPI(
         title="wxbot-studio 管理台",
+        dependencies=[Depends(offline.guard)] if offline_govern else None,
         docs_url=None,          # 不暴露 OpenAPI 文档：本地单人管理台用不上，少一个面
         redoc_url=None,
         openapi_url=None,
     )
+    app.state.offline_govern = offline_govern
     app.state.is_stopping = lambda: False
     app.state.runtime = events.RuntimeLog(cfg)
     from ..runtime.observe import Controller
@@ -210,7 +219,9 @@ def create_app(
                     or (key=="rooms" and request.url.path in ("/rehearsal","/channels")),
                 }
                 for key, label, path, _module in NAV
+                if not offline_govern or key not in offline.HIDDEN_NAV
             ],
+            "offline_govern": offline_govern,
             "csrf_token": getattr(request.state, "csrf_token", ""),
             "environment": str(cfg.get("app.environment", "local")),
             "show_examples": examples_enabled(cfg),
@@ -312,6 +323,9 @@ def create_app(
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     app.state.nav_ready = frozenset(_register_routers(app))
+    if offline_govern:
+        app.state.nav_ready = app.state.nav_ready - offline.HIDDEN_NAV
+        app.state.runtime.write("管理台", "离线治理模式，消息接入、投递和自动任务均已停用。")
     app.add_middleware(ExampleAssets, show_examples=examples_enabled(cfg))
     app.add_middleware(Monitor, log=app.state.runtime)
     app.add_middleware(SecurityGate, policy=policy)
@@ -348,15 +362,18 @@ def serve(app: FastAPI, *, host: str, port: int, access_log: bool = False) -> No
     """Let infinite subscribers finish when the foreground Studio server shuts down."""
     import uvicorn
 
+    if app.state.offline_govern:
+        offline.check_bind(host)
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=access_log))
     app.state.is_stopping = lambda: server.should_exit
     primary: BaseException | None = None
     try:
-        app.state.calendar.start()
-        app.state.memo_calendar.start()
-        app.state.media_calendar.start()
-        app.state.channels.start()
-        app.state.memory_worker.start()
+        if not app.state.offline_govern:
+            app.state.calendar.start()
+            app.state.memo_calendar.start()
+            app.state.media_calendar.start()
+            app.state.channels.start()
+            app.state.memory_worker.start()
         server.run()
     except BaseException as exc:
         primary = exc

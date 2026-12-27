@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>进入工作台 · 示例助手 Studio</title>
+  <title>进入工作台 · {{ '离线治理 · AI Studio' if offline_govern else '示例助手 Studio' }}</title>
   <link rel="stylesheet" href="/static/unlock.css?v={{ asset_version|default('2') }}">
 </head>
 <body>
 {% include "_symbols.html" %}
 <main>
   <svg class="logo" aria-hidden="true" viewBox="0 0 220 160"><use href="#whale"/></svg>
-  <h1>示例助手 <span>Studio</span></h1>
+  <h1>{{ 'AI' if offline_govern else '示例助手' }} <span>Studio</span></h1>
+  {% if offline_govern %}<p>离线治理 · 仅使用本地存档</p>{% endif %}
   {% if required %}
   <p>输入访问令牌，进入管理工作区。</p>
   <form method="post" action="/unlock" autocomplete="off">

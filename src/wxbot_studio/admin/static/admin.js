@@ -277,6 +277,8 @@
       }
     }, true);
   }
-  window.AdminUI = {api, csrfToken, sortableTables, drawer, setScope};
+  const offlineGovern = document.body.dataset.offlineGovern === "true";
+  const titleSuffix = offlineGovern ? " · 离线治理 · AI Studio" : " · 示例助手 Studio";
+  window.AdminUI = {api, csrfToken, sortableTables, drawer, setScope, offlineGovern, titleSuffix};
   document.addEventListener("DOMContentLoaded", prepare);
 })();

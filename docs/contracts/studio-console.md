@@ -2,6 +2,13 @@
 
 2026-12-13 · 适用于本机 Studio。设计决定见 [ADR-014](../adr/ADR-014-studio-console.md)。
 
+## 离线治理
+
+- 通过 `--offline-govern --config <外部配置绝对路径>` 显式启用。只加载公开出厂基线和该文件。只允许回环监听，世界库、索引和已有工作库必须是独立的仓库外文件。启动检查版本、基本结构与同步游标，不据此证明每条索引内容匹配。失败退出，不自动创建、修复或升级旧库。
+- `create_app(cfg, offline_govern=True)` 在进程内关闭接入、发送、示例和外部搜索，保留原配置。服务启动跳过接入、每日动态、滚动备忘、取图和记忆工作线程。手动模型任务仍须确认范围，人工送审与批准只影响当前副本。
+- 群聊浏览只接受 `source=archive`。本地试查不能请求 AI 规划。路由层拒绝主动接入、投递、试答、旧库补录和后台操作，保留 Host、鉴权、Origin 和 CSRF 检查。普通管理台继续使用原有入口。
+- 依据见[离线治理检查](../../tests/admin/test_offline_govern.py)、[界面回归](../../tests/admin/test_offline_govern_ui.py)和[独立副本使用方式](../runbooks/private-runtime.md)。
+
 ## 私有迁移稿
 
 - `tools/migrate_account_settings.py` 只从本机命令读取指定 v3 目录。`storage/settings_import.py` 按账号身份保管原文与适配稿。`POST /api/assistant/open` 只给出最新迁入版本和时间，`imported` 必须提供该账号和具体编号，按归属返回迁移稿。不能选文件路径、跨账号或由前端传入替换原文。

@@ -32,7 +32,7 @@
     const valid=(seq,n)=>root.isConnected && seq===n;
     root.innerHTML=`
       <header class="dh-path"><a href="#lab" class="link">${icon("back")}返回试查</a>
-        <span>查看和本地试查不调用模型。回答对照需另行确认，始终不发群消息。</span><button class="link" data-dh="cases">本群复测题 ${icon("arrow")}</button>
+        <span>查看和本地试查不调用模型。${window.StudioTopicTurn?"回答对照需另行确认，始终不发群消息。":""}</span><button class="link" data-dh="cases">本群复测题 ${icon("arrow")}</button>
       </header>
       ${batch?`<div class="tt-info">${icon("lab")} 已指定分类草稿 ${esc(batch.slice(4,12))}。选一句群友原话，点“对照回答”核对范围。</div>`:""}
       <div class="dh-grid">

@@ -1,5 +1,7 @@
 # architecture · 分层总览
 
+`admin/offline.py` 在显式离线治理进程中检查外部存档及监听范围，并按路由和动作限制操作。`admin/app.py` 负责界面能力与后台生命周期，`tools/run_admin.py --offline-govern` 选择这个模式。沿用原群选择、治理、审批和工作库。见[管理台契约](../contracts/studio-console.md)和[部署说明](../runbooks/private-runtime.md)。
+
 > 状态：**已落地**（分层与依赖为冻结内容；各层实现进度见 `docs/INDEX.md`）
 > 权威：逻辑分层、子系统职责边界、单向依赖规则。
 > 来源：母文档 §2；`docs/architecture/00-baseline-v1.2.md`

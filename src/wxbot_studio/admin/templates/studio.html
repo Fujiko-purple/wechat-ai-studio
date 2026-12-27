@@ -25,6 +25,7 @@
 {% if case_support %}
 <script src="/static/console.js?v={{ asset_version }}"></script>
 {% include "_cases.html" %}
+{% if not offline_govern %}
 <dialog class="console-dialog" id="topic-answers" aria-labelledby="topic-answers-title">
   <div class="console-dialog-head"><h2 id="topic-answers-title">对照回答</h2><button class="quiet" data-close aria-label="关闭回答对照">{{ icon("close") }}</button></div>
   <div class="console-dialog-body"></div>
@@ -32,6 +33,7 @@
   <div class="console-dialog-footer"></div>
 </dialog>
 <script src="/static/topic-turn.js?v={{ asset_version }}" defer></script>
+{% endif %}
 <script src="/static/discussions.js?v={{ asset_version }}" defer></script>
 {% endif %}
 {% if show_examples %}<script src="/static/reply-layout.js?v={{ asset_version }}" data-layout-src="/static/reply-layout.json?v={{ asset_version }}" defer></script>

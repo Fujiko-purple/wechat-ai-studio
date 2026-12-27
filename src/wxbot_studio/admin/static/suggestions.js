@@ -98,7 +98,7 @@
       return `<div class="sg-overview panel">
         <div class="sg-heading"><div class="sg-caption"><span>${d?"试分材料":"规则试算"}</span>${time(g.at)} ${g.status==="partial"?"· 部分完成":""}</div><div class="sg-links">
           ${g.cards.length>1&&!g.unavailable?`<a class="text-link" href="/views/map?${params({batch:g.id})}#topics">${icon("lineage")} 整批地图</a>`:""}
-          ${g.cards.length&&!g.unavailable&&!g.outdated&&g.status==="completed"?`<a class="text-link" href="/studio?${params({})}#lab/history/topics/${encodeURIComponent(g.id)}">用群聊原题对照回答 ${icon("arrow")}</a>`:""}
+          ${!AdminUI.offlineGovern&&g.cards.length&&!g.unavailable&&!g.outdated&&g.status==="completed"?`<a class="text-link" href="/studio?${params({})}#lab/history/topics/${encodeURIComponent(g.id)}">用群聊原题对照回答 ${icon("arrow")}</a>`:""}
           ${link(g.id)}</div></div>
         <div class="sg-heading sg-title"><h2 title="${esc(title(g))}">${esc(heading)}</h2>
           <div class="sg-links">${g.cards.length&&!g.unavailable?`<button class="btn" data-action="probe">${icon("lab")} 检索试问</button>`:""}

@@ -14,7 +14,7 @@
 
 ## 配置与使用边界
 
-管理台依次加载出厂配置、本地覆盖和 `--config` 指定的文件。相对路径默认按源码根解析，即使 YAML 在其他目录也一样。下面是虚构的 Windows 配置片段，实际使用时将它保存在仓库外，路径指向独立副本。不要用 `WXBOT_STUDIO_HOME` 单独切换数据目录，它也会改变出厂配置的查找位置。
+用 `--offline-govern` 启动时，管理台只加载公开基线与 `--config` 显式指定的外部文件，跳过源码目录里的本地覆盖和 `WXBOT_STUDIO_HOME`。相对路径默认按源码根解析，即使 YAML 在其他目录也一样。下面是 Windows 配置示例，实际使用时将它保存在仓库外，绝对路径指向已核对的独立副本。
 
 ~~~yaml
 paths:
@@ -26,7 +26,7 @@ bot:
   shadow_mode: true
   send_enabled: false
   persona: |
-    你是虚构演练群的记录助手。
+    你是本群的记录助手。
 media:
   intake_roots:
     example-account: D:/studio-sandbox/incoming-media/example-account
@@ -42,13 +42,17 @@ media:
 
 用 [studio_snapshot.py](../../tools/studio_snapshot.py) 的 `--check`、`--save`、`--verify` 和 `--restore-copy` 分别核对、备份、验证和恢复到新目录。检查备份是否包含世界库、治理工作库和已有收件箱。单独备份世界库会漏掉治理任务。索引需另行核对或重建，配置、人设、明文素材目录和模型资源单独管理。
 
-先确认独立副本的数据库结构和索引兼容。在该副本上用空闲端口检查配置，例如执行下面的命令。启动批处理没有透传这些参数，应直接用 Python 入口。
+旧存档需要升级时，先确认成套备份可恢复。仅对已经独立恢复的目录操作。已有旧版 `world.db` 时可在副本使用 `python -B tools/init_db.py --data-dir D:/studio-sandbox/data` 执行结构迁移。该工具还会初始化根目录的索引文件。需要重建全文索引时，运行 `python -B tools/build_text_index.py --data-dir D:/studio-sandbox/data`，把核验通过的输出路径填入 `paths.index_db`。勿使用空索引代替配套索引。原目录和运行中的数据库不参与这些步骤。
+
+先用空闲端口检查离线模式、文件和路由。启动批处理没有透传这些参数，应直接用 Python 入口。
 
 ~~~powershell
-python -X utf8 -B tools/run_admin.py --config D:/studio-sandbox/instance.yaml --host 127.0.0.1 --port 18894 --check-only
+python -X utf8 -B tools/run_admin.py --offline-govern --config D:/studio-sandbox/instance.yaml --host 127.0.0.1 --port 18894 --check-only
 ~~~
 
-确认数据版本、完整性、授权范围和后台计划后，去掉 `--check-only` 才启动。旧数据库可能需要在副本上迁移，开发分支不能直接指向正在使用的正式库。禁发开关不禁止后台模型调用。启动前核对成员日程、备忘、媒体和记忆工作是否已启用。
+检查通过后去掉 `--check-only` 启动。进入 `/rooms` 选择账号与群，在 `/govern` 检查知识库、来源和历史任务。没有数据时先核对所选副本、群授权及存档日期。登录微信不会自动补齐此副本。没有存档的人可选择查看合成示例，已有资料的使用者无需维护示例库。
+
+离线治理只允许回环监听，禁止启动接入、群消息投递、旧消息源同步和各类自动任务。浏览可以不配置模型。可通过当前进程的 `STUDIO_EVAL_KEY` 配置本机治理网关，或使用已启用的账号治理通道。手动确认模型任务会把选定范围内的资料发送到所选服务，手动批准会修改副本。普通管理台未启用这个选项时仍可能启动已有后台计划，单独设置禁发开关不会禁止后台模型调用。
 
 源码迁移不自动搬迁数据或启动服务。本次开发环境已可继续合成测试；真实数据副本的准备、升级和实际治理按[路线](../ROADMAP.md)推进。生产v3保持独立，真实发送不会因为配置了模型而获得授权。
 

@@ -1,9 +1,11 @@
 <nav class="room-tabs" aria-label="群聊管理">
   <a href="/rooms#messages" data-rooms="messages">{{ icon("records") }}群消息</a>
   <a href="/rooms#members" data-rooms="members">{{ icon("group") }}群成员</a>
+  {% if not offline_govern %}
   <a href="/rehearsal" data-rooms="rehearsal"{% if room_page=="rehearsal" %} aria-current="page"{% endif %}>{{ icon("activity") }}群聊预演</a>
   <a href="/channels" data-rooms="channels"{% if room_page=="channels" %} aria-current="page"{% endif %}>{{ icon("activity") }}接入与恢复</a>
   <a href="/rooms/daily" data-rooms="daily"{% if room_page=="daily" %} aria-current="page"{% endif %}>{{ icon("clock") }}每日动态</a>
   <a href="/rooms/memo" data-rooms="memo"{% if room_page=="memo" %} aria-current="page"{% endif %}>{{ icon("records") }}滚动备忘</a>
   <a href="/rooms/games" data-rooms="games"{% if room_page=="games" %} aria-current="page"{% endif %}>{{ icon("spark") }}塔罗牌</a>
+  {% endif %}
 </nav>
