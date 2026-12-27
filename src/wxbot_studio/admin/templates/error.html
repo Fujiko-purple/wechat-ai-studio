@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ status }} · 示例助手 Studio{% endblock %}
+{% block content %}
+<section class="panel error-panel">
+  <svg aria-hidden="true" viewBox="0 0 220 160"><use href="#whale"/></svg>
+  <h2>{{ status }}　{{ '找不到这项内容' if status==404 else '页面暂时无法打开' }}</h2>
+  <p>{{ '请检查链接，或从左侧菜单重新查找。' if message in ['Not Found','Method Not Allowed'] else message }}</p>
+  <a href="/studio" class="btn btn-primary">{{ icon("back") }} 回到工作台</a>
+</section>
+{% endblock %}

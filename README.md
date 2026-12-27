@@ -1,0 +1,49 @@
+# WeChat AI Studio
+
+[English](README.en.md) · [工程地图](docs/INDEX.md) · [贡献指南](CONTRIBUTING.md) · [数据安全](SECURITY.md) · [MIT](LICENSE)
+
+在本机把群聊整理成可追溯的知识。AI 从对话里找证据、起草修改建议，由人核对来源、范围和版本后决定是否批准。可以用虚构群试验回复，也可以在微信离线时整理已获授权的存档。
+
+**当前版本不会向微信群发送消息。** 这是知识治理工作台和群助手的开发版。微信客户端、账号、群聊原件、生产数据库及模型凭据均不随项目发布。
+
+## 先试一个虚构群
+
+Windows 用户可在 PowerShell 中使用 Python 3.13 创建独立环境。
+
+~~~powershell
+git clone https://github.com/Fujiko-purple/wechat-ai-studio.git
+cd wechat-ai-studio
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[admin]"
+.\.venv\Scripts\python.exe -B tools/eval/practice.py --new --port 18893
+~~~
+
+打开 [本机治理工作台](http://127.0.0.1:18893/govern)。首次启动生成独立的虚构档案，不需要输入真实群资料或模型密钥。浏览已有记录和来源后，可以试着调整分类草稿，比较调整前后的范围。模型生成操作另需配置模型服务。
+
+- 继续上次演练可将 `--new` 改为 `--latest`，或激活虚拟环境后双击 `start-practice.bat`。
+- 只检查初始化并退出可加 `--prepare-only`。如有端口冲突，请指定其他空闲端口。
+- 在启动终端按 Ctrl+C 停止。请保留原有实例的独立目录和配置。
+
+## 从一句话到一条正式记录
+
+假设群里先说「周五在东门集合」，又有人纠正为「改到西门」。核对时需要看到原话、说话顺序和适用群，避免一次活动的安排变成所有群的长期规则。
+
+| 环节 | 工作台做什么 | 代码 |
+| --- | --- | --- |
+| 收录 | 保留来源与顺序，对重复消息去重 | [接入](src/wxbot_studio/access/) |
+| 检索 | 根据问题找到相关资料，编排主回复的上下文 | [检索](src/wxbot_studio/search/) · [上下文](src/wxbot_studio/context/) |
+| 治理 | 在同一任务内整理分类、模板、记录与调整建议 | [治理 Agent](src/wxbot_studio/curator/) |
+| 审批 | 校验版本、范围和证据，确认后才更新正式记录 | [对象与审批](src/wxbot_studio/ontology/) |
+| 回看 | 在管理台复核操作和模型调用 | [管理台](src/wxbot_studio/admin/) |
+
+`world.db` 保存原始资料和正式记录，`index.db` 是可重建索引。主回复只使用已编排的上下文，不直接调用工具。治理建议不会自动覆盖正式知识。
+
+## 开发与验证
+
+~~~powershell
+.\.venv\Scripts\python.exe -B tools/check_layering.py
+.\.venv\Scripts\python.exe -B tools/check_docs_links.py
+.\.venv\Scripts\python.exe -B tools/run_all_tests.py
+~~~
+
+完整前端验证还需要 Node.js 和 Playwright Chromium，见[贡献指南](CONTRIBUTING.md)。测试使用合成数据。真实资料的治理质量、规模与长期稳定性需在独立授权环境评估。模型演练与评估请先阅读[使用边界](SECURITY.md)。

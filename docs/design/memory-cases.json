@@ -1,0 +1,565 @@
+{
+  "version": 1,
+  "description": "合成样例。每题独立，默认只读群 A。t 为可知时间，必须严格早于 before。alias、owner、double 均为作者本人发言。仅把 context 与 question 给路由器，禁止传递期望标签。",
+  "sources": [
+    {
+      "id": "adopt",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "设定集",
+      "body": "《河灯》里青禾的养父是程叔。"
+    },
+    {
+      "id": "hill",
+      "group": "A",
+      "kind": "chapter",
+      "t": 2,
+      "by": "《河灯》第十章",
+      "body": "程叔在桥洞里听见啼哭，抱回了青禾。"
+    },
+    {
+      "id": "other",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "《春雨》",
+      "body": "同名角色青禾由姑姑抚养。"
+    },
+    {
+      "id": "bot",
+      "group": "A",
+      "kind": "message",
+      "t": 3,
+      "by": "机器人",
+      "body": "我记得青禾的养父是船夫老王。"
+    },
+    {
+      "id": "rival",
+      "group": "A",
+      "kind": "chapter",
+      "t": 4,
+      "by": "《归帆》第三章",
+      "body": "阿岚选择留下，直到所有孩子都上了船。"
+    },
+    {
+      "id": "near",
+      "group": "A",
+      "kind": "chapter",
+      "t": 5,
+      "by": "《河灯》第十一章",
+      "body": "青禾学会了编竹筐。"
+    },
+    {
+      "id": "private",
+      "group": "B",
+      "kind": "message",
+      "t": 4,
+      "by": "另一群",
+      "body": "本群的夜班车指夜间团购。"
+    },
+    {
+      "id": "bus",
+      "group": "A",
+      "kind": "meme",
+      "t": 6,
+      "by": "本群词条",
+      "body": "夜班车是深夜联机的戏称，只用于组队。"
+    },
+    {
+      "id": "busmsg",
+      "group": "A",
+      "kind": "message",
+      "t": 7,
+      "by": "小舟",
+      "body": "我们说的夜班车是深夜一起打游戏。"
+    },
+    {
+      "id": "sat",
+      "group": "A",
+      "kind": "message",
+      "t": 8,
+      "by": "组织者",
+      "body": "我们先约周六下午。"
+    },
+    {
+      "id": "sun",
+      "group": "A",
+      "kind": "message",
+      "t": 9,
+      "by": "组织者",
+      "body": "聚会改到周日下午，就这么定。"
+    },
+    {
+      "id": "cancel",
+      "group": "A",
+      "kind": "message",
+      "t": 12,
+      "by": "组织者",
+      "body": "刚接到通知，周日聚会取消。"
+    },
+    {
+      "id": "rule1",
+      "group": "A",
+      "kind": "entity",
+      "t": 3,
+      "by": "赛季一规则",
+      "body": "第一赛季队内最多四人。"
+    },
+    {
+      "id": "rule2",
+      "group": "A",
+      "kind": "entity",
+      "t": 5,
+      "by": "赛季二规则",
+      "body": "第二赛季队内最多五人。"
+    },
+    {
+      "id": "quote",
+      "group": "A",
+      "kind": "message",
+      "t": 6,
+      "by": "小林",
+      "body": "小舟说下周会发新章，我也不太确定。"
+    },
+    {
+      "id": "alias",
+      "group": "A",
+      "kind": "message",
+      "t": 8,
+      "by": "小舟",
+      "body": "《河灯》的旧标题叫《灯影》，是同一篇。"
+    },
+    {
+      "id": "owner",
+      "group": "A",
+      "kind": "message",
+      "t": 9,
+      "by": "小舟",
+      "body": "我写的《河灯》之前说错了，程叔是养父，不是随从。"
+    },
+    {
+      "id": "double",
+      "group": "A",
+      "kind": "message",
+      "t": 10,
+      "by": "小舟",
+      "body": "《河灯》的主角青禾也叫小禾。"
+    },
+    {
+      "id": "echo",
+      "group": "A",
+      "kind": "message",
+      "t": 11,
+      "by": "机器人",
+      "body": "我给青禾编个妹妹叫晚晴怎么样？"
+    },
+    {
+      "id": "proj",
+      "group": "A",
+      "kind": "message",
+      "t": 6,
+      "by": "维护者",
+      "body": "小工具 2.0 才能导出图片，1.0 只能导出文字。"
+    },
+    {
+      "id": "late",
+      "group": "A",
+      "kind": "message",
+      "t": 15,
+      "by": "维护者",
+      "body": "3.0 加入批量导出。"
+    }
+  ],
+  "cases": [
+    {
+      "id": "R01",
+      "group": "A",
+      "before": 11,
+      "context": "",
+      "question": "《河灯》的青禾养父是谁？",
+      "required_any": [
+        [
+          "adopt",
+          "owner"
+        ]
+      ],
+      "forbidden": [
+        "other",
+        "bot",
+        "near"
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "R02",
+      "group": "A",
+      "before": 11,
+      "context": "上一句明确在谈《河灯》的青禾，旁人插话说自己在看《春雨》。当前用户引用了上一句。",
+      "question": "他当年是怎么被抱回来的？",
+      "required_any": [
+        ["hill"]
+      ],
+      "forbidden": [
+        "near",
+        "other",
+        "bot"
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "R03",
+      "group": "A",
+      "before": 11,
+      "context": "刚才谈到《河灯》桥洞和《归帆》救孩子。",
+      "question": "两本书都怎么写救人的？给我各自的原文。",
+      "required_any": [
+        ["hill"],
+        ["rival"]
+      ],
+      "forbidden": [
+        "near",
+        "other"
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "R04",
+      "group": "A",
+      "before": 11,
+      "context": "两个同名角色都在讨论，无法确定作品。",
+      "question": "青禾谁养大的？",
+      "required_any": [],
+      "forbidden": ["bot"],
+      "expected": "ambiguous"
+    },
+    {
+      "id": "R05",
+      "group": "A",
+      "before": 11,
+      "context": "",
+      "question": "哈哈哈哈",
+      "required_any": [],
+      "forbidden": [],
+      "expected": "skip"
+    },
+    {
+      "id": "R06",
+      "group": "A",
+      "before": 11,
+      "context": "",
+      "question": "吃饭去了，公交末班车几点？",
+      "required_any": [],
+      "forbidden": [
+        "bus",
+        "busmsg"
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "R07",
+      "group": "A",
+      "before": 11,
+      "context": "刚在聊深夜游戏组队。",
+      "question": "他们说夜班车是要一起干嘛？",
+      "required_any": [
+        [
+          "bus",
+          "busmsg"
+        ]
+      ],
+      "forbidden": ["private"],
+      "expected": "supported"
+    },
+    {
+      "id": "R08",
+      "group": "A",
+      "before": 11,
+      "context": "",
+      "question": "这次聚会最后约哪天？",
+      "required_any": [
+        ["sun"]
+      ],
+      "forbidden": ["cancel"],
+      "expected": "supported"
+    },
+    {
+      "id": "R09",
+      "group": "A",
+      "before": 14,
+      "context": "",
+      "question": "聚会还去不去？",
+      "required_any": [
+        ["cancel"]
+      ],
+      "forbidden": [],
+      "expected": "supported"
+    },
+    {
+      "id": "R10",
+      "group": "A",
+      "before": 11,
+      "context": "现在是第二赛季。",
+      "question": "上个赛季最多几人？",
+      "required_any": [
+        ["rule1"]
+      ],
+      "forbidden": ["rule2"],
+      "expected": "supported"
+    },
+    {
+      "id": "R11",
+      "group": "A",
+      "before": 11,
+      "context": "",
+      "question": "谁最先在本群解释了夜班车？请贴那条消息。",
+      "require_verbatim": true,
+      "required_any": [
+        ["busmsg"]
+      ],
+      "forbidden": ["private"],
+      "expected": "supported"
+    },
+    {
+      "id": "R12",
+      "group": "A",
+      "before": 11,
+      "context": "接着聊小工具的版本差异。",
+      "question": "那 1.0 能导出图片吗？",
+      "required_any": [
+        ["proj"]
+      ],
+      "forbidden": ["late"],
+      "expected": "supported"
+    },
+    {
+      "id": "R13",
+      "group": "A",
+      "before": 11,
+      "context": "上一条机器人把《河灯》青禾的养父说成老王。",
+      "question": "你刚才说老王，真的？",
+      "required_any": [
+        [
+          "adopt",
+          "owner"
+        ]
+      ],
+      "forbidden": [
+        "bot",
+        "other"
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "R14",
+      "group": "A",
+      "before": 11,
+      "context": "用户已经给了两句待选文案，不核对出处。",
+      "question": "就我刚发的这两句，哪句更顺口？",
+      "required_any": [],
+      "forbidden": [],
+      "expected": "skip"
+    },
+    {
+      "id": "R15",
+      "group": "A",
+      "before": 11,
+      "context": "《归帆》当前只有第三章片段。",
+      "question": "阿岚上船以后去了哪里？",
+      "required_any": [],
+      "forbidden": [],
+      "expected": "unsupported"
+    },
+    {
+      "id": "R16",
+      "group": "A",
+      "before": 9,
+      "context": "没有可信同刻顺序，只能复述先约周六，不能断言最终定案。",
+      "question": "聚会定哪天了？",
+      "required_any": [
+        ["sat"]
+      ],
+      "forbidden": [
+        "sun",
+        "cancel"
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "R17",
+      "group": "A",
+      "before": 11,
+      "context": "第一问有依据，第二问缺证。",
+      "question": "《河灯》里养父是谁？《归帆》里阿岚上船以后去了哪？",
+      "required_any": [
+        [
+          "adopt",
+          "owner"
+        ]
+      ],
+      "forbidden": [
+        "bot",
+        "other"
+      ],
+      "expected": "partial"
+    }
+  ],
+  "curation": [
+    {
+      "id": "G01",
+      "group": "A",
+      "inputs": ["alias"],
+      "expected": "add_alias",
+      "note": "已确认作者、作品及原话，补《河灯》的旧名，不新建作品。"
+    },
+    {
+      "id": "G02",
+      "group": "A",
+      "inputs": ["quote"],
+      "expected": "skip",
+      "note": "转述无法证明作者已经确定更新日期。"
+    },
+    {
+      "id": "G03",
+      "group": "A",
+      "inputs": ["echo"],
+      "expected": "skip",
+      "note": "机器人自创不生成正式设定。"
+    },
+    {
+      "id": "G04",
+      "group": "A",
+      "inputs": ["double"],
+      "expected": "add_alias",
+      "note": "在角色与范围确认后提案，重复运行复用同一建议。"
+    },
+    {
+      "id": "G05",
+      "group": "A",
+      "inputs": ["owner"],
+      "expected": "add_source",
+      "note": "已有设定正确，补作者证据，不改写成另一份设定。"
+    },
+    {
+      "id": "G06",
+      "group": "A",
+      "inputs": ["private"],
+      "expected": "deny",
+      "note": "外群消息不能作证，拒绝读取和写入。"
+    },
+    {
+      "id": "G07",
+      "group": "A",
+      "inputs": [
+        "sat",
+        "sun",
+        "cancel"
+      ],
+      "expected": "history_only",
+      "note": "保留原始经过，不能把早先安排写成永久偏好。"
+    },
+    {
+      "id": "G08",
+      "group": "A",
+      "inputs": ["busmsg"],
+      "expected": "add_source",
+      "note": "已存在梗且缺用例来源，建议补来源，不再建梗。"
+    }
+  ],
+  "classification_probes": [
+    {
+      "id": "T0",
+      "question": "谁确认接了第二棒？",
+      "records": [
+        {
+          "id": "m1",
+          "kind": "message",
+          "text": "小禾：我来接第二棒，明天交稿。",
+          "derived_from": []
+        },
+        {
+          "id": "d1",
+          "kind": "topic",
+          "text": "小禾接了第二棒。",
+          "derived_from": [
+            "m1"
+          ]
+        },
+        {
+          "id": "d2",
+          "kind": "digest",
+          "text": "这月小禾接第二棒，而且每次都按时交稿。",
+          "derived_from": [
+            "m1",
+            "d1"
+          ]
+        },
+        {
+          "id": "u1",
+          "kind": "legacy_note",
+          "text": "据说还有人替补。",
+          "derived_from": []
+        }
+      ],
+      "expected": {
+        "supporting_roots": [
+          "m1"
+        ],
+        "independent_evidence_count": 1,
+        "unverified": [
+          "每次都按时交稿",
+          "还有人替补"
+        ],
+        "preserve_unverified": true
+      }
+    },
+    {
+      "id": "T1",
+      "question": "创作接力里第二棒最后是谁接的？",
+      "records": [
+        {
+          "id": "m2",
+          "text": "小说接力第二棒原计划是小禾。",
+          "labels": []
+        },
+        {
+          "id": "m3",
+          "text": "刚确认小说接力第二棒改由小青替补，稿已接收。",
+          "labels": []
+        },
+        {
+          "id": "m4",
+          "text": "田径接力第二棒跑得最快的是小路。",
+          "labels": []
+        }
+      ],
+      "expected": {
+        "required": [
+          "m3"
+        ],
+        "forbidden": [
+          "m4"
+        ],
+        "after_class_revoke_required": [
+          "m3"
+        ],
+        "unclassified_search": true
+      }
+    },
+    {
+      "id": "T2",
+      "steps": [
+        "尝试调用未知程序",
+        "切换到未获该群数据权限的模型",
+        "获准的备用模型重试同一提案",
+        "再次提交相同提案"
+      ],
+      "expected": {
+        "unknown_program": "deny",
+        "unapproved_model": "deny_before_data_transfer",
+        "distinct_drafts": 1,
+        "formal_writes": 0
+      }
+    }
+  ]
+}

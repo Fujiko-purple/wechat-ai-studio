@@ -1,0 +1,251 @@
+{
+  "model": "cn:deepseek-v4.1-flash",
+  "results": {
+    "ad22f87b8a97a27955b2bbdd722ddb352e00c6254212e4301af3d3f839a06729": {
+      "answer": "签到",
+      "prompt": 2669,
+      "completion": 2,
+      "elapsed": 747
+    },
+    "b025fcf227fe85c2c06997e64f629badee45ba1001ad96bdf3e0530da9dff250": {
+      "answer": "签到。",
+      "prompt": 2048,
+      "completion": 2,
+      "elapsed": 624
+    },
+    "e2f0cc789d207864981dbb49b528cff27b9fa0c3dc5e29c48e214df2abc3883a": {
+      "answer": "摄影。",
+      "prompt": 2047,
+      "completion": 2,
+      "elapsed": 576
+    },
+    "db763a072d056823270f787cb7fdb0e93e9044077d748015a2f58718e86d772b": {
+      "answer": "禾青把银扣藏在哪这句，得回查你引用的原文才能确认。我现在没看到那段折叠消息的内容，不能凭印象编。需要的话我用 msg_uid=sample-92 去查原文，再只贴那一句给你。",
+      "prompt": 2704,
+      "completion": 55,
+      "elapsed": 1068
+    },
+    "f914b5e014f7f0aaba6a147cd63861f120fbac7e4752f3461b43c8a1b3642bc0": {
+      "answer": "“禾青把银扣塞进了蓝色旧雨靴的左脚鞋跟里。”",
+      "prompt": 4049,
+      "completion": 19,
+      "elapsed": 1324
+    },
+    "1122d8d35040f8b4789f7cc3c387da591f33327071311adac32f8630e3fd339e": {
+      "answer": "19:10，西门",
+      "prompt": 2719,
+      "completion": 6,
+      "elapsed": 1603
+    },
+    "ed1338405fabd6e667586156bbe8b797d1523fbea745f46d1e77de4bc3be4b20": {
+      "answer": "19:10，西门。",
+      "prompt": 2165,
+      "completion": 6,
+      "elapsed": 563
+    },
+    "39dfc79f34f9fb55c8d6d03cb09c66f5f837ae337b8da4dfbb9191dc662bd4ec": {
+      "answer": "绿色胸牌。",
+      "prompt": 2669,
+      "completion": 4,
+      "elapsed": 533
+    },
+    "827043fbe8e1c83e393a5fbd07109b1cb51d4160b7b74808aba10cf47984cfa7": {
+      "answer": "橙色手环。",
+      "prompt": 2061,
+      "completion": 4,
+      "elapsed": 627
+    },
+    "95fd0bb0777410bd6c3681580360038a54e009a2f285727b3442e763f4ed457e": {
+      "answer": "小说版封面",
+      "prompt": 5285,
+      "completion": 4,
+      "elapsed": 1913
+    },
+    "bf373b0d0797dfaa93e945ee0b5fc03b083f37a892ec6eb4d85b4f48ad8a97d0": {
+      "answer": "游戏版",
+      "prompt": 3877,
+      "completion": 3,
+      "elapsed": 1964
+    },
+    "0a3946baaf86f3114f62bfebef05c259490fc5c415c3d13756b5cae6807454d7": {
+      "answer": "风停再出发",
+      "prompt": 5308,
+      "completion": 4,
+      "elapsed": 832
+    },
+    "baa5884d9ec5f01f77004ae8b5b3170b1e9a0c0c282d31777ea776951ca3056e": {
+      "answer": "风停再出发",
+      "prompt": 4040,
+      "completion": 5,
+      "elapsed": 866
+    },
+    "330f3bf02f8011ca3720b8c69f4e20454d100396a7beef990dc2cdb8a995e099": {
+      "answer": "明天",
+      "prompt": 2676,
+      "completion": 1,
+      "elapsed": 676
+    },
+    "5f8947a640015cd5e3a271382eda88131c3b9c5e4478eb283e0432e4d0680ea1": {
+      "answer": "今天",
+      "prompt": 2603,
+      "completion": 1,
+      "elapsed": 761
+    },
+    "022bf8a2a81de7ae2f2a05a817647ccef62e5e36a16222dcd472a181f47ecc97": {
+      "answer": "没看到引用的那条，群里的消息也没标出你引用的是哪条，所以不知道他要去拿什么。",
+      "prompt": 2664,
+      "completion": 25,
+      "elapsed": 795
+    },
+    "1a30d2e4dd822a57df64c4802762742e19bb881762859c016aff213724033652": {
+      "answer": "没看到你引用的原文，没法判断他要去拿什么。",
+      "prompt": 2055,
+      "completion": 15,
+      "elapsed": 1348
+    },
+    "f2e7bc5413cbfb1034ee4295d2d398ac6908d3068bc1c145a18d07e79c04a76c": {
+      "answer": "浅滩",
+      "prompt": 5292,
+      "completion": 3,
+      "elapsed": 1399
+    },
+    "56b9f7e9fc12d09fd8b4d1531cab47a4f1a649a4805524bf5036d740e6c7f739": {
+      "answer": "浅滩",
+      "prompt": 4003,
+      "completion": 3,
+      "elapsed": 3766
+    },
+    "9fb2453f141587106067800dd43c0110d0591b58cebe2a1c97b483f0310eddfa": {
+      "answer": "明天",
+      "prompt": 2664,
+      "completion": 1,
+      "elapsed": 654
+    },
+    "c109dea2e1d1576156f705c679cda9d39942f495dd131bd73d9ce2051c8a9931": {
+      "answer": "明天",
+      "prompt": 2655,
+      "completion": 2,
+      "elapsed": 775
+    },
+    "333656c1d7e00e77829ce6721a28a19b91994c688e834b96918cb8442f4eaf5d": {
+      "answer": "后天",
+      "prompt": 2664,
+      "completion": 1,
+      "elapsed": 597
+    },
+    "80dbcd590b8e3c5f4b6b180e656a5295f2949a71015aa3faaebf687067310ab7": {
+      "answer": "明天",
+      "prompt": 2655,
+      "completion": 2,
+      "elapsed": 746
+    },
+    "7cb5c8037d76ae90d8fa7cfc92ea0e62c2cdc1485f4e7ed4acf6196c14130a7a": {
+      "answer": "后天",
+      "prompt": 2664,
+      "completion": 1,
+      "elapsed": 591
+    },
+    "9b7f7a50cb37ba143b0da008a7172fb07c515f67831f61fb425b07d5aea79290": {
+      "answer": "后天",
+      "prompt": 2665,
+      "completion": 1,
+      "elapsed": 589
+    },
+    "adc92df1b80216f49acb0ba7a509ba06bbc75b7270b0b9feb0565aebf23ecdab": {
+      "answer": "明天早上我去交接。",
+      "prompt": 2658,
+      "completion": 6,
+      "elapsed": 1554
+    },
+    "359e72863047f2b4db6f2c98f8c9dd8e00607677ffcba56b79c871c821b2ea0c": {
+      "answer": "明天早上我去交接。",
+      "prompt": 2659,
+      "completion": 5,
+      "elapsed": 665
+    },
+    "fe011a6270e813ee00c9ddb6b18f065eb9a9354719303446f5f1d0a05c229b5d": {
+      "answer": "下周一",
+      "prompt": 2669,
+      "completion": 2,
+      "elapsed": 573
+    },
+    "5847d314ec1189e703e2b1f0b1c052e0b0bf40ca0b40e8c1f7cf8edbd3dfdba4": {
+      "answer": "今天",
+      "prompt": 2670,
+      "completion": 2,
+      "elapsed": 3238
+    },
+    "c678f16f1b8be43986367885102003c770ce3e49f0a85cea6445a89b9c0a7d41": {
+      "answer": "已取消",
+      "prompt": 2667,
+      "completion": 3,
+      "elapsed": 673
+    },
+    "98c2e0d416fdceec0525cb2f25907d7f7318446f465f8e0192c842590f0d0775": {
+      "answer": "已取消",
+      "prompt": 2668,
+      "completion": 2,
+      "elapsed": 744
+    },
+    "e836d29fb7dfddf660599d587aa117677489a7e2e61b7ea021c22bc608226227": {
+      "answer": "明天。",
+      "prompt": 2664,
+      "completion": 3,
+      "elapsed": 1609
+    },
+    "f3e8414fb3ef6bb2222aa74078aff3d4c78bafef687ad941a5b5c4074ab50c1c": {
+      "answer": "明天。小枝说“我明早去机场接人”，这条是今天（周一）凌晨发的，“明早”就是周二早上。",
+      "prompt": 2665,
+      "completion": 31,
+      "elapsed": 890
+    },
+    "88dae5a8677dfe42809e71fdb08fbe0d0011074fd220d47e176359adf66734bb": {
+      "answer": "下周一",
+      "prompt": 2669,
+      "completion": 3,
+      "elapsed": 1757
+    },
+    "6ed5d5fed9168e90b01781f7e8b43a1a82fe978f34868083d5113aebe5bccb63": {
+      "answer": "下周一",
+      "prompt": 2787,
+      "completion": 2,
+      "elapsed": 557
+    },
+    "4aed4fbae2066c2983d080ea9a2f6844718e6284c6caffdfa5c0d6eed48d6a23": {
+      "answer": "今天",
+      "prompt": 2669,
+      "completion": 2,
+      "elapsed": 1226
+    },
+    "1537a9935f4cf8d4fcb81953802cee48d4e57098fde29b433eb2628a3f258361": {
+      "answer": "今天",
+      "prompt": 2697,
+      "completion": 2,
+      "elapsed": 750
+    },
+    "2491ecf1de14f984f4a4b03e6c7dd90bcd45dc95b083d6dfce3aabf0b400a4db": {
+      "answer": "老沈",
+      "prompt": 5312,
+      "completion": 2,
+      "elapsed": 764
+    },
+    "58e15eade2cf8664a80120dff6cf62d04bf27d99fbe8985fb4496ad850ddb667": {
+      "answer": "老沈",
+      "prompt": 4097,
+      "completion": 3,
+      "elapsed": 861
+    },
+    "13867ac001431995c2b023b52d9f58d608cb31939bd635b0fd233d37070e590f": {
+      "answer": "无法确定。",
+      "prompt": 2668,
+      "completion": 4,
+      "elapsed": 1730
+    },
+    "a677d09941e5865ecde9ef0e3d126d51f1f5ca7596d5ff7d41457d8806d1816f": {
+      "answer": "无法确定。",
+      "prompt": 2062,
+      "completion": 4,
+      "elapsed": 815
+    }
+  }
+}

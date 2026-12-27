@@ -1,0 +1,487 @@
+"""Single-purpose model driver. No provider envelopes or private reasoning enter the journal."""
+
+from __future__ import annotations
+
+import json
+import time
+
+from . import agent, activity, charter, model_routes
+from .manifest import Problem, MODEL
+from .workspace import dumps
+
+_MAX_HISTORY = 16_000
+_MAX_OBSERVATION = 9_000
+
+
+class Halt(Problem):
+    """Transport, budget and provider failures must not be retried as a tool syntax error."""
+
+
+class AttemptFailed(Halt):
+    """Only explicitly authorized fallback slots may receive the same request."""
+
+
+class InvalidReview(ValueError):
+    """Only known validation fields and local positions can enter a retry or event."""
+
+    _reasons = {
+        "json": "返回格式不是约定的 JSON 对象",
+        "fields": "返回字段与约定不符",
+        "topics": "主题清单格式或数量不合规",
+        "limits": "主题、边界或说明长度不合规，或含不可用字符",
+        "repeated": "主题重名，或纳入与排除条件相同",
+        "length": "条目数量与本组不一致，可能有漏项或多项",
+        "ref": "条目编号无效、缺失或重复",
+        "membership": "归属编号不在提供的主题内、重复或超过三项",
+        "quote": "引文编号不在当前条目的片段内",
+        "why": "归属依据超长、为空或含不可用字符",
+    }
+
+    def __init__(self, code, position=None):
+        self.code = code if code in self._reasons else "json"
+        prefix = (
+            f"第 {position} 项"
+            if type(position) is int and 1 <= position <= 100
+            else ""
+        )
+        super().__init__(prefix + self._reasons[self.code])
+
+
+def _unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate keys")
+    return result
+
+
+def _decode(text):
+    value = json.loads(agent._strip_fence(text), object_pairs_hook=_unique)
+    # Reject non-finite numbers and lone surrogates before the first write.
+    dumps(value).encode("utf-8")
+    return value
+
+
+def parse(text):
+    """Only the public purpose is optional. Do not extract executable requests from free text."""
+    try:
+        parsed = _decode(text)
+        if isinstance(parsed, dict):
+            purpose = parsed.pop("purpose", "")
+            if not isinstance(purpose, str) or len(purpose) > 180:
+                return None, "bad_purpose", ""
+            if (
+                activity.public(parsed) != parsed
+                or activity.safe_text(purpose) != purpose
+            ):
+                return None, "sensitive_field", ""
+            text = dumps(parsed)
+            text.encode("utf-8")
+            purpose.encode("utf-8")
+            action, code, _ = agent.parse_action(text)
+            if (
+                action
+                and action["kind"] == "done"
+                and not 1 <= len(action["summary"].strip()) <= 1200
+            ):
+                return None, "bad_summary", purpose
+            return action, code, purpose
+    except (ValueError, TypeError, RecursionError):
+        pass
+    return None, "invalid_json", ""
+
+
+def _pruned(text, limit):
+    if len(text) <= limit:
+        return text
+    # Cut the JSON data, then wrap it anew. Never cut through an untrusted delimiter.
+    return dumps(
+        dict(
+            preview=text[: limit // 2],
+            omitted_chars=len(text) - limit,
+            tail=text[-limit // 2 :],
+            note="工具结果已节选。可换窄查询或按编号核对。",
+        )
+    )
+
+
+def _result(payload, tool):
+    return {
+        "role": "user",
+        "content": charter.build_untrusted_tool_payload(
+            charter.escape_delimiters(payload), tool=tool
+        ),
+    }
+
+
+def _compact_turn(tool, outcome, label, args):
+    """Keep verified handles when older bodies are evicted. Never echo a free-form tool argument."""
+    item = dict(tool=tool, summary=activity.safe_text(label)[:300], shortened=True)
+    if not isinstance(outcome, dict) or "refused" in outcome:
+        return item
+    if outcome.get("program_inputs"):
+        item["program_inputs"] = outcome["program_inputs"]
+    if tool.startswith("propose_") or tool.startswith("suggest_"):
+        item["work_item"] = {k: outcome[k] for k in ("id", "kind", "action", "title") if k in outcome}
+    if tool in ("read_classifications", "read_field_templates", "read_records"):
+        item["read_versions"] = [
+            {k: row[k] for k in ("class_id", "template_id", "record_id", "head_version", "version", "status") if k in row}
+            for rows in outcome.get("data", {}).values() if isinstance(rows, list)
+            for row in rows if isinstance(row, dict)
+        ]
+    if tool == "list_views":
+        item["views"] = [
+            {k: v[k] for k in ("key", "name", "version")}
+            for v in outcome.get("views", [])[:8]
+        ]
+    elif tool == "test_view":
+        item["tested"] = {
+            k: args[k]
+            for k in ("match", "should_include", "should_exclude")
+            if k in args
+        }
+    elif tool in ("catalog", "find", "inspect_many"):
+        entries = outcome.get("found", outcome.get("items", []))
+        item["records"] = [
+            [v["id"], str(v.get("name") or v.get("title") or "")[:28]]
+            for v in entries[:16]
+            if isinstance(v, dict) and "id" in v
+        ]
+    elif tool == "read_view":
+        item["view"] = [
+            outcome["key"],
+            outcome["version"],
+            outcome["definition"]["name"],
+        ]
+    elif tool == "plan":
+        item["plan"] = outcome
+    return activity.public(item)
+
+
+def _observation(tool, outcome):
+    """Condense redundant empty/default fields in catalogue pages. Keep full tool data in the journal."""
+    result = activity.public(outcome)
+    if tool != "catalog" or not isinstance(result, dict) or not result.get("found"):
+        return result
+    # One row per object; preserve labels for precise filters, evidence counts and version checks.
+    columns = (
+        "id",
+        "name",
+        "kind",
+        "domain",
+        "category",
+        "summary",
+        "aliases",
+        "book",
+        "author",
+        "version",
+        "local",
+        "source",
+        "sources",
+        "approved_sources",
+        "pending",
+    )
+    rows = result["found"]
+    keep = [
+        k
+        for k in columns
+        if k in ("id", "name", "local", "version") or any(r.get(k) for r in rows)
+    ]
+    if any(set(row) - set(columns) - {"order"} for row in rows):
+        return result
+    if any(row.get("order") is not None for row in rows):
+        keep.append("order")
+    result["columns"] = keep
+    result["found"] = [[row.get(k) for k in keep] for row in rows]
+    return result
+
+
+def _compact_history(turns):
+    # Keep short descriptions of every action and a bounded directory of recent identifiers.
+    records = [json.loads(turn[3]) for turn in turns]
+    room = 4800
+    for key in ("plan", "tested", "views", "view", "records"):
+        for row in reversed(records):
+            if key not in row:
+                continue
+            size = len(dumps(row[key]))
+            if size > room:
+                row.pop(key)
+            else:
+                room -= size
+    return records
+
+
+class Session:
+    def __init__(self, llm, trace, budget, usage, checkpoint, initial):
+        self.llm, self.trace, self.budget, self.usage = llm, trace, budget, usage
+        self.checkpoint = checkpoint
+        self.initial = initial
+        self.turns = []
+        self.calls = self.spent = self.compacted = 0
+        self.started = time.monotonic()
+
+    def remember(self, action, outcome, label, *, automatic=False):
+        tool = action["tool"]
+        request = (
+            "" if automatic else dumps(dict(tool=tool, arguments=action["arguments"]))
+        )
+        text = dumps(_observation(tool, outcome))
+        compact = dumps(_compact_turn(tool, outcome, label, action["arguments"]))
+        self.turns.append((request, tool, _pruned(text, _MAX_OBSERVATION), compact))
+        if len(text) > _MAX_OBSERVATION:
+            self.trace.note(
+                "context",
+                "工具结果节选",
+                f"{tool} 返回 {len(text)} 字，模型只接收首尾节选。",
+            )
+
+    def context(self):
+        messages = list(self.initial)
+        n, size = 0, 0
+        for request, tool, result, _ in reversed(self.turns):
+            if n and size + len(request) + len(result) > _MAX_HISTORY:
+                break
+            n += 1
+            size += len(request) + len(result)
+        skip = len(self.turns) - n
+        if skip:
+            # Historical operations become data, not new assistant instructions.
+            summaries = _compact_history(self.turns[:skip])
+            messages.append(_result(dumps(summaries), "earlier_steps"))
+            if skip != self.compacted:
+                self.trace.note(
+                    "context",
+                    "整理历史工具结果",
+                    f"较早的 {skip} 次操作保留摘要，最近 {n} 次保留明细。本批原话仍完整提供。",
+                )
+                self.compacted = skip
+        for request, tool, result, _ in self.turns[skip:]:
+            if request:
+                messages.append({"role": "assistant", "content": request})
+            messages.append(_result(result, tool))
+        if self.turns and self.turns[-1][1] == "invalid":
+            messages[-1]["content"] += (
+                '\n本轮只允许一个 {"tool":"名称","arguments":{}} 或 {"done":true,"summary":"简短结论"}。'
+                "结束时仅写 done 和 summary，待核对事项写在 summary 内，不另加 pending 等字段。"
+            )
+        left = self.budget["calls"] - self.calls
+        remaining = min(
+            self.budget["tokens"] - self.spent,
+            self.budget["total_tokens"] - self.usage["tokens"],
+        )
+        if self.turns and self.turns[-1][1] != "invalid":
+            reads = {
+                "catalog",
+                "list_views",
+                "find",
+                "read_view",
+                "inspect",
+                "inspect_many",
+            }
+            recent = [item[1] for item in self.turns[-4:]]
+            if len(recent) >= 4 and all(t in reads for t in recent):
+                messages.append(
+                    dict(
+                        role="user",
+                        content=(
+                            "已连续查阅四次。请优先用已见对象完成本次判断或验证，避免循环浏览。"
+                            "若任务是建类，先用 test_view 检查正反对象，再用 classify 留下草案。"
+                            "若仍缺依据，明确缺口再定向查找。工具只能按本次已授权范围使用。"
+                        ),
+                    )
+                )
+        if left <= 3 or remaining < max(24_000, 3 * self.spent // max(1, self.calls)):
+            messages.append(
+                dict(
+                    role="user",
+                    content=(
+                        f"运行器提醒：本批最多还可调用模型 {left} 次，剩余用量约 {remaining} token。"
+                        "classify 和 check_support 各需额外一次模型检查。已有结果请马上给出 done 和 summary。"
+                        "若尚缺依据，明确列出未覆盖部分，不要声称已查完。"
+                    ),
+                )
+            )
+        return messages
+
+    def guard(self):
+        if (
+            self.spent >= self.budget["tokens"]
+            or self.usage["tokens"] >= self.budget["total_tokens"]
+        ):
+            raise Halt("已达到用量上限，本批未完成，未推进进度。")
+        if time.monotonic() - self.started >= self.budget["seconds"]:
+            raise Halt("已达到单批时间上限，本批未完成，未推进进度。")
+
+    def call(
+        self,
+        purpose,
+        *,
+        probe=None,
+        questions=None,
+        probe_type="classification",
+        decode=None,
+    ):
+        self.guard()
+        context = probe if probe is not None else self.context()
+        opts = self.llm.choices(probe_type) if isinstance(self.llm,model_routes.Approved) else [None]
+        failure=None
+        for choice in opts:
+            if choice and not self.llm.fits(choice,context):
+                self.trace.note("context","模型窗口不足","未发送，检查下一项。",
+                    inputs=dict(provider=choice.provider,model=choice.model,attempt=choice.index+1))
+                continue
+            try:
+                return self._attempt(purpose,probe,questions,probe_type,decode,context,choice)
+            except AttemptFailed as exc:
+                failure=exc
+        if failure:
+            raise failure
+        raise Halt("所有已选模型的窗口均不足，未发送材料。请调整模型或分批。")
+
+    def _attempt(self,purpose,probe,questions,probe_type,decode,context,choice):
+        self.guard()
+        if self.calls >= self.budget["calls"]:
+            raise Halt("本批达到模型调用上限，未完成部分可重新核对后继续。")
+        self.checkpoint(purpose, f"本次任务第 {self.usage['calls'] + 1} 次模型调用")
+        self.calls += 1
+        self.usage["calls"] += 1
+        meta = dict(
+            call=self.usage["calls"],
+            batch_call=self.calls,
+            messages=len(context),
+            input_chars=sum(len(m["content"]) for m in context),
+            model=choice.model if choice else MODEL,
+            calls_left=self.budget["calls"] - self.calls,
+        )
+        if questions is not None:
+            meta[probe_type] = questions
+        meta.update(
+            batch_tokens_left=max(0, self.budget["tokens"] - self.spent),
+            task_tokens_left=max(0, self.budget["total_tokens"] - self.usage["tokens"]),
+            provider=choice.provider if choice else "studio-govern",
+            previous_steps=len(self.turns) if probe is None else 0,
+            compacted=self.compacted if probe is None else 0,
+        )
+        if choice:
+            meta.update(attempt=choice.index+1,stage=choice.task,timeout_s=choice.timeout)
+        with self.trace.running("model", purpose, inputs=meta) as event:
+            try:
+                if choice:
+                    reply=self.llm.complete(choice,context,self.budget["seconds"]-(time.monotonic()-self.started))
+                else:
+                    reply = self.llm(context)
+            except Exception as exc:
+                self.usage["unknown_calls"] = self.usage.get("unknown_calls", 0) + 1
+                raise AttemptFailed(
+                    "模型请求未完成，请检查服务与连接。已记录尝试次数，实际用量未知。"
+                ) from exc
+            if not isinstance(reply, dict):
+                self.usage["unknown_calls"] = self.usage.get("unknown_calls", 0) + 1
+                raise Halt("模型没有返回可读内容。")
+            text = reply.get("content") if isinstance(reply.get("content"), str) else ""
+            raw = reply.get("usage")
+            used = activity.token_usage(
+                raw if isinstance(raw, dict) else {}, context, text
+            )
+            self.usage["tokens"] += used["total"]
+            self.spent += used["total"]
+            event.header["usage"] = used
+            event.body["input"]["batch_tokens_used_before"] = self.spent - used["total"]
+            if not text:
+                raise Halt("模型没有返回可读内容。")
+            if used["estimated"]:
+                self.usage["estimated"] = True
+            self.checkpoint("收到模型结果", f"本次使用约 {used['total']} token。")
+            if (
+                self.spent > self.budget["tokens"]
+                or self.usage["tokens"] > self.budget["total_tokens"]
+            ):
+                raise Halt("模型结果返回时已超出用量上限，未采用本次结果。")
+            if time.monotonic() - self.started >= self.budget["seconds"]:
+                raise Halt("本次模型返回已超时，本批未完成。")
+            if len(text) > agent.HARD_MAX_ARGUMENT_CHARS:
+                raise Halt("模型输出过长，请减少单次操作的内容。")
+            if decode is not None:
+                invalid = {"error": "invalid_selection"}
+                problem = "模型结果未通过校验，未评分。"
+                try:
+                    result = decode(text)
+                except InvalidReview as issue:
+                    invalid.update(code=issue.code, detail=str(issue))
+                    problem = str(issue) + "。未采用该次结果。"
+                    result = None
+                except ValueError:
+                    result = None
+                event.result(
+                    (
+                        (
+                            {
+                                "daily": "已核对单日陈述与引文",
+                                "daily_verify": "已核对更正、归属与时效",
+                                "source": "已核对原话与知识原句",
+                                "view_audit": "已独立核对分类样本",
+                                "series": "已核对连续原帖与目录缺项",
+                                "screen": "已按原话判断长期价值",
+                                "origin": "已核对长期保存依据",
+                                "topic_survey": "已归纳本组的候选主题",
+                                "archive_review": "已逐项核对归档请求",
+                                "topic_plan": "已根据内容归纳主题",
+                                "topic_guidance": "已对照建议核对主题边界",
+                                "topic_assign": "已核对本组归属和引用",
+                                "topic_check": "已独立检查本组材料",
+                            }.get(probe_type, "已按语境核对候选")
+                        )
+                        if result
+                        else problem
+                    ),
+                    result or invalid,
+                    usage=used,
+                    status="ok" if result else "error",
+                )
+            elif probe is not None:
+                try:
+                    decoded = _decode(text)
+                    answer = (
+                        decoded["matches"]
+                        if isinstance(decoded, dict) and set(decoded) == {"matches"}
+                        else None
+                    )
+                except (ValueError, AttributeError, RecursionError):
+                    answer = None
+                if (
+                    not isinstance(answer, list)
+                    or len(answer) != len(questions["questions"])
+                    or not all(type(x) is bool for x in answer)
+                ):
+                    answer = None
+                event.result(
+                    (
+                        {
+                            "whole": "已按完整原文核对问法",
+                            "support": "已检查入选证据",
+                            "daily_verify": "已独立核对本人陈述及更正",
+                        }.get(probe_type, "已检查分类正反例")
+                    )
+                    if answer
+                    else "返回格式不符，未能评分。",
+                    {"matches": answer},
+                    usage=used,
+                    status="ok" if answer else "error",
+                )
+                result = answer
+            else:
+                action, code, intent = parse(text)
+                if action:
+                    summary = action.get("summary") or (
+                        "请求调用 " + action.get("tool", "")
+                    )
+                    event.result(summary, action, usage=used, intent=intent)
+                else:
+                    event.result(
+                        "模型动作格式未通过校验",
+                        {"code": code, "chars": len(text)},
+                        usage=used,
+                        status="error",
+                    )
+                result = action, code, intent
+        return result

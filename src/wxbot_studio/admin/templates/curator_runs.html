@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% block title %}整理记录 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/review.css?v={{ asset_version|default('2') }}">{% endblock %}
+{% set triggers = {"manual":"手动整理", "daily":"每日整理", "scheduled":"定时整理"} %}
+{% set reasons = {"max_steps":"已达步骤上限", "parse_error_twice":"连续两次解析失败", "max_tokens":"已达用量上限",
+                  "max_seconds":"已达时限", "timeout":"请求超时", "llm_error":"模型请求失败", "done":"完成整理"} %}
+{% macro period(row) -%}
+  {% if row.window_from or row.window_to %}{{ row.window_from | ts if row.window_from else '不限' }} 至 {{ row.window_to | ts if row.window_to else '不限' }}{% else %}全部时段{% endif %}
+{%- endmacro %}
+{% set phases = {"done":"完成整理", "error":"运行异常", "parse_error":"解析失败", "tool_call":"调用工具"} %}
+{% set tools = {
+  "list_chat_episodes":"查找群聊片段", "read_messages":"核对消息原文", "inspect_ontology_catalog":"查看知识目录",
+  "get_object_detail":"读取知识详情", "detect_long_posts":"查找长文", "find_ontology_gaps":"检查缺少的资料",
+  "create_proposal":"提交提案", "propose_create_object":"建议新建知识", "propose_update_object":"建议修改知识"
+} %}
+{% macro runs_url(page, status) -%}
+/curator-runs?page={{ page }}{% if status %}&amp;status={{ status }}{% endif %}
+{%- endmacro %}
+{% block content %}
+{% if error %}
+  <div class="callout callout-error" role="alert"><strong>读取失败</strong> {{ error }}</div>
+{% elif mode == "detail" and detail %}
+  {% set d = detail %}
+  <div class="review-top">
+    <a class="back-link" href="{{ runs_url(origin_page, origin_status) }}">{{ icon("back") }} 返回整理记录</a>
+    <a class="link" href="/inbox">待审核 {{ icon("arrow") }}</a>
+  </div>
+  <div class="review-layout">
+    <div class="review-column">
+      <section class="panel">
+        <div class="review-heading">
+          <h2>{{ triggers.get(d.trigger, d.trigger) }} · {{ d.scope_label }}</h2>
+          <span class="review-status tag-{{ d.status }}">{{ d.status_label or d.status }}</span>
+        </div>
+        <small>{{ d.created_at | ts }}{% if d.duration_s is not none %} · 耗时 {{ '%.1f' | format(d.duration_s) }} s{% endif %}</small>
+        {% if d.task_description %}
+          <div class="review-request">{% if '：群 scope_id=' in d.task_description %}整理 {{ d.scope_label }} 的群聊记录<br><small>{{ period(d) }}</small>{% else %}{{ d.task_description }}{% endif %}</div>
+        {% endif %}
+        <div class="review-answer">
+          <span class="review-bot">{{ icon("bot") }}</span>
+          <div>
+            <b>管家总结</b>
+            {% if d.proposal_count %}<small> · 运行结束时的记录，审核进度见下方提案</small>{% endif %}
+            {% if d.summary %}
+              {% for para in d.summary.split('\n') if para.strip() %}<p>{{ para }}</p>{% endfor %}
+            {% else %}
+              <p class="muted">{{ "任务尚未结束" if d.status in ("running", "queued") else "这次没有保存总结" }}</p>
+            {% endif %}
+            {% if d.usage_reason and d.status in ("cancelled","failed") %}
+              <small>停止原因 · {{ reasons.get(d.usage_reason,d.usage_reason) }}</small>
+            {% endif %}
+          </div>
+        </div>
+        <div class="review-divider"></div>
+        <div class="review-heading">
+          <h2>本次产出的提案 <small>{{ d.proposal_count | num }} 条</small></h2>
+        </div>
+        {% for p in d.proposals %}
+          <a class="review-proposal" href="/inbox/{{ p.id }}">
+            <div>
+              <b title="{{ p.action_type }}">{{ p.action_label }}</b> <small>提案 #{{ p.id }}{% if p.target_object_id %} · 知识 #{{ p.target_object_id }}{% endif %} · {{ p.created_at | ts }}</small>
+              {% if p.rationale_preview %}<div>{{ p.rationale_preview }}</div>{% endif %}
+            </div>
+            <span class="review-status tag-{{ p.review_status }}">{{ p.status_label }}</span>
+            {{ icon("next") }}
+          </a>
+        {% else %}
+          <p class="muted">{{ "目前还没有提案" if d.status in ("queued","running") else "这次运行没有产出提案" }}</p>
+        {% endfor %}
+      </section>
+      <section class="panel">
+        <h2>步骤时间线 <small>{{ d.steps | length }} 步</small></h2>
+        {% if d.steps_error %}
+          <p class="notice"><strong>steps_json 解析失败</strong> {{ d.steps_error }}</p>
+        {% elif not d.steps %}
+          <p class="muted">暂时没有记录步骤</p>
+        {% endif %}
+        <ol class="review-timeline">
+          {% for s in d.steps %}
+          <li>
+            <span class="review-step{% if not s.ok %} review-step-error{% endif %}">{{ s.index }}</span>
+            <div class="review-step-main">
+              <div class="review-heading">
+                <b>{{ tools.get(s.tool_name, s.tool_name or phases.get(s.phase,s.phase)) }}</b>
+                <small>{{ s.elapsed }}{% if s.tokens is not none %} · {{ s.tokens | num }} token{% endif %}</small>
+              </div>
+              <div class="review-step-meta">
+                <span class="review-status {{ s.ok_class }}">{{ "成功" if s.ok else "失败" }}</span>
+                {% if s.code %}<span class="tag tag-failed mono">{{ s.code }}</span>{% endif %}
+                <span class="mono">{{ s.phase }}</span>
+                {% if s.tool_name in tools %}<span class="mono">{{ s.tool_name }}</span>{% endif %}
+              </div>
+              {% if s.folded %}
+                <details><summary>展开结果摘要（{{ s.result_chars | num }} 字符）</summary><pre>{{ s.result_summary }}</pre></details>
+              {% elif s.result_summary %}<div class="review-text">{{ s.result_summary }}</div>{% endif %}
+              {% if s.arguments_summary %}
+                <details><summary>参数摘要（{{ s.arguments_summary | length | num }} 字符）</summary><pre>{{ s.arguments_summary }}</pre></details>
+              {% endif %}
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+    </div>
+    <div class="review-column">
+      <section class="panel">
+        <h2>任务信息</h2>
+        <dl class="review-info">
+          <dt>整理范围</dt><dd>{{ d.scope_label }}</dd>
+          <dt>时段</dt><dd>{% if d.window_from or d.window_to %}{{ d.window_from | ts }} 至 {{ d.window_to | ts }}{% else %}未记录{% endif %}</dd>
+          <dt>开始时间</dt><dd>{{ d.started_at | ts }}</dd>
+          <dt>结束时间</dt><dd>{{ d.finished_at | ts }}</dd>
+          <dt>模型</dt><dd>{{ d.model_id or "未记录" }}</dd>
+          <dt>服务商</dt><dd>{{ d.provider or "未记录" }}</dd>
+          <dt>规则版本</dt><dd>{{ d.charter_version or "未记录" }}</dd>
+        </dl>
+        {% if d.time_range_error %}<p class="notice">{{ d.time_range_error }}</p>{% endif %}
+        {% if d.model_error %}<p class="notice"><strong>model_info_json 解析失败</strong> {{ d.model_error }}</p>{% endif %}
+        <details>
+          <summary>技术信息</summary>
+          {% if '：群 scope_id=' in d.task_description %}<p>{{ d.task_description }}</p>{% endif %}
+          <div class="review-text mono">{{ d.run_id }} · {{ d.trigger }} · {{ d.status }} · {{ d.scope_type }} scope {{ d.scope_id }}</div>
+          {% if d.model_items %}
+            <dl class="review-info">
+              {% for item in d.model_items %}<dt>{{ item.key }}</dt><dd>{{ item.text }}</dd>{% endfor %}
+            </dl>
+          {% endif %}
+          {% if d.model_hidden %}<p class="muted">另有 {{ d.model_hidden }} 个键名含凭据字样，已隐藏。</p>{% endif %}
+        </details>
+      </section>
+      <section class="panel">
+        <h2>本次用量</h2>
+        {% if d.usage_error %}<p class="notice"><strong>usage_json 解析失败</strong> {{ d.usage_error }}</p>{% endif %}
+        {% if d.usage_headline %}<p>{{ d.usage_headline }}</p>
+        {% elif not d.usage_items and not d.usage_error %}<p class="muted">未记录用量</p>{% endif %}
+        {% if d.usage_items or d.usage_hidden %}
+          <details>
+            <summary>用量明细</summary>
+            <table class="review-usage"><tbody>
+              {% for item in d.usage_items %}
+                <tr><td class="mono">{{ item.key }}</td><td>{{ item.label }}</td><td class="num mono">{{ item.text }}</td></tr>
+              {% endfor %}
+            </tbody></table>
+            {% if d.usage_hidden %}<p class="muted">另有 {{ d.usage_hidden }} 个键名含凭据字样，已隐藏。</p>{% endif %}
+          </details>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+{% else %}
+  {% set ov = listing.overview %}
+  <div class="page-intro">
+    <div><h2>整理记录</h2><p>查看管家整理了哪些资料、提出了哪些建议。</p></div>
+    <div class="toolbar">
+      <a class="btn" href="/inbox">{{ icon("inbox") }} 查看待审核</a>
+      <a class="btn btn-primary" href="/govern">{{ icon("bot") }} 打开知识管家</a>
+    </div>
+  </div>
+  <section class="panel review-list">
+    <div role="navigation" class="review-tabs" aria-label="按整理状态筛选">
+      {% for key, label in [("","全部"),("queued","排队中"),("running","运行中"),("completed","已完成"),("cancelled","已停止"),("failed","失败")] %}
+      {% set count = ov[key or "total"] %}
+      {% if key not in ("queued","running") or count or listing.status == key %}
+        <a href="/curator-runs{% if key %}?status={{ key }}{% endif %}" {% if listing.status == key %}aria-current="page"{% endif %}>
+          {{ label }} <span>{{ count | num }}</span>
+        </a>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% if listing.rows %}
+      <table class="review-table review-runs" data-sortable>
+        <thead><tr>
+          <th>整理任务</th><th>状态</th><th>步骤</th><th>提案</th><th>总 token</th><th>耗时</th><th>开始时间</th>
+        </tr></thead>
+        <tbody>
+          {% for row in listing.rows %}
+          <tr>
+            <td>
+              {% set auto = '：群 scope_id=' in row.task %}
+              <a class="review-subject" href="/curator-runs/{{ row.run_id | urlencode }}{% if listing.status or listing.page > 1 %}?page={{ listing.page }}&amp;status={{ listing.status }}{% endif %}" title="{{ row.run_id }}">
+                {{ row.scope_label ~ " · 群聊整理" if auto else (row.task or triggers.get(row.trigger, row.trigger)) }}
+              </a>
+              <small>{{ period(row) if auto else row.scope_label }} · <span title="{{ row.trigger }}">{{ triggers.get(row.trigger,row.trigger) if row.task else row.run_short }}</span></small>
+              {% if row.task and not auto %}<small class="review-ref">{{ row.run_short }}</small>{% endif %}
+            </td>
+            <td>
+              <span class="review-status tag-{{ row.status }}">{{ row.status_label or row.status }}</span>
+              {% if row.reason and row.status in ("failed","cancelled") %}<small title="{{ row.reason }}">{{ reasons.get(row.reason, row.reason) }}</small>{% endif %}
+            </td>
+            <td class="num">{{ row.step_count | num }}</td>
+            <td class="num">{{ row.proposal_count | num }}</td>
+            <td class="num">{{ row.total_tokens | num }}</td>
+            <td>{% if row.duration_s is not none %}{{ '%.1f' | format(row.duration_s) }} s{% else %}—{% endif %}</td>
+            <td><time>{{ row.started_at | ts }}</time></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="review-pages">
+        <small>共 {{ listing.total | num }} 次 · 第 {{ listing.page }} / {{ listing.pages }} 页</small>
+        {% if listing.page > 1 %}<a class="btn" href="{{ runs_url(listing.page - 1, listing.status) }}">上一页</a>{% endif %}
+        {% if listing.page < listing.pages %}<a class="btn" href="{{ runs_url(listing.page + 1, listing.status) }}">下一页</a>{% endif %}
+      </div>
+    {% else %}
+      <div class="review-empty">
+        <svg viewBox="0 0 208 142" aria-hidden="true">
+          <circle cx="104" cy="70" r="68" fill="#f1efff"/>
+          <ellipse cx="102" cy="126" rx="80" ry="7" fill="#eae8ff"/>
+          <g stroke="#a19aef" stroke-width="2" fill="none" stroke-linecap="round">
+            <path d="M30 49v12m-6-6h12m137 22v8m-4-4h8"/>
+            <circle cx="173" cy="35" r="3"/><circle cx="43" cy="104" r="3"/>
+          </g>
+          <g transform="rotate(8 123 72)">
+            <rect x="97" y="23" width="61" height="88" rx="8" fill="#c8c2fa"/>
+            <rect x="88" y="29" width="63" height="88" rx="8" fill="white" stroke="#8a83ee" stroke-width="2.5"/>
+            <g stroke="#c8c2fa" stroke-width="4" stroke-linecap="round">
+              <path d="M101 46h29m-29 11h38m-38 11h32m-32 11h37m-37 11h19"/>
+            </g>
+          </g>
+          <path d="M53 96h49l9 23H44z" fill="#8276eb"/>
+          <rect x="40" y="62" width="74" height="46" rx="19" fill="#6156da"/>
+          <path d="M77 63V51" stroke="#6156da" stroke-width="5"/>
+          <circle cx="77" cy="48" r="6" fill="#a598fb"/>
+          <rect x="49" y="71" width="56" height="27" rx="12" fill="#fff"/>
+          <path d="M65 82v5m24-5v5" stroke="#393468" stroke-width="5" stroke-linecap="round"/>
+          <path d="M118 84l-12 18" stroke="#49409f" stroke-width="7" stroke-linecap="round"/>
+          <circle cx="131" cy="77" r="19" fill="#e7fbf7" stroke="#38b5a0" stroke-width="5"/>
+          <path d="m124 77 5 5 9-11" fill="none" stroke="#38b5a0" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+        {% if listing.status %}
+          <h2>这个状态下暂无任务</h2><a href="/curator-runs" class="btn">查看全部任务</a>
+        {% else %}
+          <h2>还没有管家运行记录</h2>
+          <p>进入知识管家，选择群聊并预览整理范围。未送审的工作区草案保留在最近任务中。</p>
+          <a class="btn" href="/govern">前往知识管家 {{ icon("arrow") }}</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}

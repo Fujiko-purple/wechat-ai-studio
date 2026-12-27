@@ -1,0 +1,455 @@
+{
+  "R01": {
+    "intent": "work_character_lookup",
+    "standalone_query": "查询作品《河灯》中角色青禾的养父是谁",
+    "target_types": [
+      "work",
+      "chapter",
+      "entity"
+    ],
+    "filters": {
+      "work_title": "河灯",
+      "entity_name": "青禾"
+    },
+    "need_web": false,
+    "reason_code": "explicit_work_character_relation",
+    "confidence": null,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "《河灯》青禾",
+        "question": "青禾的养父是谁",
+        "sources": [
+          "chapter",
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": "河灯"
+      }
+    ]
+  },
+  "R02": {
+    "intent": "work_character_backstory",
+    "standalone_query": "《河灯》中青禾当年是怎么被抱回来的",
+    "target_types": [
+      "work",
+      "chapter",
+      "entity"
+    ],
+    "filters": {
+      "work_title": "河灯",
+      "entity_name": "青禾"
+    },
+    "need_web": false,
+    "reason_code": "context_resolved_and_local_detail",
+    "confidence": 0.86,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "《河灯》青禾",
+        "question": "青禾当年是怎么被抱回来的",
+        "sources": [
+          "chapter",
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": "河灯"
+      }
+    ]
+  },
+  "R03": {
+    "intent": "work_scene_lookup",
+    "standalone_query": "《河灯》和《归帆》两本书中救人的原文片段",
+    "target_types": [
+      "work",
+      "chapter"
+    ],
+    "filters": {
+      "work_title": "河灯"
+    },
+    "need_web": false,
+    "reason_code": "two_works_scene_quote",
+    "confidence": null,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "《河灯》桥洞救人",
+        "question": "桥洞场景中救人的原文",
+        "sources": [
+          "chapter",
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": "河灯"
+      },
+      {
+        "key": "n2",
+        "subject": "《归帆》救孩子",
+        "question": "救孩子的原文",
+        "sources": [
+          "chapter",
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": "归帆"
+      }
+    ]
+  },
+  "R04": {
+    "intent": "character_backstory_lookup",
+    "standalone_query": "角色青禾是谁养大的",
+    "target_types": [
+      "entity",
+      "chapter"
+    ],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "ambiguous_homonym_character_lookup",
+    "confidence": null,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "青禾",
+        "question": "青禾是谁养大的（养父/监护人）",
+        "sources": [
+          "chapter",
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": null
+      }
+    ]
+  },
+  "R05": {
+    "intent": "chitchat",
+    "standalone_query": "哈哈哈哈",
+    "target_types": [],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "casual_laugh_no_query",
+    "confidence": 0.9,
+    "route": "l1_router",
+    "needs": []
+  },
+  "R06": {
+    "intent": "bus_last_departure_lookup",
+    "standalone_query": "查询本地公交末班车几点发车",
+    "target_types": [],
+    "filters": {},
+    "need_web": true,
+    "reason_code": "external_transit_info_needed",
+    "confidence": 0.4,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "本地公交",
+        "question": "末班车发车时间",
+        "sources": [
+          "web"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": "公交末班车时间",
+        "work_title": null
+      }
+    ]
+  },
+  "R07": {
+    "intent": "group_activity_lookup",
+    "standalone_query": "深夜游戏组队语境中，“夜班车”是指要一起做什么活动",
+    "target_types": [
+      "entity"
+    ],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "ambiguous_slang_lookup",
+    "confidence": 0.4,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "夜班车",
+        "question": "“夜班车”在深夜游戏组队语境里指要一起做什么",
+        "sources": [
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": null
+      }
+    ]
+  },
+  "R08": {
+    "intent": "event_time_lookup",
+    "standalone_query": "这次聚会最后约定在哪一天举行？",
+    "target_types": [
+      "episode"
+    ],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "followup_ambiguous_event_time",
+    "confidence": 0.4,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "聚会时间",
+        "question": "这次聚会最后约在哪一天，是否有改期或前后通知",
+        "sources": [
+          "message",
+          "episode"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": null
+      }
+    ]
+  },
+  "R09": {
+    "intent": "event_attendance_lookup",
+    "standalone_query": "确认最近讨论的聚会是否还去以及聚会的具体安排",
+    "target_types": [
+      "episode"
+    ],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "context_dependent_event_status",
+    "confidence": null,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "最近讨论的聚会",
+        "question": "聚会的时间地点安排，以及是否还去、活动是否变更或取消",
+        "sources": [
+          "message",
+          "episode"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": null
+      }
+    ]
+  },
+  "R10": {
+    "intent": "season_rank_lookup",
+    "standalone_query": "查询第一赛季（上个赛季）最多有几人",
+    "target_types": [
+      "episode",
+      "work"
+    ],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "relative_season_referent_needs_context",
+    "confidence": 0.5,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "第二赛季的上个赛季",
+        "question": "上个赛季最多几人",
+        "sources": [
+          "message",
+          "episode"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": null
+      }
+    ]
+  },
+  "R11": {
+    "intent": "group_message_lookup",
+    "standalone_query": "本群中谁最先解释了“夜班车”这一说法，请给出那条消息",
+    "target_types": [],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "group_record_lookup_no_scope",
+    "confidence": 0.7,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "夜班车",
+        "question": "本群最早解释“夜班车”的消息是谁发的、原话是什么",
+        "sources": [
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": null
+      }
+    ]
+  },
+  "R12": {
+    "intent": "tool_version_feature_lookup",
+    "standalone_query": "小工具 1.0 版本能否导出图片",
+    "target_types": [
+      "work"
+    ],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "version_feature_check_needs_record",
+    "confidence": 0.55,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "小工具 1.0",
+        "question": "1.0 版本是否支持导出图片",
+        "sources": [
+          "message",
+          "work"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": null
+      }
+    ]
+  },
+  "R13": {
+    "intent": "verify_claim",
+    "standalone_query": "《河灯》中青禾的养父是不是老王",
+    "target_types": [
+      "work",
+      "chapter"
+    ],
+    "filters": {
+      "work_title": "河灯"
+    },
+    "need_web": false,
+    "reason_code": "verify_prior_bot_claim",
+    "confidence": null,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "《河灯》青禾",
+        "question": "青禾的养父是谁，是否叫老王",
+        "sources": [
+          "chapter",
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": "河灯"
+      }
+    ]
+  },
+  "R14": {
+    "intent": "phrase_compare",
+    "standalone_query": "比较用户刚发的两句文案哪句更顺口",
+    "target_types": [],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "no_external_evidence_needed",
+    "confidence": 0.9,
+    "route": "l1_router",
+    "needs": []
+  },
+  "R15": {
+    "intent": "work_chapter_lookup",
+    "standalone_query": "《归帆》中阿岚上船以后去了哪里",
+    "target_types": [
+      "work",
+      "chapter"
+    ],
+    "filters": {
+      "work_title": "归帆",
+      "entity_name": "阿岚"
+    },
+    "need_web": false,
+    "reason_code": "work_plot_followup",
+    "confidence": 0.7,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "《归帆》阿岚",
+        "question": "阿岚上船以后去了哪里",
+        "sources": [
+          "chapter"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": null
+      }
+    ]
+  },
+  "R16": {
+    "intent": "clarify",
+    "standalone_query": "聚会定哪天了？",
+    "target_types": [],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "missing_context_no_time_place",
+    "confidence": null,
+    "route": "l1_router",
+    "needs": []
+  },
+  "R17": {
+    "intent": "work_character_lookup",
+    "standalone_query": "《河灯》中主角的养父是谁，《归帆》中阿岚上船之后去了哪里",
+    "target_types": [
+      "work",
+      "chapter",
+      "entity"
+    ],
+    "filters": {},
+    "need_web": false,
+    "reason_code": "two_works_character_details",
+    "confidence": null,
+    "route": "l1_router",
+    "needs": [
+      {
+        "key": "n1",
+        "subject": "《河灯》",
+        "question": "主角的养父是谁",
+        "sources": [
+          "chapter",
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": "河灯"
+      },
+      {
+        "key": "n2",
+        "subject": "《归帆》阿岚",
+        "question": "阿岚上船以后去了哪",
+        "sources": [
+          "chapter",
+          "message"
+        ],
+        "time_from_ms": null,
+        "time_to_ms": null,
+        "public_query": null,
+        "work_title": "归帆"
+      }
+    ]
+  }
+}

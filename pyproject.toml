@@ -1,0 +1,32 @@
+[project]
+name = "wxbot-studio"
+version = "0.0.0"
+description = "微信群可治理知识机器人：权威事实 + 可重建检索 + 纯净主回复"
+requires-python = ">=3.13"
+dependencies = [
+  "PyYAML>=6",
+  "pydantic>=2",
+  "httpx>=0.28",
+  "numpy>=2.1",
+  "tzdata; sys_platform == 'win32'",
+]
+
+# 管理台不依赖 Node 构建。全文检查与普通回归不要求下载向量模型。
+[project.optional-dependencies]
+admin = [
+  "fastapi>=0.138",
+  "jinja2>=3.1",
+  "itsdangerous>=2.2",
+  "python-multipart>=0.0.9",
+  "Pillow>=12",
+  "uvicorn>=0.49",
+  "starlette>=1.0",
+]
+test = ["wxbot-studio[admin]"]
+vectors = ["torch>=2.6", "transformers>=4.48"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+wxbot_studio = ["admin/templates/*.html", "admin/static/*"]

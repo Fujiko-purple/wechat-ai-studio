@@ -1,0 +1,42 @@
+# 运行数据与模型，一律不进 Git（§19）
+data/
+models/
+stickers/
+logs/
+*.db
+*.db-wal
+*.db-shm
+
+# 本地配置与密钥
+config.local.yaml
+.env
+*access_token*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+.env.*
+*.sqlite*
+*.db-journal
+*.log
+*.pem
+*.key
+*.egg-info/
+.venv/
+venv/
+backups/
+exports/
+reports.local/
+config/*.local.*
+config/prompts/*.local.*

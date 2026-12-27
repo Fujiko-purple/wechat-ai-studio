@@ -1,0 +1,244 @@
+/* Theme colours come from the shared fixture. No subject-specific selectors. */
+.at-topics {
+  --at-color: var(--accent);
+  --at-tint: #eeeaff;
+  container: atlas-topics / inline-size;
+  padding: 16px 18px 10px;
+  color: var(--ink);
+  min-width: 0;
+}
+.at-zones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.at-zone {
+  min-width: 0;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 2px 5px #32354c05;
+  transition: border-color .17s, box-shadow .17s;
+}
+.at-zone.at-related {
+  border-color: color-mix(in srgb, var(--at-color) 52%, white);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--at-color) 10%, transparent);
+}
+.at-topics button {
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: inherit;
+  margin: 0;
+}
+.at-topics button:focus-visible {
+  outline: 2px solid var(--at-color);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.at-topics .at-banner {
+  width: 100%;
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 82px;
+  gap: 5px;
+  padding: 13px 104px 12px 18px;
+  background: linear-gradient(102deg, color-mix(in srgb, var(--at-tint) 50%, white), var(--at-tint));
+}
+.at-banner:focus-visible {outline-offset: -4px}
+.at-heading, .at-caption, .at-return, .at-tip, .at-entry, .at-row, .at-chip, .at-tags {
+  display: flex;
+  align-items: center;
+}
+.at-heading {
+  width: 100%;
+  gap: 9px;
+  line-height: 1.45;
+}
+.at-heading .icon {
+  width: 21px;
+  height: 21px;
+  flex: none;
+  color: var(--at-color);
+  stroke-width: 1.9;
+}
+.at-heading .icon:last-child {width: 15px; height: 15px; margin-left: -5px}
+.at-heading b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 17px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.at-heading .at-count {
+  display: inline-grid;
+  place-items: center;
+  color: var(--at-color);
+  background: #ffffffde;
+  padding: 0 7px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 21px;
+  border-radius: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.at-caption {
+  color: color-mix(in srgb, var(--at-color) 23%, #5f6577);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.at-art {
+  position: absolute;
+  right: 5px;
+  width: 106px;
+  height: 76px;
+  bottom: 4px;
+  pointer-events: none;
+  transition: transform .2s ease;
+}
+.at-soft {fill: color-mix(in srgb, var(--at-color) 34%, white)}
+.at-lit {fill: color-mix(in srgb, var(--at-color) 60%, white)}
+.at-mid {fill: var(--at-color)}
+.at-deep {fill: color-mix(in srgb, var(--at-color) 84%, #182348)}
+.at-banner:is(:hover, :focus-visible) .at-art {transform: translateY(-3px)}
+.at-banner:hover .at-heading b {color: var(--at-color)}
+.at-entries {padding: 7px 8px}
+.at-row {
+  position: relative;
+  border-radius: 9px;
+  min-height: 43px;
+  gap: 8px;
+  padding-right: 10px;
+  transition: background-color .14s;
+}
+.at-row + .at-row:before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0 10px auto;
+  border-top: 1px solid #eef0f5;
+}
+.at-row:is(:hover, :focus-within) {background: color-mix(in srgb, var(--at-tint) 40%, white)}
+.at-row.at-picked {background: color-mix(in srgb, var(--at-tint) 82%, white)}
+.at-row:is(.at-picked, :hover, :focus-within):before,
+.at-row:is(.at-picked, :hover, :focus-within) + .at-row:before {display:none}
+.at-topics .at-entry {
+  min-height: 43px;
+  flex: 1;
+  gap: 12px;
+  padding: 8px 0 8px 12px;
+  line-height: 1.5;
+}
+.at-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--at-color) 55%, white);
+}
+.at-entry:hover .at-dot, .at-picked .at-dot {
+  background: var(--at-color);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--at-color) 12%, transparent);
+}
+.at-copy {flex: 1; min-width: 0}
+.at-title, .at-kind, .at-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.at-title {display: block; font-size: 14px; font-weight: 500}
+.at-entry:is(:hover, :focus-visible) .at-title, .at-picked .at-title {
+  color: color-mix(in srgb, var(--at-color) 87%, var(--ink));
+  font-weight: 650;
+}
+.at-kind, .at-meta {font-size: 12px; color: var(--muted)}
+.at-kind {max-width: 45%}
+.at-tags {flex: none; max-width: 52%; gap: 4px}
+.at-topics .at-chip {
+  gap: 4px;
+  color: color-mix(in srgb, var(--at-color) 84%, var(--ink));
+  background: color-mix(in srgb, var(--at-tint) 78%, white);
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.at-topics .at-chip:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--at-color) 50%, transparent);
+  background: var(--at-tint);
+}
+.at-overlap {width: 16px; height: 14px; flex: none}
+.at-tip, .at-none {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 14px 0 0;
+  justify-content: center;
+  gap: 7px;
+}
+.at-none {padding: 15px; text-align: center; margin: 0}
+.at-tip .at-overlap {width: 18px; color: var(--accent)}
+.at-focused .at-zones {grid-template-columns: minmax(0, 1fr)}
+.at-focused .at-banner {padding-left: 22px; min-height: 100px}
+.at-focused .at-art {width: 140px; height: 98px; right: 20px; bottom: 2px}
+.at-focused .at-return {color: var(--at-color); font-size: 12px; gap: 6px}
+.at-return .icon {width: 15px; height: 15px}
+.at-desc {margin: 14px 22px 0; color: var(--muted); font-size: 13px}
+.at-meta {display: block; margin-top: 3px}
+.at-focused .at-entries {padding: 8px 12px}
+.at-focused .at-entry {min-height: 60px}
+.at-focused .at-tags {max-width: 36%}
+
+@container atlas-topics (min-width: 840px) {
+  .at-zones {gap: 16px}
+  .at-topics .at-banner {padding-left: 22px; min-height: 84px}
+  .at-heading b {font-size: 18px}
+  .at-art {width: 116px; height: 80px; right: 12px; bottom: 2px}
+  .at-entries {padding: 6px 12px}
+  .at-topics .at-entry {min-height: 43px}
+  .at-topics .at-title {font-size: 15px}
+  .at-focused .at-entry {min-height: 62px}
+  .at-topics .at-chip {font-size: 13px}
+}
+@container atlas-topics (max-width: 695px) {
+  .at-topics .at-banner {padding-left: 14px; padding-right: 84px; min-height: 78px}
+  .at-heading {gap: 7px}
+  .at-heading b {font-size: 16px}
+  .at-art {width: 88px; height: 68px; right: 2px; bottom: 6px}
+  .at-topics .at-entry {gap: 9px; padding-left: 7px}
+  .at-row {gap: 4px; padding-right: 7px}
+  .at-focused .at-art {width: 102px; right: 6px; height: 78px}
+  .at-focused .at-banner {min-height: 96px; padding-right: 102px}
+}
+@container atlas-topics (max-width: 566px) {
+  .at-zones {grid-template-columns: minmax(0, 1fr); gap: 12px}
+  .at-art {width: 88px}
+  .at-topics .at-entry {min-height: 44px}
+  .at-focused .at-entry {min-height: 64px}
+  .at-topics .at-chip {padding: 6px 8px}
+  .at-tip {align-items: flex-start}
+  .at-tip .at-overlap {margin-top: 3px}
+  .at-desc {margin: 12px 15px 0}
+}
+@media (max-width: 640px) {
+  .at-topics {padding: 10px}
+}
+@media (min-width: 1040px) and (max-height: 810px) {
+  .at-topics:not(.at-focused) {padding-block: 12px 8px}
+  .at-topics:not(.at-focused) .at-zones {gap: 12px}
+  .at-topics:not(.at-focused) .at-banner {min-height: 70px; padding-block: 9px}
+  .at-topics:not(.at-focused) .at-art {height: 68px; width: 94px; bottom: 2px}
+  .at-topics:not(.at-focused) .at-entries {padding-block: 4px}
+  .at-topics:not(.at-focused) :is(.at-row, .at-entry) {min-height: 38px}
+  .at-tip {margin-top: 9px}
+}
+@media (prefers-reduced-motion: reduce) {
+  .at-topics * {transition: none}
+}

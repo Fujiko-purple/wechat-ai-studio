@@ -1,0 +1,104 @@
+# 出厂配置基线（架构母文档 §22）。
+# 密钥一律用环境变量或未跟踪的 config.local.yaml 注入，不写进本文件。
+# TODO: M0 落地时按实际模型能力补齐并加启动校验（模型能力 / Token 上限 / 目录权限 / 端口占用）。
+#
+# 调参纪律（见 ADR-001 §7、母文档 §23.2）：
+#   1. 本文件里每个数字都是「可调阈值」，不是「可以临时突破的上限」；
+#   2. 修改后必须跑黄金评测集（§18.3），并写 audit_logs；
+#   3. 每轮开始时快照一次配置并写入 TurnTrace，保证「为什么这么裁」可回放。
+
+app:
+  name: wxbot-studio
+  environment: local
+  timezone: Asia/Shanghai
+  config_version: 1          # 配置快照版本；改任何预算参数都必须 +1
+
+paths:
+  world_db: data/world.db
+  index_db: data/index.db
+  backup_dir: data/backups
+  model_dir: models
+
+# ── 管理台（母文档 §14.2）──────────────────────────────────
+# 默认只绑 127.0.0.1；把 host 改成 0.0.0.0 或外网地址会被拒绝启动，
+# 除非同时配置 access_token（令牌只从 Header/登录表单进，禁止 URL query）。
+# 写接口一律校验 Host + Origin + CSRF 双提交；Origin 为 null 或缺席直接拒绝。
+admin:
+  show_examples: false
+  host: 127.0.0.1
+  port: 8889
+  access_token: ""
+  allowed_origins:
+    - http://127.0.0.1:8889
+    - http://localhost:8889
+
+bot:
+  host: 127.0.0.1
+  port: 8899
+  shadow_mode: true
+  send_enabled: false
+  # 群里被怎么称呼才叫「叫到我了」（准入闸用；名字 出现在正文前部才算）
+  reply_names: []
+  # 群聊是否必须 @ 才回复。direct 消息不受此限。
+  require_mention: true
+  # 人设文件（纯文本，L4 主回复的 system 内容）。空则用内置最小人设。
+  persona_path: config/prompts/persona.txt
+
+storage:
+  busy_timeout_ms: 5000
+  world_synchronous: FULL
+  index_synchronous: NORMAL
+  backup_interval_hours: 24
+  backup_keep_count: 7
+
+index:
+  batch_size: 100
+  tokenizer_version: cjk2gram-v1
+  chunker_version: contextual-v1
+  target_chunk_chars: 450
+  max_embedding_tokens: 480
+  message_index_policy: all_non_noise
+  # 游标巡检阈值（check_outbox_cursor_integrity）
+  lag_warn_events: 1000
+  dead_letter_max_attempts: 5
+
+# ── L1 路由输入（§10.2）────────────────────────────────────
+# ADR-009：按规划模型窗口预留输出。以下两项只在需要更小的限制时显式填写。
+router:
+  # max_input_tokens: 2500
+  # recent_message_budget_tokens: 900
+  recent_message_count: 24          # 条数上限（不是固定条数）
+  catalog_max_chars: 800            # 新增：§10.2 正文里的「小于 800 字」，原先无配置项
+  speaker_card_max_chars: 150       # 新增：说话人卡预算
+
+# ── L3 上下文编译（§10.5）──────────────────────────────────
+# 决策（2026-12-10，owner）：主回复不设输入预算。
+#   可用上下文 = 该模型自己声明的最大窗口；不设目标区间、不做分区配额、不做静默裁剪。
+#   唯一保留的旋钮是「这轮塞几张图」—— 那是使用习惯，不是上下文预算。
+web_search:
+  enabled: false
+  approved_queries: {}             # 按群 scope ID 字符串映射到管理员批准的完整公开查询词列表
+  timeout_ms: 4000
+  max_calls: 2
+
+context:
+  recent_message_count: 100         # 主回复独立窗口，已核实的显式引用另保留
+  max_images_per_turn: 3            # 单轮最多塞几张图（自己调）
+
+curator:
+  max_steps: 12
+  max_total_tokens: 100000
+  timeout_seconds: 120
+  allow_auto_approve: false         # 必须为 false：见 ADR-003，禁止自动审批
+
+jobs:
+  lease_seconds: 60
+  heartbeat_seconds: 15
+  max_attempts: 3
+
+# 模型能力不得从名称猜测（§11.1）。
+llm:
+  # 前提（2026-12-10，owner）：所有模型均为多模态，不做任何识图降级分支。
+  providers: []                     # provider / model_id / context_window / max_output_tokens /
+                                    # supports_streaming
+  failover_order: []

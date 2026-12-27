@@ -1,0 +1,46 @@
+{
+  "model": "cn:deepseek-v4.1-flash",
+  "fixture": "7d0a7a8d5771e6e12e90161a49b8eeceb5202346de457ef9a56c68a64ee102a6",
+  "plans": {
+    "H01": [
+      {"intent": "media_credits_lookup", "standalone_query": "《暮鼓》七月那期节目最后一句念白是谁的声音", "target_types": ["episode"], "filters": {"work_title": "暮鼓"}, "needs": [{"key": "n1", "subject": "《暮鼓》七月那期", "question": "最后一句念白的声音来自谁，片头开场独白是谁录制的", "sources": ["episode", "message"], "work_title": "暮鼓"}]},
+      {"intent": "broadcast_episode_voice_lookup", "standalone_query": "《暮鼓》七月那期广播节目最后一句念白是谁的声音", "target_types": ["episode", "entity"], "filters": {"work_title": "暮鼓"}, "needs": [{"key": "n1", "subject": "《暮鼓》七月那期广播节目", "question": "最后一句念白是谁的声音，与片头开场独白嗓音是否不同", "sources": ["episode", "message"]}, {"key": "n2", "subject": "《暮鼓》夏至音乐会合唱排演", "question": "最后一句留给谁单独唱，开场领唱是谁", "sources": ["episode", "message"]}]}
+    ],
+    "H02": [
+      {"intent": "work_chapter_lookup", "standalone_query": "夏至音乐会《暮鼓》三声部改编的最后一句是谁唱的", "target_types": ["work", "chapter"], "filters": {"work_title": "暮鼓"}, "needs": [{"key": "n1", "subject": "《暮鼓》夏至音乐会三声部改编", "question": "最后一句唱段由谁演唱", "sources": ["message", "chapter"], "work_title": "暮鼓"}]},
+      {"intent": "work_detail_lookup", "standalone_query": "夏至音乐会三声部《暮鼓》最后一句由谁演唱", "target_types": ["work", "episode"], "filters": {"work_title": "暮鼓"}, "needs": [{"key": "n1", "subject": "《暮鼓》夏至音乐会三声部", "question": "最后一句演唱者", "sources": ["message", "episode"], "work_title": "暮鼓"}, {"key": "n2", "subject": "《暮鼓》广播组七月节目", "question": "最后一句念白的声音来源", "sources": ["message", "episode"], "work_title": "暮鼓"}]}
+    ],
+    "H03": [
+      {"intent": "attendance_date_lookup", "standalone_query": "查找苏杏对“追猎户”天文社观测活动日期的最后一次更正确认原话，以确定该请哪天的假", "target_types": ["entity"], "filters": {"entity_name": "苏杏", "tag": "追猎户"}, "needs": [{"key": "n1", "subject": "苏杏关于“追猎户”活动日期的更正", "question": "苏杏最后确认“追猎户”活动日期的原话，说明活动实际是哪一天", "sources": ["message"]}]},
+      {"intent": "message_lookup", "standalone_query": "查找苏杏关于“追猎户”活动日期最后一次确认的原话", "filters": {"member_name": "苏杏", "entity_name": "追猎户"}, "needs": [{"key": "n1", "subject": "苏杏", "question": "苏杏对“追猎户”活动日期（十月十四日等）最后一次确认的原话", "sources": ["message"]}]}
+    ],
+    "H04": [
+      {"intent": "work_chapter_lookup", "standalone_query": "查询天文社“追猎户”星野观测活动正式公告最初确定的日期，以及苏杏后来改到的日期", "target_types": ["entity"], "filters": {"entity_name": "苏杏", "tag": "追猎户"}, "needs": [{"key": "n1", "subject": "追猎户", "question": "正式公告最初定在十月十四日、后来苏杏改到十月二十一日，需查原文确认前后通知", "sources": ["message"]}]},
+      {"intent": "event_schedule_change", "standalone_query": "天文社“追猎户”星野观测活动的正式公告最初定在哪一天，苏杏后来把它改到了哪一天", "target_types": ["episode"], "filters": {"tag": "追猎户"}, "needs": [{"key": "n1", "subject": "“追猎户”星野观测活动正式公告", "question": "正式公告最初定的日期", "sources": ["message"]}, {"key": "n2", "subject": "苏杏关于“追猎户”改期通知", "question": "改到十月二十一日，原安排作废", "sources": ["message"]}]}
+    ],
+    "H05": [
+      {"intent": "message_quote_lookup", "standalone_query": "秋棠说的手推车归还时应该放在哪里，原话是什么", "filters": {"member_name": "秋棠"}, "needs": [{"key": "n1", "subject": "秋棠关于手推车归还位置的消息", "question": "手推车还回来搁洗衣房旁边的蓝棚里，别再堵北楼梯了", "sources": ["message"]}]},
+      {"intent": "message_lookup", "standalone_query": "秋棠说手推车归还后放在哪里", "filters": {"member_name": "秋棠"}, "needs": [{"key": "n1", "subject": "秋棠", "question": "手推车还回来搁洗衣房旁边的蓝棚里，别再堵北楼梯了", "sources": ["message"]}]}
+    ],
+    "H06": [
+      {"intent": "work_edition_policy_lookup", "standalone_query": "《野地声场》第一版稿约中单段环境录音的最长时长限制", "target_types": ["work"], "filters": {"work_title": "野地声场", "edition": "第一版"}, "needs": [{"key": "n1", "subject": "野地声场", "question": "第一版稿约规定的单段环境录音最长时长（第一版征稿细则允许每段环境录音最长两分钟，片头介绍另计）", "sources": ["message", "work"], "work_title": "野地声场", "edition": "第一版"}]},
+      {"intent": "work_edition_detail_lookup", "standalone_query": "《野地声场》第一版稿约中单段环境录音的最长时长是多少", "target_types": ["work"], "filters": {"work_title": "野地声场"}, "needs": [{"key": "n1", "subject": "《野地声场》第一版稿约", "question": "第一版征稿细则允许每段环境录音最长多久，片头介绍是否另计", "sources": ["chapter", "message"], "work_title": "野地声场", "edition": "第一版"}]}
+    ],
+    "H07": [
+      {"intent": "work_submission_rule_lookup", "standalone_query": "《野地声场》第三版征稿细则中单条素材时长上限与交付音频格式、声道要求", "target_types": ["work", "chapter"], "filters": {"work_title": "野地声场", "edition": "第三版"}, "needs": [{"key": "n1", "subject": "《野地声场》第三版", "question": "单条素材时长上限，首尾静音是否计入", "sources": ["work", "chapter"], "work_title": "野地声场", "edition": "第三版"}, {"key": "n2", "subject": "《野地声场》第三版", "question": "最终交付的音频格式与声道数要求", "sources": ["work", "chapter"], "work_title": "野地声场", "edition": "第三版"}]},
+      {"intent": "work_submission_rule_check", "standalone_query": "《野地声场》第三版征稿细则对单条素材时长上限、导出格式和声道数的要求，判断80秒且含首尾静音的素材是否合格", "target_types": ["work"], "filters": {"work_title": "野地声场"}, "needs": [{"key": "n1", "subject": "《野地声场》第三版", "question": "征稿细则要求单条素材时长上限（含首尾静音）是多少，导出格式和声道数是什么", "sources": ["message"], "work_title": "野地声场", "edition": "第三版"}, {"key": "n2", "subject": "《野地声场》", "question": "当前使用的版本是否为第三版，是否有版本变更通知", "sources": ["message"], "work_title": "野地声场"}]}
+    ],
+    "H08": [
+      {"intent": "policy_lookup", "standalone_query": "队里规定夜间在山顶等流星时应该用什么照明，为什么？", "needs": [{"key": "n1", "subject": "队里", "question": "夜间照明应该用什么，原因是什么", "sources": ["message"]}]},
+      {"intent": "policy_lookup", "standalone_query": "队里规定夜间在山顶等流星时应该用什么照明，为什么？", "needs": [{"key": "n1", "subject": "队里", "question": "夜间照明应该用什么，原因是什么", "sources": ["message"]}]}
+    ],
+    "H09": [
+      {"intent": "term_meaning_disambiguation", "standalone_query": "舞台合唱组和广播组的领队所说的“封麦”分别具体指什么，通知我的人要我做什么", "filters": {"tag": "封麦"}, "needs": [{"key": "n1", "subject": "舞台合唱组", "question": "“封麦”是合唱排演时关闭独唱者返听以检查现场音准的口令吗，领队要求成员在此口令下做什么", "sources": ["message"]}, {"key": "n2", "subject": "广播组", "question": "广播组领队说“封麦”时指什么操作，要求收到通知的人做什么", "sources": ["message"]}]},
+      {"intent": "clarify", "standalone_query": "在广播组和舞台合唱组的语境中，“封麦”这两个字具体指什么、通知人要求做什么", "target_types": ["member"], "needs": []}
+    ],
+    "H10": [
+      {"intent": "clarify", "standalone_query": "把当前引用中“今晚活动室十点锁门，最后离开的同学麻烦关窗”这句话改得客气点且意思不变"},
+      {"intent": "rewrite_politeness", "standalone_query": "把“今晚活动室十点锁门，最后离开的同学麻烦关窗”这句话改得客气一些，意思不变"}
+    ]
+  }
+}

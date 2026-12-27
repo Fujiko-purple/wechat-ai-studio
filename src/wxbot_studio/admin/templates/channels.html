@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% set scoped = true %}
+{% block title %}接入与恢复 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}"><link rel="stylesheet" href="/static/channels.css?v={{ asset_version }}">{% endblock %}
+{% block content %}
+{% set room_page="channels" %}{% include "_room_tabs.html" %}
+<div id="ch-alert" class="callout callout-error" role="alert" hidden></div>
+<p id="ch-loading" class="empty-state" role="status">正在读取本机接入状态…</p>
+<div id="channel-work" hidden>
+  <div class="page-intro"><div><h2>接入与恢复 <span class="ch-local">本地禁发</span></h2><p id="ch-room"></p></div>
+    <div class="ch-actions"><a class="btn" href="/logs">运行日志</a><button class="btn" id="ch-refresh">刷新状态</button></div></div>
+  <section class="ch-source" aria-labelledby="ch-source-title"><div><h3 id="ch-source-title">独立消息入口</h3>
+    <p id="ch-source-state" role="status">等待上游事件</p><small>此入口与微信登录分开。上游采集端接入后，才会收到新的群发言。</small></div>
+    <dl><div><dt>已进入来源</dt><dd id="ch-total">—</dd></div><div><dt>已读取</dt><dd id="ch-read">—</dd></div></dl>
+  </section>
+  <section class="ch-progress" aria-label="本群接入进度">
+    <div class="ch-phase"><strong id="ch-state" role="status">已停止</strong><p id="ch-note"></p><small id="ch-until"></small></div>
+    <dl><div><dt>待处理</dt><dd id="ch-pending">—</dd></div><div><dt>待核对</dt><dd id="ch-held">—</dd></div>
+      <div><dt>已模拟</dt><dd id="ch-simulated">—</dd></div><div><dt>未完成</dt><dd id="ch-failed">—</dd></div></dl>
+  </section>
+  <div class="ch-columns">
+    <section class="console-card ch-settings" aria-labelledby="ch-options"><h3 id="ch-options">本次接入方式</h3>
+      <form id="ch-form"><fieldset id="ch-fields"><legend class="sr-only">接入设置</legend>
+        <label class="ch-mode"><input type="radio" name="mode" value="receive" checked><span><b>只接收</b><small>将新事件记入本机存档，不调用模型。</small></span></label>
+        <label class="ch-mode"><input type="radio" name="mode" value="rehearse"><span><b>接收并禁发试答</b><small>仅使用本机 DeepSeek 4.1 Flash，沿用已应用提示词。</small></span></label>
+        <label class="ch-field">持续时间（分钟）<input id="ch-minutes" type="number" min="1" max="120" value="15" required></label>
+        <div id="ch-ai-options" hidden><label class="ch-field">最多模型调用（次）<input id="ch-limit" type="number" min="1" max="20" value="6" required></label>
+          <p class="ch-muted">本次只允许本机反代的 DeepSeek 4.1 Flash，沿用当前账号已应用的提示词。达到上限后停止调用，回复仅在本机模拟投递。</p>
+          <details id="ch-advanced"><summary>高级恢复演练</summary><label class="ch-field">模拟投递情况<select id="ch-fault" aria-label="模拟投递情况">
+            <option value="normal">正常回执</option><option value="ack_lost">模拟成功，但回执丢失</option><option value="decline">模拟明确拒绝</option><option value="timeout">模拟超时，结果未知</option>
+          </select></label><p class="ch-muted">只影响本机模拟端，用于检查中断后如何处理。</p></details></div>
+      </fieldset><button class="btn-primary" id="ch-start" type="submit">开始只接收</button></form>
+      <button class="btn" id="ch-stop" hidden>停止本次接入</button><button class="btn-primary" id="ch-rebind" hidden>重新核对绑定</button><p id="ch-calls" class="ch-muted"></p>
+      <details class="ch-help"><summary>如何接入新的群消息</summary><p>本机入口已准备好接收已授权的消息事件。采集程序需要先核对账号、群与原消息身份，再将事件交给 Studio。</p>
+        <p>此处不要求填写技术数据，也不会自动登录微信或接管原程序。未连接采集端时，历史存档与知识治理仍可使用。</p></details>
+    </section>
+    <section class="console-card ch-results" aria-labelledby="ch-results-title"><div class="ch-results-head"><h3 id="ch-results-title">本群处理记录</h3><small id="ch-count"></small></div>
+      <div id="ch-empty" class="ch-empty"><h3>等待本群的新事件</h3><p>先用「只接收」核对来源。已有历史记录可以继续在群聊管理中查看。</p><a class="text-link" id="ch-archive" href="/rooms#messages">查看群消息</a></div>
+      <div id="ch-turns"></div>
+    </section>
+  </div>
+</div>
+<dialog id="ch-review" class="console-dialog" aria-labelledby="ch-review-title"><div class="console-dialog-head"><h2 id="ch-review-title"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div><div class="console-dialog-body"></div><div class="dialog-feedback" role="alert" hidden></div><div class="console-dialog-footer"></div></dialog>
+{% endblock %}
+{% block scripts %}<script src="/static/console.js?v={{ asset_version }}"></script><script src="/static/channels.js?v={{ asset_version }}"></script>{% endblock %}

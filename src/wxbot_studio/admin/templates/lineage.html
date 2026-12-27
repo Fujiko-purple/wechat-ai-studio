@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}来源追溯 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/inspect.css?v={{ asset_version|default('2') }}">{% endblock %}
+
+{% set kinds = {'member':'成员','entity':'词条','meme':'群梗','work':'作品','chapter':'章节','episode':'事件'} %}
+{% set statuses = {'mapped':'已导入','archived':'已归档','needs_review':'待复核','skipped':'已跳过'} %}
+{% set actions = {'create_object':'新建知识','update_object':'修改知识','archive_object':'归档知识','w9_meme_convert':'转换群梗','w9_rescope':'调整可见范围','w9_add_sources':'补充来源'} %}
+{% set actors = {'owner':'所有者','admin':'管理员','migration':'迁移程序','curator_system':'知识管家'} %}
+{% macro scope(o) %}{{ '全局共享' if o.scope_type == 'global' else (o.scope_name or '范围 ' ~ o.scope_id) }}{% endmacro %}
+{% macro metric(title,count) %}<div><div class="card-label">{{ title }}</div><div class="card-value">{{ count|num }}</div></div>{% endmacro %}
+
+{% block content %}
+<div class="inspect stack">
+{% if error %}
+  <div class="callout callout-error" role="alert"><strong>读取失败</strong> {{ error }}</div>
+{% elif mode == 'detail' %}
+  {% set obj = snapshot.object %}
+  {% set ref = request.query_params %}
+  <div class="inspect-between">
+    <a class="back-link" href="/lineage{% if ref.get('page') %}?page={{ ref.get('page')|urlencode }}&amp;evidence={{ ref.get('evidence','')|urlencode }}#knowledge{% endif %}">{{ icon('back') }} 返回来源列表</a>
+    <a class="btn" href="/wiki/{{ obj.object_id }}">查看知识详情 {{ icon('arrow') }}</a>
+  </div>
+  <section class="panel inspect-object">
+    <div class="inspect-type">{{ icon('lineage') }}</div>
+    <div>
+      <small>{{ kinds.get(obj.object_type,obj.object_type) }} · {{ scope(obj) }}</small>
+      <h2>{{ obj.name }} <span class="inspect-chip">v{{ obj.version }}</span> <span class="inspect-chip{% if obj.status == 'active' %} ok{% endif %}">{{ '使用中' if obj.status == 'active' else '已归档' }}</span></h2>
+      <small>创建于 {{ obj.created_at|ts }}　·　更新于 {{ obj.updated_at|ts }}　·　编号 {{ obj.object_id }}</small>
+    </div>
+    <details><summary>存储信息</summary>
+      <p class="mono">{{ obj.object_type }} · {{ obj.status }} · {{ obj.scope_type }} · scope {{ obj.scope_id }}</p>
+    </details>
+  </section>
+
+  <div class="inspect-columns">
+    <div class="stack">
+      <section class="panel">
+        <div class="inspect-between"><h2>来源消息</h2>
+          <span class="inspect-chip{% if snapshot.source_total %} ok{% endif %}">{{ '有证据' if snapshot.source_total else '无证据' }} · {{ snapshot.source_total|num }} 条</span>
+        </div>
+        {% if snapshot.sources %}
+          {% for s in snapshot.sources %}
+            <article class="inspect-source">
+              <div class="inspect-question">
+                <span class="avatar">{{ (s.sender_name or '？')[:1] }}</span><b>{{ s.sender_name or '未知发言人' }}</b>
+                <time>{{ s.msg_at|ts }}</time>
+              </div>
+              <p class="inspect-body">{{ s.excerpt or '没有保存消息摘要' }}</p>
+              <small>{{ s.source_role }} · <span class="mono">{{ s.msg_uid }}</span></small>
+            </article>
+          {% endfor %}
+          {% if snapshot.source_total > snapshot.sources|length %}<p class="muted">显示前 {{ snapshot.sources|length }} 条，共 {{ snapshot.source_total|num }} 条。</p>{% endif %}
+        {% else %}
+          <div class="inspect-empty">{{ icon('records') }}<h3>没有来源消息</h3><p>目前没有关联的群聊原文，可以查看下方的迁移记录。</p></div>
+        {% endif %}
+      </section>
+      <section class="panel">
+        <div class="inspect-between"><h2>迁移台账</h2><small>{{ snapshot.migrations|length }} 行</small></div>
+        {% for m in snapshot.migrations %}
+          <article class="inspect-source">
+            <div class="inspect-between"><span class="inspect-chip">{{ statuses.get(m.status,m.status) }}</span><time>{{ m.migrated_at|ts }}</time></div>
+            <p>{{ m.note or '未记录迁移说明' }}</p>
+            <small class="mono">{{ m.source_system }}.{{ m.source_table }} · #{{ m.source_pk }} · {{ m.status }}</small>
+          </article>
+        {% else %}
+          <p class="muted">没有关联的迁移记录。</p>
+          <details><summary>查询条件</summary><p class="mono">migration_map 中没有 target_id = {{ obj.object_id }} 的行。</p></details>
+        {% endfor %}
+      </section>
+    </div>
+    <section class="panel">
+      <div class="inspect-between"><h2>版本时间线</h2><small>{{ snapshot.audit_total|num }} 条</small></div>
+      {% if snapshot.timeline %}
+        {% if snapshot.audit_total > snapshot.timeline|length %}<p class="muted">仅显示最近 {{ snapshot.timeline|length }} 条。</p>{% endif %}
+        <table class="inspect-history"><tbody>
+          {% for row in snapshot.timeline %}
+          <tr><td>
+            <div class="inspect-between"><strong>{{ actions.get(row.action,row.action) }}</strong>
+              <span class="inspect-chip">{% if row.from_version %}{{ row.from_version }} → {% endif %}{{ row.to_version }}</span>
+            </div>
+            <p>{{ actors.get(row.actor_type,row.actor_type) }} · <time>{{ row.created_at|ts }}</time>
+              {% if row.proposal_id %}<a class="inspect-link" href="/inbox/{{ row.proposal_id }}">提案 #{{ row.proposal_id }}</a>{% endif %}
+            </p>
+            <small class="mono">{{ row.action }} · {{ row.actor_type }}{% if row.actor_id %} · {{ row.actor_id }}{% endif %}</small>
+            {% if row.has_snapshot %}
+              <details><summary>对比修订前后</summary>
+                {% if row.before_text %}<small>修订前 · before_json</small><pre class="mono">{{ row.before_text }}</pre>{% endif %}
+                {% if row.after_text %}<small>修订后 · after_json</small><pre class="mono">{{ row.after_text }}</pre>{% endif %}
+              </details>
+            {% endif %}
+          </td></tr>
+          {% endfor %}
+        </tbody></table>
+      {% else %}
+        <div class="inspect-empty">{{ icon('clock') }}<h3>没有审计记录</h3><p>暂时无法还原此条知识的修订经过。</p></div>
+      {% endif %}
+    </section>
+  </div>
+{% else %}
+  {% set ev = snapshot.evidence %}
+  {% set mig = snapshot.migration %}
+  {% set listing = snapshot.listing %}
+  <div class="page-intro">
+    <div><h2>知识来源与修订</h2><p>从一条知识追溯群聊依据、迁移记录和历史版本。</p></div>
+    <a class="btn" href="/wiki">{{ icon('stack') }} 浏览知识库</a>
+  </div>
+  <section class="panel inspect-coverage">
+    <div class="inspect-donut">
+      <svg viewBox="0 0 120 120" role="img" aria-label="证据覆盖 {{ ev.percent }}%">
+        <circle cx="60" cy="60" r="52" stroke="#e3defd" stroke-width="10" fill="none"/>
+        <circle cx="60" cy="60" r="52" stroke="#6659db" stroke-width="10" fill="none" pathLength="100"
+          stroke-dasharray="{{ ev.percent }} 100" transform="rotate(-90 60 60)"/>
+      </svg>
+      <b>{{ ev.percent }}%</b>
+    </div>
+    <div class="inspect-coverage-main">
+      <h2>证据覆盖</h2>
+      <p>共 {{ ev.objects|num }} 条知识，关联 {{ ev.sources|num }} 条群聊来源，含已归档知识。</p>
+      <details><summary>统计方式</summary>
+        <p>有证据指至少关联一条群消息。无证据按知识总数减去已关联条数计算，{{ ev.objects|num }} − {{ ev.covered|num }} = {{ ev.uncovered|num }}。没有关联消息的资料也可能来自独立导入。</p>
+      </details>
+    </div>
+    <div class="inspect-totals">
+      <a href="/lineage?evidence=with#knowledge">{{ metric('有证据', ev.covered) }}{{ icon('next') }}</a>
+      <a href="/lineage?evidence=without#knowledge">{{ metric('无证据', ev.uncovered) }}{{ icon('next') }}</a>
+      <a href="#migration">{{ metric('迁移台账', mig.total) }}{{ icon('next') }}</a>
+      {{ metric('审计记录', snapshot.audit_total) }}
+    </div>
+  </section>
+  {% if mig.needs_review %}
+    <div class="inspect-warning">{{ icon('help') }} <span>{{ mig.needs_review|num }} 行迁移台账需要人工复核。没有 target_id 的记录暂时无法追溯到知识详情。</span><a href="#migration">查看分布</a></div>
+  {% endif %}
+  <section class="panel" id="knowledge">
+    <div class="inspect-between">
+      <h2>知识条目 <small>{{ listing.total|num }} 条</small></h2>
+      <div class="inspect-inline">
+        {% for key, label in [('', '全部'), ('with', '已关联原文'), ('without', '未关联原文')] %}
+        <a class="pill{% if evidence == key %} active{% endif %}" {% if evidence == key %}aria-current="true"{% endif %} href="/lineage{% if key %}?evidence={{ key }}{% endif %}#knowledge">{{ label }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    {% if listing.rows %}
+      <div class="inspect-object-head" aria-hidden="true"><span>名称</span><span>可见范围</span><span>群聊来源</span><span>版本</span><span>更新时间</span></div>
+      {% for r in listing.rows %}
+        <a class="inspect-item" href="/lineage/{{ r.object_id }}?evidence={{ evidence }}&amp;page={{ listing.page }}">
+          <div><b>{{ r.name or '（无名字）' }}</b> <small>{{ kinds.get(r.object_type,r.object_type) }}{% if r.status == 'archived' %} · 已归档{% endif %}</small></div>
+          <span class="inspect-group">{{ scope(r) }}</span>
+          <span class="inspect-chip{% if r.sources %} ok{% endif %}">{{ (r.sources|num) ~ ' 条原文' if r.sources else '未关联' }}</span>
+          <small>v{{ r.version }}</small>
+          <time>{{ r.updated_at|ts }}</time>
+          {{ icon('next') }}
+        </a>
+      {% endfor %}
+      <div class="pagination">
+        <small>第 {{ listing.page }} / {{ listing.pages }} 页</small>
+        {% for delta,label in [(-1,'上一页'),(1,'下一页')] %}
+          {% if 1 <= listing.page + delta <= listing.pages %}
+            <a class="btn" href="/lineage?evidence={{ evidence }}&amp;page={{ listing.page + delta }}#knowledge">{{ label }}</a>
+          {% endif %}
+        {% endfor %}
+      </div>
+    {% else %}<div class="inspect-empty">{{ icon('lineage') }}<h3>没有符合条件的知识</h3>{% if evidence %}<a class="link" href="/lineage#knowledge">查看全部知识</a>{% endif %}</div>{% endif %}
+  </section>
+  <div class="inspect-columns" id="migration">
+    <section class="panel">
+      <div class="inspect-between"><h2>迁移状态</h2><small>{{ mig.total|num }} 条</small></div>
+      <div class="inspect-bars">
+        {% for r in mig.by_status %}
+          <div>
+            <span>{{ statuses.get(r.status,r.status) }}<small>{{ r.status }}</small></span>
+            <progress value="{{ r.n }}" max="{{ mig.total }}" aria-label="{{ statuses.get(r.status,r.status) }}"></progress>
+            <b>{{ r.n|num }} · {{ ((r.n * 100 / mig.total) if mig.total else 0)|round(1) }}%</b>
+          </div>
+        {% else %}<p class="muted">还没有迁移记录。</p>{% endfor %}
+      </div>
+      <details><summary>数据来源</summary><p class="mono">{{ snapshot.path }}</p></details>
+    </section>
+    <section class="panel">
+      <div class="inspect-between"><h2>迁移前的分类</h2><small>{{ snapshot.categories|length }} 组</small></div>
+      {% if snapshot.categories %}
+        <div class="table-wrap"><table class="data-table" data-sortable>
+          <thead><tr><th>原分类</th><th>记录来源</th><th>条数</th></tr></thead>
+          <tbody>{% for r in snapshot.categories %}<tr><td>{{ r.name }}</td><td>{{ {'category':'原始分类','manual_review':'人工复核'}.get(r.kind,'未标注') }}</td><td>{{ r.n|num }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+      {% else %}<p class="muted">暂无可统计的分类。</p>{% endif %}
+    </section>
+  </div>
+{% endif %}
+</div>
+{% endblock %}

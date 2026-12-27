@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}机器人设置 · 示例助手 Studio{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/assistant.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/public-search.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/model-settings.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+<div id="profile-wait" class="empty-state" role="status">正在读取账号设置…</div>
+<div id="settings" hidden>
+  <div class="page-intro">
+    <div><h2 id="account-title"></h2><p id="revision"></p></div>
+    <div class="toolbar">
+      <button class="btn" id="past">{{ icon("clock") }}版本记录</button>
+      <button class="btn" id="draft" title="Ctrl / ⌘ + S">保存草稿</button>
+      <button class="btn-primary" id="review">检查并应用{{ icon("arrow") }}</button>
+    </div>
+  </div>
+  <aside id="import-banner" hidden>
+    {{ icon("file") }}<div><b>v3 提示词已迁入</b><small>原文与适配稿可逐段对照，载入后再决定是否应用。</small></div>
+    <button class="text-link" id="see-import">查看迁移稿 {{ icon("arrow") }}</button>
+  </aside>
+  <div class="notice-bar" id="form-alert" role="alert" hidden></div>
+  <div class="notice-bar" id="stale" hidden>检测到其他页面的更改。<button class="text-link" id="rebase">核对最新版本</button></div>
+  <div class="layout-settings" id="profile-layout">
+    <nav class="settings-panel prompt-nav" id="prompt-library" aria-label="按阶段选择提示词">
+      <div class="prompt-nav-title"><b>提示词</b><small id="prompt-total"></small></div>
+      <div id="prompt-menu"></div>
+      <button class="text-link" id="v3-map">对照 v3 设置 {{ icon("arrow") }}</button>
+    </nav>
+    <section class="settings-panel" id="profile-editor">
+      <div class="prompt-compact">
+        <select id="prompt-jump" aria-label="选择提示词"></select>
+        <button class="text-link" id="mobile-v3-map">对照 v3 设置</button>
+      </div>
+      <div class="prompt-heading">
+        <div><h3 id="prompt-title"></h3><small id="prompt-location"></small></div>
+        <button id="find-open" class="quiet" aria-label="在提示词中查找" title="查找">{{ icon("search") }}</button>
+      </div>
+      <div class="prompt-help">
+        <span id="prompt-desc"></span>
+      </div>
+      <div id="prompt-model"></div>
+      <div class="toolbar prompt-search" hidden>
+        <input id="prompt-find" type="search" aria-label="查找提示词" placeholder="查找提示词">
+        <button class="btn" id="find-next">下一个</button><small id="find-count"></small>
+      </div>
+      <textarea id="prompt-editor" aria-label="编辑提示词" spellcheck="false" autocomplete="off"></textarea>
+      <div class="prompt-foot"><span id="inherited"></span>
+        <button class="text-link" id="fill-prompt">用模板起草</button>
+        <button class="text-link" id="inherit">本段恢复默认</button>
+        <span id="word-count"></span></div>
+      <details class="policy" id="policy"><summary>查看固定的检索协议</summary><pre></pre></details>
+    </section>
+    <aside class="settings-panel preview-pane" id="test-pane">
+      <div id="simulate-chat">
+      <div class="panel-title"><h3>{{ icon("records") }}试聊输入</h3>{% if show_examples %}<button class="text-link" id="example">填入开发示例</button>{% endif %}</div>
+      <p>只用这里填写的内容，不读取群记录。先在本地查看模型将收到的消息。</p>
+      <label for="asker">提问人 <small>可选</small></label>
+      <input id="asker" maxlength="64" placeholder="模拟提问人" autocomplete="off">
+      <label for="simulate">上文 <small>可选，每行一条</small></label>
+      <textarea id="simulate" rows="4" maxlength="12000" placeholder="小麦：周末要不要一起去看海？&#10;我：那就周六早上出发。" autocomplete="off"></textarea>
+      <p class="simulation-help">按“昵称：消息”逐行填写，用“我：”标出提问人的上文。</p>
+      <label for="question">当前问题</label>
+      <textarea id="question" rows="3" maxlength="4000" placeholder="我们说好哪天来着？" autocomplete="off"></textarea>
+      <button id="preview" class="btn">{{ icon("lab") }}预览上下文</button>
+      <small id="channel"></small>
+      </div>
+      <div id="simulate-rule" hidden>
+        <h3>{{ icon("bot") }}规则怎么用</h3>
+        <p id="rule-about"></p>
+        <ol class="rule-order" id="rule-steps"></ol>
+        <button class="btn" id="rule-preview">{{ icon("records") }}查看规则预览</button>
+        <p>只在本机演示这段文字放在哪里，不读取群聊或调用模型。</p>
+        <a class="text-link" id="rule-link" href="/govern" target="_blank" rel="noopener">去知识管家 {{ icon("external") }}</a>
+      </div>
+    </aside>
+    <section id="chains" hidden aria-label="按任务选择模型"></section>
+  </div>
+  <section class="settings-panel keep-panel">
+    <div><h3>{{ icon("records") }}主回复的连续群聊</h3>
+      <p id="window-help"></p>
+      <a class="text-link window-demo" href="/studio#lab/history" target="_blank" rel="noopener">从群聊原题核对连续上文 {{ icon("external") }}</a>
+      {% if show_examples %}<a class="text-link window-demo" href="/studio#lab/layout" target="_blank" rel="noopener">开发示例 · 群聊编排对照 {{ icon("external") }}</a>{% endif %}
+    </div>
+    <select id="reply-window" aria-label="主回复的连续群聊" aria-describedby="window-help">
+      <option value="0">沿用启动配置</option>
+      <option value="100">最近 100 条</option>
+      <option value="150">最近 150 条</option>
+      <option value="200">最近 200 条</option>
+    </select>
+  </section>
+  <section class="settings-panel keep-panel">
+    <div><h3>{{ icon("shield") }}诊断记录</h3>
+      <p id="keep-help">摘要包含阶段、耗时和用量。开启正文留存后，可在回复记录里查看脱敏的请求和输出。</p>
+    </div>
+    <select id="keep" aria-label="上下文留存">
+      <option value="0">仅保存摘要</option>
+      <option value="1">正文留存 1 天</option>
+      <option value="3">正文留存 3 天</option>
+      <option value="7">正文留存 7 天</option>
+    </select>
+  </section>
+  <div class="profile-foot">
+    <button class="text-link" id="undo">重新载入生效版本</button>
+    <button class="text-link" id="reset">恢复启动配置</button>
+  </div>
+</div>
+<dialog id="settings-dialog" class="console-dialog" aria-labelledby="dialog-heading">
+  <div class="console-dialog-head"><h2 id="dialog-heading"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div>
+  <div class="console-dialog-body"></div>
+  <div class="dialog-feedback" role="alert" hidden></div>
+  <div class="console-dialog-footer"></div>
+</dialog>
+<div class="console-toast" role="status" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/console.js?v={{ asset_version }}"></script>
+<script src="/static/public-search.js?v={{ asset_version }}"></script>
+<script src="/static/model-services.js?v={{ asset_version }}"></script>
+<script src="/static/model-settings.js?v={{ asset_version }}"></script>
+<script src="/static/prompt-import.js?v={{ asset_version }}"></script>
+<script src="/static/assistant.js?v={{ asset_version }}"></script>
+{% endblock %}

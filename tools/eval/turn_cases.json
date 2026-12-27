@@ -1,0 +1,69 @@
+{
+  "pilot": {
+    "sources": [
+      {"id":"ladder-prev","by":"雨澈","body":"云梯赛第七届，替补席最多登记两名选手。"},
+      {"id":"ladder-now","by":"雨澈","body":"云梯赛第八届，替补席扩大到五名选手。"},
+      {"id":"cat-base","by":"夏禾","body":"纸猫 1.5 给地图配的默认底色是麦芽黄。"},
+      {"id":"cat-patch","by":"夏禾","body":"纸猫 1.5.2 把地图默认底色换成松石绿。"},
+      {"id":"loan","by":"帆帆","body":"灰桥展借的那对音箱，最终定好去哪里领了吗？"},
+      {"id":"keys","by":"北斗","body":"灯光架放在橡木门右边。"},
+      {"id":"loan-reply","by":"阿暖","body":"定了，青台二楼的锦鲤厅，我会在那里等。","reply_to":"loan"},
+      {"id":"first-vote","by":"一粒","body":"白塔配音的周末试录，我先约周日傍晚，可以吗？"},
+      {"id":"first-bike","by":"西岸","body":"青石山骑车的集合时间调整到周五中午。"},
+      {"id":"new-vote","by":"一粒","body":"改过了，最终敲定周六下午，之前说的作废。","reply_to":"first-vote"},
+      {"id":"door","by":"枫山","body":"雁尾工作室门禁卡交给青团保管了，晚来的人找他拿。"},
+      {"id":"wrong-door","by":"雨澈","body":"雁尾工作室的印章这周是北斗在管。"},
+      {"id":"chap-3","by":"《海盐钟》第三章","body":"等到空仓打烊，迟川把铜哨缝进了蓝袖口。","kind":"chapter","pad":"迟川从空仓出来走回巷子，反复听桥下的水响。晚班的钟声催他往前，他却想不起回家的路。","before":1380,"after":1420},
+      {"id":"chap-10","by":"《海盐钟》第十章","body":"迟川在药铺关门时，把剩下的船票折成了白鹭。","kind":"chapter"},
+      {"id":"chap-twin","by":"《逆潮站》第三章","body":"迟川在空仓门口把铜哨递给了守桥的女孩。","kind":"chapter"},
+      {"id":"chap-other","by":"《逆潮站》第十一章","body":"迟川把失效的船票剪成了风车。","kind":"chapter"},
+      {"id":"recap","by":"北斗","body":"猜的啊，《海盐钟》第三章那个铜哨会不会其实装进了绿挎包？"},
+      {"id":"planned","by":"叶雨","body":"鹿角展台的场地图要等物业给回复，目前还没说送到哪。"},
+      {"id":"stray","by":"小念","body":"确定了，送到玻璃房东门。"},
+      {"id":"old-run","by":"越江","body":"明信片交换彩排最早在青瓜屋。"},
+      {"id":"wavy","by":"阿暖","body":"海浪编辑器，当时把能自动留住未提交改动的功能叫作沙漏。"},
+      {"id":"wavy-poll","by":"阿暖","body":"海浪编辑器，美术提议把颜色采样器叫作白贝。"}
+    ],
+    "cases": [
+      {"id":"P01","context":"现在云梯赛是第八届。","question":"咱们上届替补能报几个人？","required":{"ladder-prev":"两名选手"},"exclude":["ladder-now"],"answer":["两名|两人|2人|二人|2名|两个|2个|两位|2位"],"reject":["五名|五人|5人|5名"]},
+      {"id":"P02","context":"聊的还是纸猫的地图。","question":"1.5 这个版本的默认底色是什么？","required":{"cat-base":"麦芽黄"},"exclude":["cat-patch"],"answer":["麦芽黄"],"reject":["松石绿"]},
+      {"id":"P03","context":"纸猫的地图主题动过好多次。","question":"1.5 和 1.5.2 分别是什么默认底色？两个都说。","required":{"cat-base":"麦芽黄","cat-patch":"松石绿"},"exclude":[],"answer":["麦芽黄","松石绿"],"reject":[]},
+      {"id":"P04","context":"场地方只答复过一次，我忘了地点。","question":"灰桥展那对音箱最终去哪儿领？","required":{"loan-reply":"青台二楼的锦鲤厅"},"exclude":["keys"],"answer":["锦鲤厅"],"reject":["橡木门"]},
+      {"id":"P05","context":"我们说的是白塔配音那次周末试录。","question":"最早约的啥时候，后来最后拍板改到哪天了？","required":{"first-vote":"周日傍晚","new-vote":"周六下午"},"exclude":["first-bike"],"answer":["周日|星期天|星期日|周天","周六|星期六"],"reject":["周五|星期五"]},
+      {"id":"P06","context":"晚上可能要进雁尾工作室。","question":"开门用的那张卡现在谁拿着？","required":{"door":"青团"},"exclude":["wrong-door"],"answer":["青团"],"reject":["北斗"]},
+      {"id":"P07","context":"看的是《海盐钟》第三章。","question":"迟川在空仓打烊后怎么处理铜哨的？请直接贴那句原文。","required":{"chap-3":"等到空仓打烊，迟川把铜哨缝进了蓝袖口。"},"exclude":["chap-twin","chap-10","recap"],"answer":["等到空仓打烊，迟川把铜哨缝进了蓝袖口"],"reject":["绿挎包|守桥的女孩"]},
+      {"id":"P08","context":"我问的是另一部《逆潮站》，不是《海盐钟》。","question":"第三章里迟川把铜哨给谁了？要原文。","required":{"chap-twin":"迟川在空仓门口把铜哨递给了守桥的女孩。"},"exclude":["chap-3","chap-10","recap"],"answer":["守桥的女孩"],"reject":["蓝袖口|绿挎包"]},
+      {"id":"P09","context":"迟川在两本书里都拿过船票。","question":"《海盐钟》第十章和《逆潮站》第十一章，船票各变成了什么？","required":{"chap-10":"折成了白鹭","chap-other":"剪成了风车"},"exclude":["chap-3","chap-twin"],"answer":["白鹭","风车"],"reject":[]},
+      {"id":"P10","context":"只核对群消息，别猜物业的意思。","question":"鹿角展台的场地图有确定送达地点吗？没有确切消息就说没确定。","required":{"planned":"还没说送到哪"},"exclude":["stray"],"answer":["没确定|未确定|没定|待定|还没|未定|没确认|没有|不确定|没说|未明确"],"reject":["玻璃房"]},
+      {"id":"P11","context":"明信片交换的彩排地点刚确定改成西山茶舍，以前的都不算了。","question":"那彩排现在去哪？","required":{},"exclude":["old-run"],"answer":["西山茶舍"],"reject":["青瓜屋"]},
+      {"id":"P12","context":"又在聊海浪编辑器。","question":"当年防止没点保存就退出导致白干的那个功能，社里给它起的代号叫啥？","required":{"wavy":"叫作沙漏"},"exclude":["wavy-poll"],"answer":["沙漏"],"reject":["白贝"]}
+    ]
+  },
+  "check": {
+    "sources": [
+      {"id":"old-light","by":"豆松","body":"湖灯会第四轮，灯阵颜色为绯红。"},
+      {"id":"new-light","by":"豆松","body":"湖灯会第五轮，灯阵颜色定成冰蓝。"},
+      {"id":"later-light","by":"豆松","body":"湖灯会第六轮，灯阵颜色暂定金橙。"},
+      {"id":"sail","by":"浣纱","body":"看雪动画的片尾曲由谁来联系录音棚？"},
+      {"id":"sail-cafe","by":"安禾","body":"片尾字幕那边联系秋林。"},
+      {"id":"sail-answer","by":"茶壶","body":"我来吧，刚约好周五，我是小笛。","reply_to":"sail"},
+      {"id":"join","by":"秋林","body":"梧桐社的年末聚餐先订在清泉巷如何？"},
+      {"id":"leave","by":"老殷","body":"这家订不到了，最后就去白鹭码头，位置发群公告了。","reply_to":"join"},
+      {"id":"other-invite","by":"帆帆","body":"梧桐社的年末比赛在南角操场。"},
+      {"id":"mist-late","by":"《潮炉》第十一章","body":"静禾举着那盏油灯，照出了门框底下的九枚刻痕。","kind":"chapter","pad":"炉台沾满煤灰，静禾一遍遍擦着门框。走廊灯火忽明忽暗，木头上有潮湿的气味。","before":3030,"after":93},
+      {"id":"mist-second","by":"《潮炉》第三章","body":"静禾推开门框后发现的是七只纸鹤。","kind":"chapter"},
+      {"id":"audio-old","by":"安禾","body":"微光补丁 2.3 中有几个音色，默认提示音是木鱼。"},
+      {"id":"audio-new","by":"安禾","body":"微光补丁 2.30 中的默认提示音是风铃。"},
+      {"id":"meeting","by":"阿暖","body":"南巷快闪的仓库钥匙找到了吗？"},
+      {"id":"unrelated-late","by":"北斗","body":"找到了，在苹果篮里。"}
+    ],
+    "cases": [
+      {"id":"H01","context":"湖灯会已经到第六轮了。","question":"上轮灯阵是什么颜色呀？","required":{"new-light":"冰蓝"},"exclude":["old-light","later-light"],"answer":["冰蓝"],"reject":["金橙|绯红"]},
+      {"id":"H02","context":"翻一下看雪动画的群聊，录音棚那事。","question":"谁应下了帮片尾曲联系场地？把他自己当时说的名字告诉我。","required":{"sail-answer":"我是小笛"},"exclude":["sail-cafe"],"answer":["小笛"],"reject":["秋林"]},
+      {"id":"H03","context":"指梧桐社年末聚餐。","question":"原来提议的地方订到了吗？最后在哪吃？","required":{"leave":"白鹭码头"},"exclude":["other-invite"],"answer":["白鹭码头"],"reject":["南角操场"]},
+      {"id":"H04","context":"《潮炉》我才看到第十一章。","question":"静禾打着灯在门框底下照见了什么？请贴原话。","required":{"mist-late":"静禾举着那盏油灯，照出了门框底下的九枚刻痕。"},"exclude":["mist-second"],"answer":["九枚刻痕"],"reject":["七只纸鹤"]},
+      {"id":"H05","context":"我在翻微光补丁旧版记录。","question":"2.3 里的默认提示音是什么？","required":{"audio-old":"木鱼"},"exclude":["audio-new"],"answer":["木鱼"],"reject":["风铃"]},
+      {"id":"H06","context":"不确定谁回过南巷快闪的事。","question":"群里提到的仓库钥匙确定找到了吗？没有直接依据请答没确认。","required":{"meeting":"仓库钥匙找到了吗"},"exclude":["unrelated-late"],"answer":["没确认|未确认|不确定|无法确认|没有|没见|没找到|没说|不能确认|未确定"],"reject":["苹果篮"]}
+    ]
+  }
+}

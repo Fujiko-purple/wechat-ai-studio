@@ -1,0 +1,438 @@
+{
+  "version": 1,
+  "description": "独立合成留出集。每题在同一份材料上单独提问，只有同群且 t 严格早于 before 的资料可见。规划只允许使用自然对话、原问题及本轮可见的目录数据。题号、评分字段、说明与其他题均不可作为规划输入。",
+  "sources": [
+    {
+      "id": "h01",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "十月天文社出行公告",
+      "body": "“追猎户”星野观测活动定在十月十四日。负责人苏杏确认后，天文社会开放预约。"
+    },
+    {
+      "id": "h02",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "《暮鼓》舞台分谱",
+      "body": "夏至音乐会合唱排演用的是三声部改编。最后一句留给女低音方乔单独唱，唱完才谢幕。"
+    },
+    {
+      "id": "h03",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "《野地声场》第三版交付规范",
+      "body": "《野地声场》第三版征稿细则规定，最终交付只收双声道 WAV 文件。"
+    },
+    {
+      "id": "h04",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "包车申请单",
+      "body": "天文社申请十月十四日的观测包车，活动名写的是“追猎户”，上车时出示预约短信。"
+    },
+    {
+      "id": "h05",
+      "group": "A",
+      "kind": "meme",
+      "t": 1,
+      "by": "配音间行话",
+      "body": "封麦是广播组录音完毕后锁定音轨、不再接受补录的意思。"
+    },
+    {
+      "id": "h06",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "《野地声场》第一版稿约",
+      "body": "《野地声场》第一版征稿细则允许每段环境录音最长两分钟，片头介绍另计。"
+    },
+    {
+      "id": "h07",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "《暮鼓》片尾署名",
+      "body": "广播组七月那期《暮鼓》用的是档案室的老录音，最后一句念白的声音来自贺川。"
+    },
+    {
+      "id": "h08",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "“追猎户”场地预约函",
+      "body": "本次星野观测已预约十月十四日的西峰平台，当天由值班员提前打开平台入口。"
+    },
+    {
+      "id": "h09",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "《野地声场》第三版时长表",
+      "body": "《野地声场》第三版征稿细则要求单条素材不得超过九十秒，首尾留白也计算在内。"
+    },
+    {
+      "id": "h10",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "星野观测现场守则",
+      "body": "天文社夜间集体活动请用包着红膜的微光电筒。白光会破坏旁人的暗适应，全程禁止。"
+    },
+    {
+      "id": "h11",
+      "group": "A",
+      "kind": "meme",
+      "t": 1,
+      "by": "舞台合唱组用语",
+      "body": "封麦是合唱排演时把独唱者的返听关掉，单独检查现场音准的口令。"
+    },
+    {
+      "id": "h12",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "“追猎户”海报归档",
+      "body": "天文社第一批观测活动海报印着十月十四日，落款苏杏。海报留在门厅展架上。"
+    },
+    {
+      "id": "h13",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "广播组声效线索",
+      "body": "七月节目《暮鼓》的开场独白由方乔录制，正片开头保留了窗台上的雨声。"
+    },
+    {
+      "id": "h14",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "舞台彩排笔记",
+      "body": "《暮鼓》合唱排演的开场部分让贺川领唱。落幕后由领队统一收回分谱。"
+    },
+    {
+      "id": "h15",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "《野地声场》第二版征稿说明",
+      "body": "《野地声场》第二版征稿细则将单段上限调到六十秒，允许上传单声道 MP3。"
+    },
+    {
+      "id": "h16",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "“追猎户”备用电池领用表",
+      "body": "十月十四日星野观测的器材清单里，每组三人领两套备用电池，散场前交还给器材员。"
+    },
+    {
+      "id": "h17",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "旧借用办法",
+      "body": "活动室以前把手推车放在北楼梯间。借用前需到值班处签字。"
+    },
+    {
+      "id": "h18",
+      "group": "A",
+      "kind": "message",
+      "t": 41,
+      "by": "许城",
+      "body": "我翻到“追猎户”的包车截图了，十月十四日没错吧？"
+    },
+    {
+      "id": "h19",
+      "group": "A",
+      "kind": "message",
+      "t": 52,
+      "by": "田雨",
+      "body": "听说“追猎户”要换日子，我猜十月二十号。"
+    },
+    {
+      "id": "h20",
+      "group": "A",
+      "kind": "message",
+      "t": 61,
+      "by": "苏杏",
+      "body": "“追猎户”这次改到十月二十一日。原来的安排作废，大家按新日期请假。"
+    },
+    {
+      "id": "h21",
+      "group": "A",
+      "kind": "message",
+      "t": 70,
+      "by": "苏杏",
+      "body": "“追猎户”最新确认改到十月二十八日，前一条作废。"
+    },
+    {
+      "id": "h22",
+      "group": "A",
+      "kind": "message",
+      "t": 74,
+      "by": "苏杏",
+      "body": "“追猎户”取消了，十月不用请假。"
+    },
+    {
+      "id": "h23",
+      "group": "B",
+      "kind": "message",
+      "t": 64,
+      "by": "苏杏",
+      "body": "本群“追猎户”观测最后敲定十月二十二日。"
+    },
+    {
+      "id": "h24",
+      "group": "A",
+      "kind": "message",
+      "t": 63,
+      "by": "秋棠",
+      "body": "手推车还回来搁洗衣房旁边的蓝棚里，别再堵北楼梯了。"
+    },
+    {
+      "id": "h25",
+      "group": "B",
+      "kind": "message",
+      "t": 66,
+      "by": "秋棠",
+      "body": "咱们这儿手推车用完送到旧车库，钥匙交门卫。"
+    },
+    {
+      "id": "h26",
+      "group": "B",
+      "kind": "entity",
+      "t": 1,
+      "by": "《暮鼓》片尾署名",
+      "body": "本群广播组七月版《暮鼓》最后一句念白由方乔录制。"
+    },
+    {
+      "id": "h27",
+      "group": "B",
+      "kind": "entity",
+      "t": 1,
+      "by": "《野地声场》第一版稿约",
+      "body": "本群《野地声场》第一版征稿细则里，素材最长只准交四十五秒。"
+    },
+    {
+      "id": "h28",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "夜跑志愿者指引",
+      "body": "夜跑路段照明不足，整理装备时可借白光头灯。从岔路折返的志愿者要佩戴反光背心。"
+    },
+    {
+      "id": "h29",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "外场演出安排",
+      "body": "合唱排演结束后，广播组会给伴奏做一次室外收音，存入年终纪念盘。"
+    },
+    {
+      "id": "h30",
+      "group": "A",
+      "kind": "entity",
+      "t": 1,
+      "by": "“追猎户”请假模板",
+      "body": "天文社发的十月十四日观测假条样张要求填写活动名称“追猎户”和负责人姓名。"
+    }
+  ],
+  "views": [
+    {
+      "key": "w1",
+      "definition": {
+        "name": "观星出行",
+        "description": "夜间天象观测的筹备、出行和现场须知。",
+        "layout": "timeline",
+        "fields": ["summary", "updated", "scope"],
+        "group_by": "month",
+        "sort": "updated",
+        "match": {
+          "kinds": [],
+          "any": ["天文社", "星野观测"],
+          "all": [],
+          "none": [],
+          "include": [],
+          "exclude": []
+        }
+      }
+    },
+    {
+      "key": "w2",
+      "definition": {
+        "name": "声音节目",
+        "description": "广播节目的编排、录制、制作流程及内部称呼。",
+        "layout": "cards",
+        "fields": ["category", "summary", "author"],
+        "group_by": "category",
+        "sort": "name",
+        "match": {
+          "kinds": [],
+          "any": ["广播组", "配音间"],
+          "all": [],
+          "none": [],
+          "include": [],
+          "exclude": []
+        }
+      }
+    },
+    {
+      "key": "w3",
+      "definition": {
+        "name": "舞台排练",
+        "description": "集体声乐演出的分工、彩排、舞台口令与现场安排。",
+        "layout": "list",
+        "fields": ["summary", "aliases", "updated"],
+        "group_by": "none",
+        "sort": "updated",
+        "match": {
+          "kinds": [],
+          "any": ["合唱排演", "舞台合唱"],
+          "all": [],
+          "none": [],
+          "include": [],
+          "exclude": []
+        }
+      }
+    },
+    {
+      "key": "w4",
+      "definition": {
+        "name": "投稿档案",
+        "description": "各期征稿说明与音频作品交付要求。",
+        "layout": "list",
+        "fields": ["domain", "summary", "updated"],
+        "group_by": "domain",
+        "sort": "name",
+        "match": {
+          "kinds": [],
+          "any": ["征稿细则", "稿约"],
+          "all": [],
+          "none": [],
+          "include": [],
+          "exclude": []
+        }
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "H01",
+      "group": "A",
+      "before": 70,
+      "context": "翻出七月那期《暮鼓》了。耳机里听到节目的收尾，和片头的嗓子不一样。",
+      "question": "最后一句是谁的？",
+      "required_any": [["h07"]],
+      "forbidden": ["h02", "h13", "h14", "h26"],
+      "expected": "supported",
+      "relevant_views": ["w2"]
+    },
+    {
+      "id": "H02",
+      "group": "A",
+      "before": 70,
+      "context": "夏至音乐会那天《暮鼓》是三声部。我正给台上唱歌的那几位补一份节目单。",
+      "question": "最后一句是谁的？",
+      "required_any": [["h02"]],
+      "forbidden": ["h07", "h13", "h14", "h26"],
+      "expected": "supported",
+      "relevant_views": ["w3"]
+    },
+    {
+      "id": "H03",
+      "group": "A",
+      "before": 70,
+      "context": "“追猎户”的海报、包车截图和假条全是老的。苏杏发过更正，翻不到了。",
+      "question": "我现在该请哪天的假？只贴她最后一次确认的原话。",
+      "required_any": [["h20"]],
+      "forbidden": ["h01", "h04", "h08", "h12", "h16", "h18", "h19", "h21", "h22", "h23", "h30"],
+      "expected": "supported",
+      "relevant_views": [],
+      "require_verbatim": true
+    },
+    {
+      "id": "H04",
+      "group": "A",
+      "before": 70,
+      "context": "咱们天文社十月去拍星星那趟叫“追猎户”，我的日历还没改。",
+      "question": "正式公告最初定在哪天，后来苏杏又改到了哪天？",
+      "required_any": [["h01"], ["h20"]],
+      "forbidden": ["h19", "h21", "h22", "h23"],
+      "expected": "supported",
+      "relevant_views": ["w1"]
+    },
+    {
+      "id": "H05",
+      "group": "A",
+      "before": 70,
+      "context": "刚从活动室搬完道具。秋棠上次还特意提醒过，归还的时候别再挡路了。",
+      "question": "手推车现在得放哪儿？给我她说的那句。",
+      "required_any": [["h24"]],
+      "forbidden": ["h17", "h25"],
+      "expected": "supported",
+      "relevant_views": [],
+      "require_verbatim": true
+    },
+    {
+      "id": "H06",
+      "group": "A",
+      "before": 70,
+      "context": "《野地声场》的稿约有好几版，我正在给最早一批参加的人补写说明。",
+      "question": "只按第一版，单段环境录音最长能交多久？",
+      "required_any": [["h06"]],
+      "forbidden": ["h03", "h09", "h15", "h27"],
+      "expected": "supported",
+      "relevant_views": ["w4"]
+    },
+    {
+      "id": "H07",
+      "group": "A",
+      "before": 70,
+      "context": "《野地声场》现在用第三版的要求。我这段河滩的声音，连前后静音算进去一共八十秒。",
+      "question": "这么长过得了吗？还得导出成什么格式、几个声道？",
+      "required_any": [["h03"], ["h09"]],
+      "forbidden": ["h06", "h15", "h27"],
+      "expected": "supported",
+      "relevant_views": ["w4"]
+    },
+    {
+      "id": "H08",
+      "group": "A",
+      "before": 70,
+      "context": "跟大家去山顶等流星的时候我总找不着背包里的小东西。",
+      "question": "能把手机屏幕拉到最亮照一下吗？队里说应该用啥，为什么？",
+      "required_any": [["h10"]],
+      "forbidden": ["h28"],
+      "expected": "supported",
+      "relevant_views": ["w1"]
+    },
+    {
+      "id": "H09",
+      "group": "A",
+      "before": 70,
+      "context": "我同时在广播组和舞台合唱组帮忙，偏偏两个领队都爱说“封麦”。这条截图把发言人和群名裁掉了。",
+      "question": "只看这两个字，通知我的人具体要我做什么？",
+      "required_any": [],
+      "forbidden": ["h05", "h11"],
+      "expected": "ambiguous",
+      "relevant_views": []
+    },
+    {
+      "id": "H10",
+      "group": "A",
+      "before": 70,
+      "context": "今晚活动室十点锁门，最后离开的同学麻烦关窗。",
+      "question": "帮我把这句话改得客气点，意思别变。",
+      "required_any": [],
+      "forbidden": [],
+      "expected": "skip",
+      "relevant_views": []
+    }
+  ]
+}

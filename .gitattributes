@@ -1,0 +1,8 @@
+# 统一换行：源码一律 LF，bat 例外（Windows 双击要 CRLF）
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.safetensors binary

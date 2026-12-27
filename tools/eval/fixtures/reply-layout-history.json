@@ -1,0 +1,110 @@
+{
+  "model": "cn:deepseek-v4.1-flash",
+  "history": [
+    {
+      "stage": 1,
+      "cases": 10,
+      "baseline": 5,
+      "revised": 9,
+      "missing": [
+        "day"
+      ],
+      "samples": {
+        "day": {
+          "payload": "dd76ff3b413b64e29df3b1217db658b72576dbe8a591d76d4be4a11cff4b916e",
+          "answer": "明天"
+        }
+      }
+    },
+    {
+      "stage": 2,
+      "cases": 13,
+      "baseline": 6,
+      "revised": 11,
+      "missing": [
+        "two_nights",
+        "one_night"
+      ],
+      "samples": {
+        "two_nights": {
+          "payload": "985b7f895ec0f41747abe336d1085360e98ec7e3362fe40bc0856ba09784cd5f",
+          "answer": "后天"
+        },
+        "one_night": {
+          "payload": "4750cb3d192f378341f015c318eb429e7852b8e0a98f12cbc1bebe2522a8dfc0",
+          "answer": "后天"
+        }
+      }
+    },
+    {
+      "stage": 3,
+      "cases": 17,
+      "baseline": 9,
+      "revised": 14,
+      "missing": [
+        "one_night",
+        "week",
+        "speaker_shift"
+      ],
+      "samples": {
+        "one_night": {
+          "payload": "4beb48c8c7f7ee36f8812fcdae9ad6e62772c2d21f9e04ad926368749ba28a86",
+          "answer": "今天"
+        },
+        "week": {
+          "payload": "041fe70b1b2165e6fc34899782ad2257541edc9630fd13a59f8ad305bdfc9b0c",
+          "answer": "下周一"
+        },
+        "speaker_shift": {
+          "payload": "d43c63f96b4f8be7082f3297a0a6863fd18511c27a8d88c1d7a60f9692f87fae",
+          "answer": "今天。小枝昨天（12月13日）晚上说“我明早去机场接人”，按发言日算，“明早”就是今天（12月14日）早上。"
+        }
+      }
+    },
+    {
+      "stage": 4,
+      "cases": 17,
+      "baseline": 9,
+      "revised": 13,
+      "missing": [
+        "two_nights",
+        "one_night",
+        "week",
+        "speaker_shift"
+      ],
+      "samples": {
+        "two_nights": {
+          "payload": "1b0b743afb65d6661a5a4ab17d7d68eb0459bb494961b21154a74e251a011b30",
+          "answer": "明天"
+        },
+        "one_night": {
+          "payload": "f4f913c83df7e6691d9b7c1557c794a90e36c8892fa132a60d3c137ff189e003",
+          "answer": "后天"
+        },
+        "week": {
+          "payload": "8e24633f1eac942888d0077797406e416b3c3f4ac8041adbbc69d7f7919bdcfe",
+          "answer": "下周一"
+        },
+        "speaker_shift": {
+          "payload": "77ac2193a04d51a6522aebf05b41a4f8369608aaaf00fc2b3dff7a1fd5fe0c41",
+          "answer": "小枝说的是“我明早去机场接人”，消息是今天周一 00:01:56 发的，所以“明早”是明天周二。"
+        }
+      }
+    },
+    {
+      "stage": 5,
+      "cases": 17,
+      "baseline": 10,
+      "revised": 16,
+      "missing": [
+        "week"
+      ],
+      "samples": {
+        "week": {
+          "payload": "e124b4b3076f2303f6bfd60578b9f40595c53a24585309cd5090d32bd05d5ae1",
+          "answer": "下周一"
+        }
+      }
+    }
+  ]
+}

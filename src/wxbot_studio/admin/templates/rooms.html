@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}群聊管理 · 示例助手 Studio{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/rooms.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+{% include "_room_tabs.html" %}
+<div id="room-note" class="callout callout-error" role="alert" hidden></div>
+<div id="room-loading" class="empty-state" role="status">正在读取可用的群…</div>
+<div id="room-work" hidden>
+  <div class="page-intro">
+    <div><h2 id="room-title"></h2><p id="room-description"></p></div>
+    <div class="ro-source">
+      <button type="button" id="ro-policy" class="btn">回复规则</button>
+      <select id="ro-origin" aria-label="消息来源">
+        <option value="archive">Studio 存档</option><option value="recent">当前消息源 · 只读</option>
+      </select>
+      <button type="button" id="ro-delta" class="btn" hidden>{{ icon("layers") }}核对增量</button>
+      <button type="button" id="ro-reload" class="btn">{{ icon("refresh") }}刷新</button>
+    </div>
+  </div>
+  <section id="ro-chat" class="ro-panel" aria-label="群消息">
+    <form id="ro-filter">
+      <label>{{ icon("search") }}<input type="search" id="ro-text" aria-label="搜索消息" placeholder="搜群友说过的话" maxlength="100" autocomplete="off"></label>
+      <button type="button" class="btn" id="ro-more" aria-expanded="false" aria-controls="ro-who ro-day">{{ icon("filter") }}筛选</button>
+      <select id="ro-who" aria-label="按发言者筛选"><option value="">全部发言者</option></select>
+      <input type="date" min="1970-01-01" max="9998-12-31" aria-label="按日期筛选" id="ro-day">
+      <button type="submit" class="btn-primary">查找</button><button type="reset" class="text-link">清除</button>
+    </form>
+    <div class="ro-nav"><button id="ro-older" class="text-link">{{ icon("up") }}更早</button>
+      <span id="ro-range" role="status"></span>
+      <button id="ro-newer" class="text-link">更晚{{ icon("down") }}</button>
+    </div>
+    <div id="ro-scroll" tabindex="0" aria-label="按时间排列的发言"><div id="ro-list"></div></div>
+    <div class="ro-tail"><span id="ro-hint"></span><button class="text-link" id="ro-back" hidden>返回查找结果</button>
+      <button class="text-link" id="ro-latest">{{ icon("down") }}最新消息</button>
+    </div>
+  </section>
+  <section id="ro-members" class="ro-panel" aria-label="群成员" hidden>
+    <aside>
+      <div class="ro-head">
+        <label>{{ icon("search") }}<input type="search" id="ro-person" placeholder="搜索昵称或曾用名" aria-label="搜索群成员" autocomplete="off" maxlength="80"></label>
+        <div><select id="ro-status" aria-label="按身份筛选"><option value="">所有发言者</option><option value="verified">可核对本人</option><option value="other">身份待核对</option></select>
+        <select id="ro-sort" aria-label="排列群成员"><option value="time">最近发言</option><option value="count">发言最多</option></select></div>
+      </div>
+      <div id="ro-people" role="group" aria-label="成员列表"></div>
+    </aside>
+    <div id="ro-person-info" tabindex="-1"></div>
+  </section>
+</div>
+<dialog id="ro-dialog" class="console-dialog" aria-labelledby="ro-heading">
+  <div class="console-dialog-head"><h2 id="ro-heading"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div>
+  <div class="console-dialog-body"></div>
+  <div class="dialog-feedback" role="alert" hidden></div>
+  <div class="console-dialog-footer"></div>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script src="/static/console.js?v={{ asset_version }}"></script>
+<script src="/static/rooms.js?v={{ asset_version }}"></script>
+{% endblock %}

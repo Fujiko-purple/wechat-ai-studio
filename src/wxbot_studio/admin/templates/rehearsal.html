@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}群聊预演 · 示例助手 Studio{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/rehearsal.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+{% set room_page="rehearsal" %}
+{% include "_room_tabs.html" %}
+<div id="watch-alert" class="callout callout-error" role="alert" hidden></div>
+<div id="watch-loading" class="empty-state" role="status">正在读取可用的群…</div>
+<div id="rehearsal" hidden>
+  <div class="page-intro">
+    <div><h2><span id="room-title"></span><span class="watch-lock">{{ icon("shield") }}全程禁发</span></h2>
+    <p>只对启动后的新呼叫试答，结果仅在本机显示。</p></div>
+    <div class="watch-links">
+      <a class="btn" href="/logs">{{ icon("logs") }}运行日志</a>
+      <a class="btn" id="cost-link" href="/usage">{{ icon("usage") }}用量明细</a>
+    </div>
+  </div>
+  <section class="watch-status" aria-label="预演进度">
+    <div class="watch-stage">
+      <div><span class="watch-dot"></span><b role="status" id="phase">未开始</b></div>
+      <small id="watch-hint">确认范围后，系统会创建临时副本。</small>
+    </div>
+    <dl>
+      <div><dt>新消息</dt><dd id="arrived">—</dd></div>
+      <div><dt>识别到呼叫</dt><dd id="queued">—</dd></div>
+      <div><dt>完成试答</dt><dd id="answered">—</dd></div>
+      <div><dt>模型调用</dt><dd id="requests">—</dd></div>
+    </dl>
+    <div id="watch-foot" hidden></div>
+  </section>
+  <div id="watch-warning" class="callout" role="status" hidden></div>
+  <div class="watch-columns">
+    <section class="watch-config" aria-labelledby="watch-settings">
+      <h3 id="watch-settings">预演设置</h3>
+      <fieldset id="select-plan" disabled>
+        <legend class="sr-only">预演方式</legend>
+        <label class="watch-mode"><input name="model" type="radio" value="off" checked>
+          <span><b>只观察</b><small>统计新消息和呼叫，零模型调用。</small></span></label>
+        <label class="watch-mode"><input name="model" type="radio" value="on" id="watch-ai">
+          <span><b>观察并试答</b><small id="model-help">DeepSeek 4.1 Flash · 本机反代</small></span></label>
+        <label class="watch-field">观察时长<select id="minutes"></select></label>
+        <div id="ai-plan" hidden>
+          <label class="watch-field">最多试答<select id="turns"></select></label>
+          <label class="watch-field">提示词<select id="profile"><option value="default">通用试答人设</option><option value="active">本账号生效版本</option></select></label>
+          <small id="estimate"></small>
+        </div>
+      </fieldset>
+      <button class="btn-primary" id="watch-preview" disabled>查看预演范围 {{ icon("arrow") }}</button>
+      <button class="btn" id="watch-stop" hidden>停止本次预演</button>
+      <small id="watch-boundary">准备时核对已有消息。历史提问只作背景。</small>
+    </section>
+    <section class="watch-results" aria-label="试答记录">
+      <div class="watch-bar"><h3>试答记录 <small id="record-total"></small></h3>
+        <button class="text-link" id="watch-refresh">{{ icon("refresh") }}刷新状态</button>
+      </div>
+      <div id="watch-empty">
+        <div class="watch-sea" aria-hidden="true"><svg viewBox="0 0 220 160"><use href="#whale"/></svg></div>
+        <h3 id="empty-head">先试着观察一个群</h3>
+        <p id="empty-copy">选择「只观察」检查消息能否同步。想看机器人会怎样回答，可以选择「观察并试答」。</p>
+      </div>
+      <div id="watch-records"></div>
+      <small class="watch-privacy">{{ icon("clock") }}试答内容在本次结束后最多显示 30 分钟。用量明细单独保留。</small>
+    </section>
+  </div>
+  <p class="watch-disclaimer">预演不会修改正式知识库、执行公开搜索或接管微信。<a class="text-link" href="/ops">查看运行状态 {{ icon("next") }}</a></p>
+</div>
+<dialog id="watch-review" class="console-dialog" aria-labelledby="watch-question">
+  <div class="console-dialog-head"><h2 id="watch-question"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div>
+  <div class="console-dialog-body"></div>
+  <div class="dialog-feedback" role="alert" hidden></div>
+  <div class="console-dialog-footer"></div>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script src="/static/console.js?v={{ asset_version }}"></script>
+<script src="/static/rehearsal.js?v={{ asset_version }}"></script>
+{% endblock %}

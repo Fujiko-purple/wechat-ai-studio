@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}调用追踪 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/inspect.css?v={{ asset_version|default('2') }}">{% endblock %}
+
+{% set statuses = {'started':'进行中', 'completed':'已完成', 'failed':'失败', 'cancelled':'已取消'} %}
+{% set phases = {'gate':'回复判断', 'l0':'读取语境', 'l1':'规划检索', 'l2':'查找材料', 'l3':'编排上下文', 'l4':'生成回复', 'post':'整理回复'} %}
+{% set sections = {'persona':'人设与约束', 'background':'相关背景', 'episodes':'历史情景', 'outside_quote':'窗口外直接引用', 'recent_timeline':'近期对话', 'turn_info':'本轮消息信息', 'ontology_assets':'知识与历史消息', 'web_evidence':'外部网页'} %}
+{% macro badge(code) %}<span class="inspect-chip{% if code == 'completed' %} ok{% elif code == 'failed' %} bad{% elif code == 'started' %} warn{% endif %}">{{ statuses.get(code, code) }}</span>{% endmacro %}
+{% macro duration(value) %}{% if value is not none %}{{ '%.1f' | format(value) }} s{% else %}<span class="dim">—</span>{% endif %}{% endmacro %}
+{% macro pair(label, value) %}<dt>{{ label }}</dt><dd>{{ value if value is not none and value != '' else '—' }}</dd>{% endmacro %}
+
+{% block content %}
+<div class="inspect stack">
+{% if error %}
+  <div class="callout callout-error" role="alert"><b>读取失败</b> {{ error }}</div>
+{% elif mode == 'list' %}
+  <div class="page-intro">
+    <div><h2>按消息查找调用</h2><p>查看每轮的检索、模型耗时和异常原因。</p></div>
+    <a class="btn" href="/studio#records">{{ icon('records') }} 回复记录</a>
+  </div>
+  <section class="panel inspect-traces">
+    <form method="get" action="/traces" class="inspect-filter">
+      <select aria-label="按群筛选" name="group">
+        <option value="">全部群聊</option>
+        {% for g in listing.groups %}<option value="{{ g.id }}"{% if group == g.id|string %} selected{% endif %}>{{ g.name }}</option>{% endfor %}
+      </select>
+      <select aria-label="按状态筛选" name="status">
+        <option value="">全部状态</option>
+        {% for k,v in statuses.items() %}<option value="{{ k }}"{% if status == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+      </select>
+      <select aria-label="调用排序" name="sort">
+        <option value="">最新优先</option>
+        <option value="oldest"{% if sort == 'oldest' %} selected{% endif %}>最早优先</option>
+        <option value="slowest"{% if sort == 'slowest' %} selected{% endif %}>耗时最长</option>
+      </select>
+      <button class="btn btn-primary">{{ icon('filter') }} 筛选</button>
+      {% if group or status or sort %}<a class="link" href="/traces">清空筛选</a>{% endif %}
+      <small>共 {{ listing.total | num }} 条</small>
+    </form>
+    {% if listing.rows %}
+      <div class="inspect-trace-head" aria-hidden="true"><span>发言人和提问</span><span>群聊</span><span>状态</span><span>耗时</span><span>开始时间</span></div>
+      {% for r in listing.rows %}
+        <a class="inspect-trace" href="/traces/{{ r.trace_id|urlencode }}{% if group or status or sort or listing.page > 1 %}?group={{ group|urlencode }}&amp;status={{ status|urlencode }}&amp;page={{ listing.page }}{% if sort %}&amp;sort={{ sort|urlencode }}{% endif %}{% endif %}" title="{{ r.trace_id }}">
+          <div class="inspect-question">
+            <span class="avatar">{{ (r.sender or '？')[:1] }}</span>
+            <div><b>{{ r.sender or '未记录发言人' }}</b> <small class="mono">{{ r.trace_short }}</small>
+              <p>{{ r.trigger_preview or '当时未记录触发消息' }}</p>
+            </div>
+          </div>
+          <div class="inspect-group"><span>{{ r.group_name }}</span><small title="scope {{ r.group_scope_id }}">群编号 {{ r.group_scope_id }}</small></div>
+          {{ badge(r.status) }}
+          <span class="inspect-time">{{ duration(r.duration_s) }}</span>
+          <time title="{{ r.started_at }}">{{ r.started_at | ts }}</time>
+          {{ icon('next') }}
+          {% if r.stage_summary %}<small class="inspect-stage-note">{{ r.stage_summary }}</small>{% endif %}
+        </a>
+      {% endfor %}
+      <div class="pagination">
+        <small>第 {{ listing.page }} / {{ listing.pages }} 页 · 每页 {{ listing.per_page }} 条</small>
+        {% for delta,label in [(-1,'上一页'),(1,'下一页')] %}
+        {% if 1 <= listing.page + delta <= listing.pages %}
+        <a class="btn" href="/traces?page={{ listing.page + delta }}&amp;group={{ group|urlencode }}&amp;status={{ status|urlencode }}{% if sort %}&amp;sort={{ sort|urlencode }}{% endif %}">{{ label }}</a>
+        {% endif %}{% endfor %}
+      </div>
+    {% else %}
+      <div class="inspect-empty">{{ icon('trace') }}
+        {% if group or status %}<h3>没有符合筛选条件的调用</h3><a class="link" href="/traces">查看全部调用</a>
+        {% else %}<h3>还没有调用记录</h3><p>机器人处理消息后，这里会显示各阶段的耗时和结果。</p>{% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% elif detail %}
+  {% set d = detail %}
+  {% set ref = request.query_params %}
+  <div class="inspect-between">
+    <a class="back-link" href="/traces{% if ref.get('page') %}?page={{ ref.get('page')|urlencode }}&amp;group={{ ref.get('group','')|urlencode }}&amp;status={{ ref.get('status','')|urlencode }}{% if ref.get('sort') %}&amp;sort={{ ref.get('sort')|urlencode }}{% endif %}{% endif %}">{{ icon('back') }} 返回调用列表</a>
+    <div class="inspect-inline"><time>{{ d.started_at | ts }} · {{ tz_name }}</time>
+      <a class="btn" href="/studio?account={{ d.account_scope_id }}&amp;room={{ d.group_scope_id }}#records/{{ d.trace_id|urlencode }}">回复记录</a>
+      {% if console_ready %}<a class="btn-primary" href="/context/{{ d.trace_id|urlencode }}?account={{ d.account_scope_id }}&amp;room={{ d.group_scope_id }}">查看本轮上下文 {{ icon('arrow') }}</a>{% endif %}
+    </div>
+  </div>
+  {% if d.parse_error %}<div class="callout callout-error" role="alert"><strong>无法解析记录</strong> {{ d.parse_error }}</div>{% endif %}
+  <div class="inspect-columns">
+    <div class="stack">
+      <section class="panel">
+        <div class="inspect-between">
+          <div class="inspect-question"><span class="avatar">{{ (d.trigger_sender or '？')[:1] }}</span><div><b>{{ d.trigger_sender or '未记录发言人' }}</b><small>{{ d.group_name }} · {{ d.account_name or '账号未记录' }}</small></div></div>
+          {{ badge(d.status) }}
+        </div>
+        <div class="inspect-bubble">{{ d.trigger_preview or '当时未记录触发消息' }}</div>
+        <h2>正文回复</h2>
+        {% if d.reply.text %}<p class="inspect-body">{{ d.reply.text }}</p>
+        {% elif d.reply.present %}<p class="muted">当时未保存回复正文，仅提供统计。</p>
+        {% else %}<p class="muted">当时未记录回复，无法判断是否生成了正文。</p>{% endif %}
+        {% if d.reply.blocked_reason %}<p class="inspect-issue">发送前拦截 · {{ d.reply.blocked_reason }}</p>{% endif %}
+        {% if d.reply.present %}
+          <details><summary>回复处理 <small>{{ d.reply.chars | num }} 字 · {{ d.reply.segments | num }} 段</small></summary>
+            <dl class="inspect-dl">
+              {{ pair('各段字数', d.reply.segment_chars | join(' / ') if d.reply.segment_chars else '') }}
+              {{ pair('提及成员', d.reply.at_prefix) }}
+              {% if d.reply.at_prefix_added %}{{ pair('补写前缀', d.reply.at_prefix_added) }}{% endif %}
+              <dt>清洗前后</dt><dd>{{ d.reply.original_chars | num }} 字 → {{ d.reply.cleaned_chars | num }} 字</dd>
+            </dl>
+          </details>
+        {% endif %}
+      </section>
+      <section class="panel">
+        <div class="inspect-between"><h2>处理过程</h2><small>墙钟 {{ duration(d.duration_s) }}</small></div>
+        {% if d.stages %}
+          <ol class="inspect-phases">
+          {% for s in d.stages %}
+            <li>
+              <div class="inspect-between"><div><b>{{ phases.get(s.key,'其他阶段') }}</b> <small>{{ s.label }}</small></div>
+                {% if s.ms is number and s.ms >= 0 and d.stage_sum_ms > 0 %}
+                  <progress value="{{ s.ms }}" max="{{ d.stage_sum_ms }}" aria-label="{{ s.label }} 占阶段合计耗时"></progress>
+                {% endif %}
+                <strong>{{ s.duration }}</strong>
+              </div>
+              {% if s.degraded and s.degraded != '—' %}<p class="inspect-issue">降级 · {{ s.degraded }}</p>{% endif %}
+              {% if s.candidates != '—' or s.tokens != '—' %}
+              <div class="inspect-inline">
+                {% if s.candidates != '—' %}<small>候选 <b>{{ s.candidates }}</b> 条</small>{% endif %}
+                {% if s.tokens != '—' %}<small>Token {{ s.tokens }}</small>{% endif %}
+              </div>
+              {% endif %}
+              {% if s.facts and s.facts != '—' %}<details><summary>阶段记录</summary><p>{{ s.facts }}</p></details>{% endif %}
+            </li>
+          {% endfor %}
+          </ol>
+          <p class="muted">阶段合计 {{ d.stage_sum_ms | num }} ms</p>
+        {% else %}<p class="muted">这次调用没有记录各阶段的耗时。</p>{% endif %}
+      </section>
+    </div>
+    <div class="stack">
+      <section class="panel">
+        <h2>检索与上下文</h2>
+        <div class="inspect-metrics">
+          <div><small>检索候选</small><strong>{{ d.recall.count | num }}</strong></div>
+          <div><small>上下文条目</small><strong>{{ d.packet.item_count | num }}</strong></div>
+          <div><small>上下文字数</small><strong>{{ d.packet.chars | num }}</strong></div>
+        </div>
+        {% if d.recall.error %}<p class="inspect-issue">检索异常 · {{ d.recall.error }}</p>{% endif %}
+        {% if d.packet.sections %}
+        <div class="inspect-bars">
+          {% for key,size in d.packet.sections.items() %}
+          <div><span>{{ sections.get(key,key) }}</span>
+            {% if size is number and d.packet.chars is number and d.packet.chars > 0 %}<progress value="{{ size }}" max="{{ d.packet.chars }}" aria-label="{{ sections.get(key,key) }} 字数占比"></progress>{% endif %}
+            <b>{{ size | num }} 字</b>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+        <details>
+          <summary>检索规划</summary>
+          {% if d.plan.present %}
+          <dl class="inspect-dl">
+            {{ pair('规划方式', d.plan.route) }}{{ pair('意图', d.plan.intent) }}{{ pair('置信度', d.plan.confidence) }}{{ pair('原因', d.plan.reason_code) }}
+            {{ pair('需要联网', '是' if d.plan.need_web else '否' if d.plan.need_web is not none else '未记录') }}
+            {{ pair('目标类型', d.plan.target_types | join('、')) }}{{ pair('过滤条件数', d.plan.filters_count | num) }}
+            {{ pair('未知条件', d.plan.unknown_filter_keys | join('、')) }}{{ pair('查询字数', d.plan.standalone_query_chars | num) }}
+          </dl>
+          {% else %}<p class="muted">未记录规划。</p>{% endif %}
+        </details>
+        <details>
+          <summary>检索候选与裁剪</summary>
+          {% if d.recall.present %}
+          <dl class="inspect-dl">
+            <dt>全文 / 向量</dt><dd>{{ d.recall.fts | num }} / {{ d.recall.vector | num }}</dd>
+            <dt>分层 A / B</dt><dd>{{ d.recall.tier_a | num }} / {{ d.recall.tier_b | num }}</dd>
+            {{ pair('去自命中', d.recall.dropped_self | num) }}{{ pair('超预算裁剪', d.recall.trimmed_by_total | num) }}
+            <dt>向量矩阵</dt><dd>{{ d.recall.vector_rows | num }} 行 · {{ d.recall.vector_dim | num }} 维</dd>
+            <dt>载入 / 余弦</dt><dd>{{ d.recall.vector_load_ms | num }} / {{ d.recall.vector_cosine_ms | num }} ms</dd>
+            {{ pair('向量缓存', d.recall.embed_cache) }}{{ pair('范围预筛', d.recall.scope_prefilter_mode) }}
+          </dl>
+          {% if d.recall.top_identities %}<p class="muted">前 {{ d.recall.top_identities|length }} 条候选标识，无法据此确认实际引用。</p><p class="mono">{{ d.recall.top_identities|join(' · ') }}</p>{% endif %}
+          {% else %}<p class="muted">未记录候选。</p>{% endif %}
+        </details>
+        <details>
+          <summary>上下文组成</summary>
+          {% if d.packet.present %}
+          <dl class="inspect-dl">
+            {{ pair('图片', d.packet.images | num) }}
+            {{ pair('不可信内容', '有' if d.packet.has_untrusted else '无' if d.packet.has_untrusted is not none else '未记录') }}
+            {% if d.packet.outside_quotes is not none %}
+            <dt>连续群聊</dt><dd>{{ d.packet.recent_kept|num }} 条，另附窗口外引用 {{ d.packet.outside_quotes|num }} 条</dd>
+            {{ pair('完整保留长消息', d.packet.long_messages_preserved | num) }}
+            {% else %}
+            <dt>近期消息</dt><dd>保留 {{ d.packet.recent_kept|num }} / 输入 {{ d.packet.recent_input_count|num }}</dd>
+            {% endif %}
+            <dt>知识 A / B</dt><dd>{{ d.packet.assets_tier_a|num }} / {{ d.packet.assets_tier_b|num }}</dd>
+            {{ pair('超额丢弃', d.packet.tier_b_dropped | num) }}
+            <dt>事件 / 网页</dt><dd>{{ d.packet.episodes_kept|num }} / {{ d.packet.web_kept|num }}</dd>
+            {% for key,value in d.packet.limits.items() %}{{ pair(key,value) }}{% endfor %}
+          </dl>
+          {% else %}<p class="muted">未记录上下文。</p>{% endif %}
+        </details>
+      </section>
+
+      <section class="panel">
+        <h2>诊断信息</h2>
+        <details>
+          <summary>回复判断与发送</summary>
+          {% if d.gate or d.send or d.scope %}
+          <dl class="inspect-dl">
+            {% if d.gate %}
+            {{ pair('应回复', '是' if d.gate.should_reply else '否') }}{{ pair('原因', d.gate.reason_code) }}
+            {{ pair('点名', d.gate.at_names | join('、') if d.gate.at_names else '') }}{{ pair('问题字数', d.gate.question_chars | num) }}
+            {% endif %}
+            {% if d.send %}
+            {{ pair('发送结论', d.send.code) }}{{ pair('目标类型', d.send.target_scope_type) }}{{ pair('预计会发送', '是' if d.send.would_send else '否') }}
+            {% if d.send.config is mapping %}{% for key,value in d.send.config.items() %}{{ pair(key,value) }}{% endfor %}{% endif %}
+            {% endif %}
+            {% for key,value in d.scope.items() %}{{ pair(key,value) }}{% endfor %}
+          </dl>
+          {% else %}<p class="muted">未记录发送判断。</p>{% endif %}
+        </details>
+        <details>
+          <summary>标识与时间</summary>
+          <dl class="inspect-dl">
+            {{ pair('追踪编号', d.trace_id) }}{{ pair('触发消息', d.trigger_msg_uid) }}{{ pair('消息时间戳', d.trigger_ts_ms) }}
+            {{ pair('群范围', d.group_scope_id) }}{{ pair('账号范围', d.account_scope_id) }}
+            {{ pair('开始', d.started_at|ts) }}{{ pair('结束', d.finished_at|ts) }}{{ pair('状态', d.trace_status) }}{{ pair('原因', d.reason_code) }}
+            {{ pair('追踪字数', d.trace_json_chars|num) }}
+          </dl>
+        </details>
+        {% if d.parse_error and d.raw_text or d.unrecognized_json %}
+        <details>
+          <summary>其他记录（已脱敏）</summary>
+          {% if d.unrecognized_keys %}<p class="muted">{{ d.unrecognized_keys | join('、') }}</p>{% endif %}
+          <pre class="mono">{{ d.raw_text if d.parse_error else d.unrecognized_json }}</pre>
+        </details>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+{% endif %}
+</div>
+{% endblock %}

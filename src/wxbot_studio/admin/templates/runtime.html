@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}运行日志 · 示例助手 Studio{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/runtime.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+<div class="log-switch">
+  <nav aria-label="日志视图">
+    <a href="/logs" aria-current="page">{{ icon("logs") }}实时日志</a>
+    <a href="/logs/history">{{ icon("clock") }}执行记录</a>
+  </nav>
+  <div class="toolbar">
+    <a href="/ops" class="text-link">{{ icon("activity") }}运行状态</a>
+    <button type="button" class="btn" id="check-now" title="检查知识库、权限和同步状态。在内存副本比对全文索引，磁盘库只读，不调用模型">{{ icon("shield") }}运行巡检</button>
+  </div>
+</div>
+<section aria-label="筛选日志" class="log-filters">
+  <div id="levels" role="group" aria-label="日志级别">
+    <button data-level="all" aria-pressed="true">全部</button>
+    <button data-level="issues" aria-pressed="false">只看问题</button>
+    <button data-level="errors" aria-pressed="false">只看错误</button>
+  </div>
+  <select id="log-source" aria-label="来源"><option value="">全部来源</option></select>
+  <select id="log-scope" aria-label="账号与群"><option value="">全部范围</option></select>
+  <label class="log-query">{{ icon("search") }}<input id="log-query" type="search" autocomplete="off" aria-label="查找运行日志" maxlength="120" placeholder="搜索群名、工具、模型或编号"></label>
+</section>
+<div id="only-flow" hidden>
+  {{ icon("filter") }}<span></span><button id="end-flow" aria-label="退出本次过程筛选">{{ icon("close") }}</button>
+</div>
+<div id="stream-note" hidden role="status"><span></span><button class="text-link" id="dismiss-note">知道了</button></div>
+<section class="terminal" aria-label="本机 Studio 运行日志">
+  <div class="terminal-bar">
+    <div class="stream-status" data-state="pending"><i></i><span id="connection" role="status">正在连接</span></div>
+    <span class="terminal-source" id="process-name">Studio</span>
+    <div class="term-tools">
+      <button id="toggle-live" aria-pressed="true" title="暂停接收日志，恢复时从上次位置补齐"><span class="pause-symbol"></span><span>暂停</span></button>
+      <button id="follow" aria-pressed="true" title="始终跟随最新日志">{{ icon("down") }}跟随</button>
+      <i></i>
+      <button id="copy-shown" title="复制筛选后的所有行">{{ icon("copy") }}复制</button>
+      <button id="export-shown" title="将筛选后的日志导出为文本">{{ icon("download") }}导出</button>
+      <button id="clear-shown" title="只清空当前窗口，服务端记录不变">清屏</button>
+    </div>
+  </div>
+  <div class="term-content">
+    <div id="live-lines" tabindex="0" role="region" aria-label="按时间顺序排列的运行日志" aria-live="off"></div>
+    <div id="stream-empty" hidden>
+      {{ icon("logs") }}<strong>等待新日志</strong>
+      <p></p><button type="button" id="show-all">清除筛选</button>
+    </div>
+    <button id="jump-live" hidden>{{ icon("down") }}<span>回到最新</span></button>
+  </div>
+  <div class="term-foot">
+    <span id="counts">正在读取日志…</span>
+    <button id="restore-lines" hidden>恢复清屏前的记录</button>
+    <button id="earlier" hidden>载入更早的日志</button>
+    <span id="connected-since" title="当前管理台进程运行时间"></span>
+  </div>
+</section>
+<div class="live-tip">
+  <span>{{ icon("help") }}仅显示当前 Studio 进程，未接入微信收发。清屏只影响本页。</span>
+  <a href="/studio#lab" class="text-link" target="_blank" rel="noopener">在新窗口试查 {{ icon("external") }}</a>
+</div>
+<dialog id="log-detail" class="console-dialog" aria-labelledby="log-heading">
+  <div class="console-dialog-head"><h2 id="log-heading"></h2><button class="quiet" data-close aria-label="关闭详情">{{ icon("close") }}</button></div>
+  <div class="console-dialog-body"></div>
+  <div class="dialog-feedback" role="status" hidden></div>
+  <div class="console-dialog-footer"></div>
+</dialog>
+<div class="console-toast" role="status" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/console.js?v={{ asset_version }}"></script>
+<script src="/static/runtime.js?v={{ asset_version }}"></script>
+{% endblock %}

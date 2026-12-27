@@ -1,0 +1,310 @@
+{
+  "model": "cn:deepseek-v4.1-flash",
+  "variant": 1,
+  "runs": {
+    "original": [
+      {
+        "input": "2f132bfeaaedd910b045d5e44adfd552e930903ffad41f8ad2e0e6841bd63000",
+        "action": "use",
+        "picks": [
+          [
+            3,
+            "correction"
+          ]
+        ],
+        "views": [],
+        "tokens": 1258
+      },
+      {
+        "input": "b6e3e633aef78856f058db098f89975b7a659e58ae261342295eeef89a056e15",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1252
+      },
+      {
+        "input": "3a97663b03ee5bed75a9009e31b911249e14e4a76b57457bda53d84e2b445359",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ],
+          [
+            9,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1272
+      },
+      {
+        "input": "60b2a16195e38d4602a50f6cd509b4e136fed004ac69716b2672baa85fef015a",
+        "action": "gap",
+        "picks": [],
+        "views": [
+          1
+        ],
+        "tokens": 676
+      },
+      {
+        "input": "c99897b31fe09a33e0eb8abac7481ded03b07b486e44da6b8f8e243f16c74915",
+        "action": "use",
+        "picks": [
+          [
+            3,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 693
+      },
+      {
+        "input": "a07bea5f8dc17feb408793e2651e36787ff1e5f355f01f8c8c70d0867518dc25",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1041
+      },
+      {
+        "input": "00028f43f499be05ade697764de892931310f5a1487a0c474a9a9223e5d92356",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1092
+      },
+      {
+        "input": "b1aa7c3cd701b7e2b5566f2be1d41a6c85409cf7031089501ebd5f7b4e52fd76",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1132
+      },
+      {
+        "input": "7a3fecae1842e317a0b7a8ab5e58b09bc7725ea210ab02e3d265b7fb29142a3b",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ],
+          [
+            3,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1079
+      },
+      {
+        "input": "41021f34222ff570de27ba5fd06800d90517ad5e97012d66b7e260112fbd55d3",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 811
+      },
+      {
+        "input": "25543998d554bcf8e05c4580354404b6d1473bf6d3673c3cad80b1be6fbcf78e",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1016
+      },
+      {
+        "input": "99e0f11b5b64380f4216659e6952670ad818a8fa9c2b33d351af4b60b29d47f5",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1018
+      },
+      {
+        "input": "892da6379af9fe160bd189f792988e88bbb490431327f7325d21d8f4a9784796",
+        "action": "use",
+        "picks": [
+          [
+            2,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 858
+      },
+      {
+        "input": "252ec9d434d1ced127375b8a2a340b707045a7f67eb55e9aee3f1a098b2b279a",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ],
+          [
+            2,
+            "correction"
+          ]
+        ],
+        "views": [],
+        "tokens": 1049
+      },
+      {
+        "input": "ca04e7564c9d008c65aa7a7f3cc38c8d59c8ad4babb7b2f60b432b1353510ff3",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1151
+      }
+    ],
+    "holdout": [
+      {
+        "input": "de1e011588a872e82c4d5adb352abed36f924e52d4047fd94f1ea6db4b1ab5bb",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 990
+      },
+      {
+        "input": "eef03971ab146d6536a2466eb83aec20d6beb5cd9effacb2f4c5046fcc0dac0d",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 990
+      },
+      {
+        "input": "fffb618f2cdcc67ab898e2228308e35adcdbe5747315aaae071d2d44d4b3c945",
+        "action": "use",
+        "picks": [
+          [
+            11,
+            "correction"
+          ]
+        ],
+        "views": [],
+        "tokens": 1372
+      },
+      {
+        "input": "ec11f9fd1ab3c339bea5ed80f0b75a5197d231be10d00cc12367bcda46f8cccd",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ],
+          [
+            4,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1211
+      },
+      {
+        "input": "aa027d599ddadb8a22019c36e1eb06d06563057d365d4db3cd3d28d031c1377a",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 720
+      },
+      {
+        "input": "4a3036dbb54222e405771ceb15dac8f9b2c6936d401bd656ab5a9ce9f8cdf6f0",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 927
+      },
+      {
+        "input": "3b11a543aa30e165a56d553ce79c005129f27c1849584c4da5261deee4040a08",
+        "action": "use",
+        "picks": [
+          [
+            1,
+            "direct"
+          ],
+          [
+            2,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 1057
+      },
+      {
+        "input": "f481e3d9ed4cb672df3ea7c8c492ed6538fd075252076e8a331336dee27d5438",
+        "action": "use",
+        "picks": [
+          [
+            2,
+            "direct"
+          ]
+        ],
+        "views": [],
+        "tokens": 741
+      },
+      {
+        "input": "781792d8bd21aef97a7177292f9b8cdee0353bebf419feb18c18b40c9ce5ffdb",
+        "action": "skip",
+        "picks": [],
+        "views": [],
+        "tokens": 1049
+      }
+    ]
+  }
+}

@@ -1,0 +1,81 @@
+#reorg-page{display:grid;gap:16px}.reorg-page .page-intro{margin-bottom:0}.reorg-scope{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.reorg-scope select{min-width:220px;max-width:100%}.reorg-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);gap:16px;align-items:start}.reorg-page textarea{width:100%;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;line-height:1.55;resize:vertical}.reorg-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}.reorg-pre{white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto;background:#f6f6fb;border:1px solid var(--line,#e5e7ef);border-radius:10px;padding:12px;font-size:12px}.reorg-card{border:1px solid var(--line,#e5e7ef);border-radius:12px;padding:12px 14px;margin-bottom:10px}.reorg-card h3{margin:0 0 4px;font-size:15px;overflow-wrap:anywhere}.reorg-card p{margin:0;color:#697082;font-size:13px}.reorg-page button:focus-visible,.reorg-page select:focus-visible,.reorg-page textarea:focus-visible,.reorg-page a:focus-visible{outline:3px solid #5b50d9;outline-offset:2px}@media(max-width:860px){.reorg-grid{grid-template-columns:1fr}}@media(max-width:420px){.reorg-page{padding-inline:4px}.reorg-scope select{width:100%}.reorg-page textarea{font-size:12px}.reorg-actions .btn{flex:1 1 auto}}
+
+/* 普通合并：按类型/名称选择对象、字段差异与关联去向；不改变既有高级 JSON 区。 */
+.reorg-ordinary{margin:14px 0 18px;padding:14px;border:1px solid var(--line,#e5e7ef);border-radius:14px;background:var(--panel,#fff)}
+.reorg-ordinary [hidden]{display:none!important}
+.reorg-ordinary h3{margin:0 0 4px}.reorg-ordinary h4{margin:14px 0 6px}.reorg-ordinary-head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}.reorg-ordinary-head p{margin:0 0 8px;color:#697082;font-size:13px}
+.reorg-ordinary-guard{margin:8px 0;padding:10px 12px;border:1px solid #e5c36b;background:#fff8e6;border-radius:10px;color:#684d00;overflow-wrap:anywhere}
+.reorg-ordinary-search{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(150px,.7fr) auto;gap:10px;align-items:end}.reorg-field{min-width:0}.reorg-field label{display:block;font-weight:600;margin:0 0 4px}.reorg-field input,.reorg-field select{box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid var(--line,#d0d5dd);border-radius:9px;background:#fff;color:inherit;font:inherit}
+.reorg-object-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}.reorg-object-card{border:1px solid var(--line,#e5e7ef);border-radius:11px;padding:10px 12px;background:#fbfbfe;min-width:0}.reorg-object-card.is-selected{border-color:#5b50d9;background:#f3f1ff}.reorg-object-card-head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.reorg-object-card p{margin:4px 0;color:#697082;font-size:13px;overflow-wrap:anywhere}.reorg-object-card .reorg-object-warning{color:#9a4d00;background:#fff5df;border-radius:7px;padding:5px 8px}.reorg-object-badge{display:inline-block;padding:1px 7px;border-radius:999px;background:#eef0f7;font-size:.82em;white-space:nowrap}.reorg-object-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.reorg-pager{display:flex;align-items:center;gap:8px;margin:6px 0 10px;flex-wrap:wrap}
+.reorg-merge-selection{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:10px}.reorg-selected-box{display:flex;flex-direction:column;gap:6px;min-width:0;color:#697082;font-size:13px}.reorg-selected-item{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;border:1px solid #d9d6fb;background:#f5f3ff;border-radius:9px;padding:7px 9px;color:#24233a;overflow-wrap:anywhere}.reorg-selected-item>span:first-child{flex:1 1 160px}.reorg-selected-item button{margin-left:auto}
+.reorg-diff-list{display:flex;flex-direction:column;gap:8px}.reorg-diff-row{border:1px solid var(--line,#e5e7ef);border-radius:10px;padding:9px 11px;background:#fbfbfe;min-width:0}.reorg-diff-row-head{display:flex;flex-wrap:wrap;gap:5px 9px;align-items:center;margin-bottom:5px}.reorg-diff-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:7px;margin-bottom:7px}.reorg-diff-value{border:1px solid var(--line,#e7e9f2);border-radius:8px;padding:6px 8px;background:#fff;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}.reorg-diff-value b{display:block;font-size:.82em;color:#697082;margin-bottom:2px}.reorg-diff-row label{display:block;font-weight:600;margin:4px 0 3px}.reorg-diff-row select,.reorg-diff-row input{box-sizing:border-box;max-width:100%;min-width:0;padding:6px 8px;border:1px solid var(--line,#d0d5dd);border-radius:8px;background:#fff;color:inherit;font:inherit}.reorg-diff-note{margin:4px 0;color:#697082;font-size:.9em;overflow-wrap:anywhere}.reorg-diff-list .muted{color:#697082;margin:0;font-size:13px}
+.reorg-advanced{margin:12px 0;border:1px dashed var(--line,#d0d5dd);border-radius:10px;padding:7px 10px}.reorg-advanced>summary{cursor:pointer;font-weight:700;color:#555a6a}.reorg-advanced[open]>summary{margin-bottom:8px}
+@media(max-width:720px){.reorg-ordinary-search{grid-template-columns:1fr}.reorg-merge-selection{grid-template-columns:1fr}}
+
+.reorg-ordinary-split{margin-top:18px;border-top:1px dashed var(--line,#d0d5dd);padding-top:12px}
+.reorg-split-editor{margin-top:10px;min-width:0}.reorg-split-editor [hidden]{display:none!important}
+.reorg-split-source-action{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;align-items:end;margin:8px 0 12px}
+.reorg-split-source-action label{display:block;font-weight:600;margin:0 0 4px}.reorg-split-source-action select{box-sizing:border-box;width:100%;padding:7px 9px;border:1px solid var(--line,#d0d5dd);border-radius:8px;background:#fff;color:inherit;font:inherit}
+.reorg-split-part{border:1px solid var(--line,#e5e7ef);border-radius:12px;padding:10px 12px;background:#fbfbfe;min-width:0}
+.reorg-split-part-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.reorg-split-part-head h5{margin:0;font-size:.98em}.reorg-split-part-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 10px;margin:8px 0}
+.reorg-split-part-fields label,.reorg-split-msg label,.reorg-split-range label{display:block;font-weight:600;margin:0 0 3px}.reorg-split-part-fields input,.reorg-split-part-fields textarea,.reorg-split-range input,.reorg-split-msg select,.reorg-split-source-action select{box-sizing:border-box;width:100%;min-width:0;padding:6px 8px;border:1px solid var(--line,#d0d5dd);border-radius:8px;background:#fff;color:inherit;font:inherit}
+.reorg-split-part-fields textarea{min-height:56px;resize:vertical}.reorg-split-wide{grid-column:1/-1}
+.reorg-split-msgs{border:1px solid var(--line,#e5e7ef);border-radius:9px;padding:8px 10px;margin-top:8px;background:#fff}.reorg-split-msgs h6{margin:0 0 6px;font-size:.92em}
+.reorg-split-msg{border-top:1px solid #edf0f5;padding:7px 0}.reorg-split-msg:first-of-type{border-top:0}.reorg-split-msg-check{display:inline-flex!important;align-items:center;gap:6px;font-weight:600!important;margin:0!important}.reorg-split-msg-check input{width:auto!important}
+.reorg-split-msg-content{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.86em;white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f8fc;border:1px solid #ebedf3;border-radius:7px;padding:5px 7px;margin:4px 0}
+.reorg-split-msg-controls{display:flex;flex-wrap:wrap;align-items:end;gap:8px 10px}.reorg-split-msg-controls>div{flex:1 1 150px;min-width:0}.reorg-split-range{display:flex;flex-wrap:wrap;gap:7px}.reorg-split-range>label{flex:1 1 95px;min-width:0}.reorg-split-char-note{flex:1 1 100%;color:#697082;font-size:.86em}
+.reorg-split-editor.is-locked{opacity:.72}
+@media(max-width:720px){.reorg-split-part-fields{grid-template-columns:1fr}}
+
+/* 普通中文回执摘要；完整原始 JSON 默认收在高级详情。 */
+.reorg-receipt[hidden],.reorg-raw-receipt[hidden]{display:none!important}
+.reorg-receipt{margin:12px 0;padding:12px 14px;border:1px solid #cddffb;border-radius:12px;background:#f7faff;color:#202738;min-width:0}
+.reorg-receipt[data-receipt-state="blocked"]{border-color:#f0c48b;background:#fffaf2}
+.reorg-receipt-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.reorg-receipt-head h3{margin:0;font-size:1.08em;line-height:1.35}
+.reorg-receipt-badge{display:inline-block;padding:2px 9px;border-radius:999px;background:#e3f1e8;color:#1c6a43;font-size:.84em;font-weight:700;white-space:nowrap}.reorg-receipt[data-receipt-state="blocked"] .reorg-receipt-badge{background:#ffe9cc;color:#8a4b00}
+.reorg-receipt-lead{margin:6px 0 4px;color:#4d586e;line-height:1.55}.reorg-receipt-review{margin:6px 0;font-weight:600}.reorg-receipt-review .text-link{margin-left:4px}
+.reorg-receipt-section{margin-top:10px;min-width:0}.reorg-receipt-section h4{margin:0 0 5px;font-size:.96em;color:#333e55}
+.reorg-receipt-counts{display:flex;flex-wrap:wrap;gap:6px}.reorg-receipt-counts h4{flex:1 1 100%}.reorg-receipt-count{padding:5px 9px;border-radius:8px;background:#fff;border:1px solid #dce6f5;font-size:.92em;color:#263752}
+.reorg-receipt-list{margin:0;padding-left:1.25em;color:#354158;line-height:1.65;overflow-wrap:anywhere}.reorg-receipt-list li{margin:2px 0}
+.reorg-receipt-conflicts{padding:9px 11px;border:1px solid #f0c48b;border-radius:10px;background:#fff8ee}.reorg-receipt-conflicts h4{color:#8a4b00}
+.reorg-receipt-conflict{margin:7px 0;padding:7px 9px;border-radius:8px;background:#fff;border:1px solid #f4d9b5;overflow-wrap:anywhere}.reorg-receipt-conflict strong{display:block;line-height:1.55;color:#703d00}
+.reorg-receipt-server-note{margin:4px 0 0;font-size:.9em;line-height:1.55;color:#6b6256;white-space:pre-wrap;overflow-wrap:anywhere}
+.reorg-raw-receipt{margin-top:10px}.reorg-raw-receipt>summary{font-size:.92em}
+@media(max-width:720px){.reorg-receipt{padding:10px 11px}.reorg-receipt-head{align-items:flex-start}}
+
+/* 普通重组列表：正式结果与索引同步状态分层展示，失败仅给索引重试。 */
+.reorg-card-status{margin:3px 0 5px;font-weight:600;color:#27364f}
+.reorg-sync{margin:7px 0;padding:8px 10px;border:1px solid #d9e2ef;border-radius:9px;background:#f8faff;font-size:13px;min-width:0}
+.reorg-sync-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-weight:600;color:#33415a}
+.reorg-sync-badge{display:inline-block;padding:1px 8px;border-radius:999px;background:#e8edf7;color:#3d4d68;font-size:.9em;white-space:nowrap}
+.reorg-sync[data-sync-status="synced"] .reorg-sync-badge{background:#e3f1e8;color:#1c6a43}
+.reorg-sync[data-sync-status="pending"] .reorg-sync-badge{background:#e7eefc;color:#28518f}
+.reorg-sync[data-sync-status="syncing"] .reorg-sync-badge{background:#e4f1f8;color:#1b5b7a}
+.reorg-sync[data-sync-status="stale"] .reorg-sync-badge{background:#fff0da;color:#8a5200}
+.reorg-sync[data-sync-status="failed"]{border-color:#efc4bd;background:#fff8f6}.reorg-sync[data-sync-status="failed"] .reorg-sync-badge{background:#ffe5e0;color:#8f2b1d}
+.reorg-sync[data-sync-status="not_applicable"]{background:#f5f6f8;border-color:#e3e6ed}.reorg-sync[data-sync-status="not_applicable"] .reorg-sync-badge{background:#e9ecf1;color:#5d6677}
+.reorg-sync-hint{margin:5px 0 2px;line-height:1.6;color:#344158;overflow-wrap:anywhere}
+.reorg-sync-attempts{margin:1px 0 5px;color:#667186;font-size:.9em}
+.reorg-sync-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.reorg-sync-actions .btn:disabled{opacity:.62;cursor:progress}
+
+/* 同题试查：显式手动按钮、六类本地对象入选结果与逐题前后对照。 */
+.reorg-trial{margin:14px 0 0;padding:12px 14px;border:1px solid #d9e2ef;border-radius:12px;background:#fbfcff;min-width:0}
+.reorg-trial h3{margin:0 0 5px;font-size:1.02em}.reorg-trial-method{margin:0 0 8px;line-height:1.6;color:#4e5a70}
+.reorg-trial label{display:block;font-weight:600;margin:6px 0 4px}
+#reorg-trial-questions{box-sizing:border-box;width:100%;min-height:92px;padding:8px 10px;border:1px solid var(--line,#d0d5dd);border-radius:9px;background:#fff;color:inherit;font:inherit;line-height:1.6;resize:vertical}
+.reorg-trial-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:8px 0 5px}#reorg-trial-status{font-size:.92em;color:#4f5c72;line-height:1.5}
+#reorg-trial-help{display:block;color:#687389;line-height:1.55;font-size:.9em}
+#reorg-trial-error{margin:8px 0 0}
+.reorg-trial-result[hidden]{display:none!important}
+.reorg-trial-result{margin-top:10px;padding:10px 12px;border:1px solid #d9e2ef;border-radius:10px;background:#fff;min-width:0}
+.reorg-trial-result[data-trial-status="benefited"]{border-color:#b8ddc7;background:#f7fcf9}.reorg-trial-result[data-trial-status="mixed"]{border-color:#ecd09a;background:#fffaf2}.reorg-trial-result[data-trial-status="regressed"],.reorg-trial-result[data-trial-status="failed"]{border-color:#eabdb5;background:#fff8f6}.reorg-trial-result[data-trial-status="not_scored"]{border-color:#dfe3eb;background:#f8f9fb}
+.reorg-trial-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px}.reorg-trial-badge{display:inline-block;padding:2px 9px;border-radius:999px;background:#e6eefb;color:#264d85;font-size:.9em;font-weight:700}
+.reorg-trial-result[data-trial-status="benefited"] .reorg-trial-badge{background:#e1f2e8;color:#1c6a43}.reorg-trial-result[data-trial-status="mixed"] .reorg-trial-badge{background:#ffedc9;color:#824d00}.reorg-trial-result[data-trial-status="regressed"] .reorg-trial-badge,.reorg-trial-result[data-trial-status="failed"] .reorg-trial-badge{background:#ffe5e0;color:#8b2d20}.reorg-trial-result[data-trial-status="not_scored"] .reorg-trial-badge{background:#e9ecf1;color:#555f70}
+.reorg-trial-source{margin:4px 0;color:#69758a;font-size:.9em}.reorg-trial-reason{margin:5px 0;color:#3c4a61;line-height:1.6;overflow-wrap:anywhere}.reorg-trial-summary{margin:5px 0;color:#334158;font-size:.94em}
+.reorg-trial-cases{display:grid;gap:8px;margin-top:8px}
+.reorg-trial-case{padding:8px 10px;border:1px solid #e0e6f0;border-radius:9px;background:#fcfdff;min-width:0}
+.reorg-trial-case h4{margin:0 0 4px;font-size:.96em;line-height:1.55;overflow-wrap:anywhere}.reorg-trial-case p{margin:3px 0;font-size:.92em;line-height:1.55;color:#46536a;overflow-wrap:anywhere}.reorg-trial-change{font-weight:700;color:#273a59!important}
+.reorg-trial-hits{color:#2d405d!important}.reorg-trial-candidates{color:#68748a!important}
+.reorg-trial-meaning{margin:9px 0 0;padding-top:7px;border-top:1px dashed #dce3ef;color:#5f6c82;font-size:.9em;line-height:1.6}
+.reorg-trial-raw{margin:8px 0 0}.reorg-trial-raw>summary{font-size:.9em}
+@media(max-width:720px){.reorg-trial{padding:10px 11px}.reorg-trial-result{padding:9px 10px}}

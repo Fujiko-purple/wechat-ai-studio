@@ -1,0 +1,41 @@
+
+#case-dialog{max-width:690px;font-size:14px;color:var(--ink)}
+#case-dialog :is(h3,p){margin:0}
+#case-dialog h3{font-size:15px;margin-bottom:6px}
+#case-dialog .test-hint{color:var(--muted);font-size:13px;margin:7px 0}
+#case-dialog .test-line,.test-name,#test-search{display:flex;align-items:center;gap:12px}
+#case-dialog .test-line{justify-content:space-between;flex-wrap:wrap}
+#case-dialog .test-line>b,.test-name{flex:1;min-width:130px;overflow-wrap:anywhere}
+.test-name{align-items:baseline;gap:4px 10px;flex-wrap:wrap}
+.test-line small,.test-line .toolbar{flex-shrink:0}
+.test-line .toolbar{gap:14px}
+.test-row{display:grid;gap:8px;padding:13px 0;border-bottom:1px solid var(--line)}
+.test-row:first-of-type{border-top:1px solid var(--line);margin-top:8px}
+.test-row:last-of-type{border-bottom:0}
+.test-line select,#test-search input{color:var(--ink);background:#fff;border:1px solid var(--stroke);border-radius:8px;padding:7px 10px}
+.test-why{margin:16px 0 22px}
+#test-search{gap:8px;margin:12px 0}
+#test-search input{min-width:0;flex:1}
+#test-options .test-line{padding:10px 1px;border-bottom:1px solid var(--line)}
+#case-dialog .test-question{background:#f5f6fc;line-height:1.7;padding:14px 16px;border-radius:10px;overflow-wrap:anywhere;margin-bottom:14px;max-height:140px;overflow:auto}
+.test-question small{display:block;margin-top:7px}
+#case-dialog .test-warn,.test-bad{color:#ab5021;font-size:13px}
+.test-good{font-size:13px;color:#167755}
+.test-result{border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-bottom:12px}
+.test-result .test-line+.test-line,.test-result small+.test-line{padding-top:9px;border-top:1px solid var(--line);margin-top:9px}
+#case-dialog[aria-busy=true] .console-dialog-footer{opacity:.6;pointer-events:none}
+@media(max-width:560px){
+  #case-dialog .console-dialog-body{padding:12px 14px}
+  #case-dialog .console-dialog-footer{gap:8px;justify-content:flex-end;padding:12px 14px}
+  #case-dialog .console-dialog-footer small{display:none}
+  #case-dialog .test-line{gap:7px}
+  #case-dialog .test-line .toolbar{gap:9px}
+  #case-dialog .console-dialog-footer :is(a,button){padding:7px;font-size:13px}
+  .test-result{padding:9px 12px}
+}
+@media(max-width:560px){
+  .tools>.heading:has(#case-list){align-items:flex-start;flex-wrap:wrap;gap:7px}
+  .tools>.heading:has(#case-list) h2{flex:none;white-space:nowrap}
+  .tools>.heading:has(#case-list) .toolbar{justify-content:space-between;gap:8px 18px}
+  .tools>.heading:has(#clear-anchor) .toolbar{width:100%}
+}

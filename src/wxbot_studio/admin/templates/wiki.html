@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}{% if mode=='detail' and not error %}{{ snapshot.object.name }} · {% endif %}全库检索 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/library.css?v={{ asset_version|default('2') }}">{% endblock %}
+{% block scripts %}<script src="/static/library.js?v={{ asset_version|default('2') }}" defer></script>{% endblock %}
+{% set kinds = {'entity':'词条','meme':'群梗','work':'作品','chapter':'章节','member':'成员','episode':'事件','alias':'别名'} %}
+{% set library_symbols = {'entity':'stack','meme':'spark','work':'book','chapter':'layers','member':'group','episode':'clock','alias':'lineage'} %}
+{% set modes = {'exact':'精确匹配','substring':'包含匹配'} %}
+{% macro scope(row) %}<span title="{{ row.scope_type }}">{{ '全局共享' if row.scope_type=='global' else row.scope_name }}</span>{% endmacro %}
+{% macro symbol(kind) %}<span class="library-symbol library-{{ kind }}">{{ icon(library_symbols.get(kind,'stack')) }}</span>{% endmacro %}
+
+{% block content %}
+{% set s=snapshot %}
+<div class="library" data-library="wiki">
+{% if error %}
+  <p class="notice" role="alert">知识读取失败　{{ error }}</p>
+{% elif mode=='list' %}
+  <div class="page-intro">
+    <div><h2>全部知识 <small>{{ s.total|num }} 条</small></h2></div>
+    <a href="/views" class="btn">{{ icon('stack') }} 返回知识视图</a>
+  </div>
+  <section class="panel library-directory">
+    <form data-search="/api/wiki/search" method="post" autocomplete="off">
+      <div class="library-facets">
+      {% for key in [''] + s.totals.keys()|list %}
+        {% set label = kinds.get(key,key) if key else '全部' %}
+        {% if key=='' or s.totals.get(key) or key==s.kind %}
+          <button type="button" data-kind="{{ key }}" aria-pressed="{{ 'true' if s.kind==key else 'false' }}">{{ label }} <span>{{ (s.totals[key] if key else s.total)|num }}</span></button>
+        {% endif %}
+      {% endfor %}
+      <input type="hidden" name="kind" value="{{ s.kind }}">
+      {% if s.kind == 'work' and s.category %}<input type="hidden" name="category" data-legacy value="{{ s.category }}">{% endif %}
+      {% if s.kind == 'work' and s.section %}<input type="hidden" name="section" data-legacy value="{{ s.section }}">{% endif %}
+      </div>
+      <div class="library-tools">
+        <label class="library-query">{{ icon('search') }}<input name="q" type="search" maxlength="300" value="{{ s.q }}" aria-label="搜索知识库" placeholder="搜名称、别名、作者或正文"><kbd>/</kbd></label>
+        <select name="category" aria-label="词条分类或群梗领域"{% if s.kind not in ('','entity','meme') %} hidden disabled{% endif %}>
+          <option value="">全部分类</option>
+          {% for category,n in s.categories.items() %}<option value="{{ category }}"{% if category==s.category %} selected{% endif %}>{{ category }} · {{ n }}</option>{% endfor %}
+        </select>
+        <select name="source" aria-label="来源">
+          {% for key,label in [('','全部来源'),('linked','有来源'),('missing','缺少来源')] %}
+            <option value="{{ key }}"{% if s.source==key %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <select name="status" aria-label="状态">
+          {% for key,label in [('','全部状态'),('active','使用中'),('archived','已归档')] %}
+            <option value="{{ key }}"{% if s.status==key %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn-primary">搜索</button>
+      </div>
+      <p class="notice" data-error role="alert" hidden></p>
+    </form>
+    <div data-results>
+      <div class="library-meta">
+        <small role="status">{% if s.q %}命中{% else %}共{% endif %} {{ s.count|num }} 条
+          {% if s.q or s.kind or s.status or s.category or s.source %}　<a href="/wiki">清空筛选</a>{% endif %}
+        </small>
+        <select data-sort aria-label="排列方式">
+          {% for key,label in [('','默认排序'),('updated','最近更新'),('sources','来源最多'),('name','按名称')] %}
+            <option value="{{ key }}"{% if key==s.sort %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if s.rows %}
+      <div class="library-index labels"><span>{{ '别名与指向' if s.kind=='alias' else '名称与内容' }}</span><span>{{ '匹配方式' if s.kind=='alias' else '分类' }}</span><span>适用范围</span><span>来源</span><span>更新于</span></div>
+      {% for row in s.rows %}
+        {% set alias=s.kind=='alias' %}
+        {% set kind='alias' if alias else row.object_type %}
+        {% set oid=row.target_object_id if alias else row.object_id %}
+        {% if row.match_at %}
+        <a class="library-index" href="/bookshelf/{{ row.work_id }}?chapter={{ oid }}&amp;page={{ row.match_page }}&amp;position={{ row.match_at }}&amp;length={{ s.q|length }}&amp;version={{ row.version }}#passage">
+        {% else %}
+        <a class="library-index" data-open href="/wiki/{{ oid }}">
+        {% endif %}
+          <div class="library-lead">
+            {{ symbol(kind) }}
+            <div><b>{{ row.alias if alias else (row.name or '未命名') }}</b>
+              {% if row.status=='archived' %}<span class="badge">已归档</span>{% endif %}
+              <small>{% if row.match_at %}<strong>阅读第 {{ row.match_page }} 页</strong> · {% endif %}{% if alias %}指向 {{ kinds.get(row.target_type,row.target_type) }} · {{ row.target_name }}
+                {% else %}{% if row.aliases %}别名 {{ row.aliases }}　{% endif %}{% if row.author %}{{ row.author }} 著　{% endif %}{% if row.domain and row.domain!=row.category and kind!='work' %}{{ row.domain }} · {% endif %}{{ row.excerpt|trim or '未收录简介' }}{% endif %}</small>
+            </div>
+          </div>
+          {% if alias %}<span title="{{ row.match_mode }}">{{ modes.get(row.match_mode,row.match_mode) }}</span>
+          {% else %}<span class="library-category">{{ row.category or kinds.get(kind,kind) }}</span>{% endif %}
+          {{ scope(row) }}
+          <span class="{{ 'library-linked' if row.source_count else 'muted' }}">{{ (row.source_count|num ~ ' 条') if row.source_count else '缺少来源' }}</span>
+          <time title="{{ row.updated_at }}">{{ row.updated_at|ts }}</time>
+          {{ icon('next') }}
+        </a>
+      {% endfor %}
+      {% else %}
+        <div class="empty-state">{{ icon('search') }}<h3>没有匹配的知识</h3><a class="btn" href="/wiki">清空筛选</a></div>
+      {% endif %}
+      {% if s.pages>1 %}
+        <div class="pagination">
+          <button class="btn" data-page="{{ s.page - 1 }}" {% if s.page==1 %}disabled{% endif %}>上一页</button>
+          <span>第 {{ s.page }}/{{ s.pages }} 页</span>
+          <button class="btn" data-page="{{ s.page + 1 }}" {% if s.page==s.pages %}disabled{% endif %}>下一页</button>
+        </div>
+      {% endif %}
+    </div>
+  </section>
+{% else %}
+  {% set obj=s.object %}
+  <div class="library-crumbs">
+    <a href="/wiki" data-back class="back-link">{{ icon('back') }} 返回知识库</a>
+    <div>
+      {% if obj.object_type=='work' %}<a class="btn" href="/bookshelf/{{ obj.object_id }}">{{ icon('book') }} 打开作品</a>
+      {% elif obj.parent_work_id %}<a class="btn" href="/bookshelf/{{ obj.parent_work_id }}?chapter={{ obj.object_id }}">{{ icon('book') }} 阅读原文</a>{% endif %}
+      {% if obj.status=='active' %}
+      {% if obj.object_type in ('entity','meme','work','chapter') %}
+      {% if obj.scope_type=='group' %}<a class="btn" href="/govern?intent=source&amp;object={{ obj.object_id }}&amp;room={{ obj.scope_id }}">{{ icon('lineage') }} 查找原话</a>
+      <a class="btn" href="/govern?intent=archive&amp;item={{ obj.object_id }}&amp;room={{ obj.scope_id }}">{{ icon('inbox') }} 申请归档</a>{% endif %}
+      <a class="btn" href="/govern?intent=probe&amp;object={{ obj.object_id }}">{{ icon('bot') }} 让管家试查</a>
+      {% else %}<a class="btn" href="/govern?object={{ obj.object_id }}">{{ icon('bot') }} 请管家核对</a>{% endif %}
+      <a class="btn btn-primary" href="/studio#lab/object/{{ obj.object_id }}">{{ icon('lab') }} 在群内试查</a>{% endif %}
+    </div>
+  </div>
+  <div class="library-object">
+    <div>
+      <section class="panel library-info">
+        <div class="library-identity">
+          {{ symbol(obj.object_type) }}
+          <div><h2>{{ obj.name }}</h2>
+            <small title="{{ obj.object_type }}">{{ kinds.get(obj.object_type,obj.object_type) }}　·　{{ scope(obj) }}　·　v{{ obj.version }}</small>
+          </div>
+          <span class="badge {{ 'positive' if obj.status=='active' else '' }}" title="{{ obj.status }}">{{ '使用中' if obj.status=='active' else '已归档' }}</span>
+        </div>
+        {% if obj.meta or obj.parent_work_id or obj.author_name %}
+          <div class="library-fields">
+          {% if obj.parent_work_id %}<a href="/bookshelf/{{ obj.parent_work_id }}">{{ obj.parent_title }}</a>{% endif %}
+          {% if obj.author_name %}<a data-open href="/wiki/{{ obj.author_id }}">{{ obj.author_name }} 著</a>{% endif %}
+          {% for m in obj.meta %}<span><small>{{ m.label }}</small> {{ m.value|ts if m.label in ('开始时间','结束时间') else m.value }}</span>{% endfor %}
+          </div>
+        {% endif %}
+        {% for t in obj.texts %}
+          <h3>{{ t.label }}</h3><div class="library-body">{{ t.text }}</div>
+        {% else %}<p class="muted">尚未收录正文</p>{% endfor %}
+        <details><summary>记录信息</summary>
+          <small>编号 {{ obj.object_id }}　·　scope {{ obj.scope_id }}　·　创建于 {{ obj.created_at|ts }}　·　更新于 {{ obj.updated_at|ts }}</small>
+        </details>
+      </section>
+      <section class="panel">
+        <div class="heading"><h2>来源 <small>{{ s.source_total|num }} 条</small></h2>
+          <a class="link" href="/lineage/{{ obj.object_id }}">来源与修订 {{ icon('next') }}</a>
+        </div>
+        {% for src in s.sources %}
+          <div class="library-evidence">
+            <b>{{ src.sender_name or '发言人未记录' }}</b> <time>{{ src.msg_at|ts }}</time>
+            <small title="{{ src.source_role }}">{{ {'evidence':'原话依据','origin':'出处','context':'背景'}.get(src.source_role,src.source_role) }}</small>
+            <p>{{ src.excerpt or '没有可展示的原文' }}</p>
+            <details><summary>消息编号</summary><code>{{ src.msg_uid }}</code></details>
+          </div>
+        {% else %}<p class="muted">没有来源证据</p>{% endfor %}
+        {% if s.source_total>s.sources|length %}<small>只显示前 {{ s.sources|length }} 条，共 {{ s.source_total }} 条</small>{% endif %}
+      </section>
+    </div>
+    <div>
+      <section class="panel">
+        <h2>别名 <small>{{ s.aliases|length }} 条</small></h2>
+        {% for a in s.aliases %}
+          <div class="library-reference"><b>{{ a.alias }}</b><small title="{{ a.match_mode }}">{{ scope(a) }} · {{ modes.get(a.match_mode,a.match_mode) }} · v{{ a.version }}</small></div>
+        {% else %}<p class="muted">还没有别名</p>{% endfor %}
+      </section>
+      <section class="panel">
+        <h2>关系 <small>{{ s.link_total|num }} 条</small></h2>
+        {% for item in s.links %}
+          <a class="library-reference" data-open href="/wiki/{{ item.other_id }}">
+            <small title="{{ item.relation }}">{{ '→' if item.direction=='out' else '←' }} {{ item.relation_label }} · {{ kinds.get(item.other_type,item.other_type) }}</small>
+            <b>{{ item.other_name or '未命名' }} {{ icon('next') }}</b>
+            {% if item.note %}<small>{{ item.note }}</small>{% endif %}
+          </a>
+        {% else %}<p class="muted">还没有关系</p>{% endfor %}
+      </section>
+    </div>
+  </div>
+{% endif %}
+</div>
+{% endblock %}

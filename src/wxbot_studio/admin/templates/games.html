@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}塔罗牌 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}"><link rel="stylesheet" href="/static/games.css?v={{ asset_version }}">{% endblock %}
+{% block content %}
+{% set room_page="games" %}{% include "_room_tabs.html" %}
+<div id="games-error" class="callout callout-error" role="alert" hidden></div>
+<div id="games-loading" class="empty-state" role="status">正在读取塔罗设置…</div>
+<div id="games-work" hidden>
+  <div class="page-intro"><div><h2>塔罗牌</h2><p id="games-subtitle"></p></div><button id="games-refresh" class="btn">{{icon("refresh")}}刷新</button></div>
+  <div class="games-layout{% if not show_examples %} games-settings-only{% endif %}">
+    <section class="games-panel" aria-labelledby="games-settings-title">
+      <h3 id="games-settings-title">本群设置</h3>
+      <form id="games-settings">
+        <label class="games-switch"><input type="checkbox" id="games-inherit">沿用账号默认规则</label>
+        <p id="games-origin" role="status"></p>
+        <fieldset id="games-overrides"><label class="games-switch"><input type="checkbox" id="games-enabled">启用本群塔罗牌</label>
+          <label class="games-switch"><input type="checkbox" id="games-expressive">按人设解读牌义</label>
+          <small>使用主回复模型链表达已经抽到的牌义。关闭时显示固定牌义。</small>
+          <button type="button" class="btn" id="games-assets">设置本群牌面图片</button>
+        </fieldset>
+        <button class="btn-primary" type="submit">保存本群设置</button>
+      </form>
+      <button class="text-link games-defaults-link" id="games-defaults">管理账号默认规则 {{icon("next")}}</button>
+      <details class="games-rules"><summary>抽牌规则</summary><p>每位成员每天一张，按北京时间换日。当天再次询问沿用同一张牌。正逆位由程序确定，包含 22 张大阿卡纳。</p><p>在群里发送“抽塔罗”“来张塔罗牌”即可使用。图片从本账号素材库选择，正位与逆位可分别对应。</p></details>
+    </section>
+    {% if show_examples %}<section class="games-panel" aria-labelledby="games-practice-title">
+      <h3 id="games-practice-title">本地试抽</h3><p>选择虚拟角色，查看当天抽牌与固定牌义。</p>
+      <form id="games-play"><label class="sr-only" for="games-player">试玩角色</label><select id="games-player" aria-label="试玩角色"></select><button class="btn-primary" type="submit">抽一张塔罗牌</button></form>
+      <div id="games-result" class="games-result" role="status"></div>
+      <div id="games-feed" class="games-feed" role="log" aria-live="polite"></div>
+    </section>{% endif %}
+  </div>
+  <section class="games-panel games-records"><div class="games-heading"><h3>抽牌记录</h3><select id="games-mode" aria-label="记录来源"{% if not show_examples %} disabled{% endif %}>{% if show_examples %}<option value="practice">开发试玩记录</option>{% endif %}<option value="runtime"{% if not show_examples %} selected{% endif %}>本群运行记录</option></select></div>
+    <p id="games-counts"></p><div id="games-history" class="tarot-history"></div>
+  </section>
+</div>
+<dialog id="games-dialog" class="console-dialog" aria-labelledby="games-dialog-title"><div class="console-dialog-head"><h2 id="games-dialog-title"></h2><button data-close class="quiet" aria-label="关闭">{{icon("close")}}</button></div><div class="console-dialog-body"></div><div class="dialog-feedback" hidden role="alert"></div><div class="console-dialog-footer"></div></dialog>
+<div class="console-toast" hidden role="status"></div>
+{% endblock %}
+{% block scripts %}<script src="/static/console.js?v={{ asset_version }}"></script><script src="/static/games.js?v={{ asset_version }}"></script>{% endblock %}

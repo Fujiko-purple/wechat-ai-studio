@@ -1,0 +1,467 @@
+{
+  "model": "cn:deepseek-v4.1-flash",
+  "fixture": "32449447f3b59dabbf25038668aaff0c993761b9d2a8c97ecd17810306594a78",
+  "rows": [
+    {
+      "id": "P01",
+      "count": 100,
+      "calls": [
+        {
+          "input": "80948064652073fda70c3069a5807a7fa6c83c4bb058b7477275cf87a99788d6",
+          "purpose": "router",
+          "answer": "{\"intent\":\"event_rule_lookup\",\"standalone_query\":\"云梯赛第七届替补席最多能报几名选手\",\"needs\":[{\"key\":\"n1\",\"subject\":\"云梯赛第七届\",\"question\":\"第七届云梯赛替补席最多可以报名几名选手\",\"sources\":[\"message\"],\"edition\":\"第七届\",\"time_from_ms\":null,\"time_to_ms\":null,\"public_query\":null,\"work_title\":null,\"chapter_order\":null}],\"need_web\":false,\"reason_code\":\"prior_edition_rule_lookup\",\"target_types\":[\"message\"],\"filters\":{},\"confidence\":0.9,\"route\":\"l1_router\"}",
+          "usage": {
+            "prompt_tokens": 2000,
+            "completion_tokens": 143
+          }
+        },
+        {
+          "input": "66882d4e3b0a02394257af51e972d2d47d6229d10e2b4fafc6e44d326f3fb05f",
+          "purpose": "reply",
+          "answer": "上届（第七届）云梯赛的替补席最多能登记两名选手。",
+          "usage": {
+            "prompt_tokens": 2175,
+            "completion_tokens": 164
+          }
+        }
+      ],
+      "raw": [
+        "first-vote",
+        "ladder-now",
+        "ladder-prev"
+      ],
+      "assets": 1,
+      "degraded": false,
+      "selected": [
+        "ladder-prev"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "P02",
+      "count": 150,
+      "calls": [
+        {
+          "input": "f7983e5e058b6a31a70c777488a42758f7e0dbe204d3dcc11f4f6a1610428200",
+          "purpose": "router",
+          "answer": "{\"intent\":\"version_default_color_lookup\",\"standalone_query\":\"纸猫 1.5 版本的默认底色是什么？\",\"target_types\":[\"entity\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"纸猫 1.5\",\"question\":\"纸猫 1.5 版本的默认底色是什么？\",\"sources\":[\"message\"],\"edition\":\"1.5\",\"public_query\":null,\"work_title\":null,\"chapter_order\":null}],\"need_web\":false,\"reason_code\":\"version_default_color_check\",\"route\":\"l1_router\",\"confidence\":0.82}",
+          "usage": {
+            "prompt_tokens": 2079,
+            "completion_tokens": 129
+          }
+        },
+        {
+          "input": "1b63797fbbc1994a1de8d09049617f2df4c841901a4eaba21e7dc7ffe940fa6a",
+          "purpose": "reply",
+          "answer": "纸猫 1.5 地图的默认底色是麦芽黄。",
+          "usage": {
+            "prompt_tokens": 3095,
+            "completion_tokens": 167
+          }
+        }
+      ],
+      "raw": [
+        "cat-base",
+        "cat-patch"
+      ],
+      "assets": 1,
+      "degraded": false,
+      "selected": [
+        "cat-base"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "P03",
+      "count": 200,
+      "calls": [
+        {
+          "input": "2c9cbd19238a478e275a8806e2932691e70be4e879cc6fc59caaf1c6750cf807",
+          "purpose": "router",
+          "answer": "{\"intent\":\"work_version_lookup\",\"standalone_query\":\"纸猫 1.5 和 1.5.2 版本分别是什么地图默认底色？\",\"target_types\":[\"work\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"纸猫 1.5\",\"question\":\"1.5 版本地图的默认底色是什么\",\"sources\":[\"message\"],\"edition\":\"1.5\",\"public_query\":null,\"work_title\":\"纸猫\",\"chapter_order\":null,\"time_from_ms\":null,\"time_to_ms\":null},{\"key\":\"n2\",\"subject\":\"纸猫 1.5.2\",\"question\":\"1.5.2 版本地图的默认底色是什么\",\"sources\":[\"message\"],\"edition\":\"1.5.2\",\"public_query\":null,\"work_title\":\"纸猫\",\"chapter_order\":null,\"time_from_ms\":null,\"time_to_ms\":null}],\"need_web\":false,\"reason_code\":\"two_version_default_color\"}",
+          "usage": {
+            "prompt_tokens": 2105,
+            "completion_tokens": 212
+          }
+        },
+        {
+          "input": "0f3b291ad6aaba17266c313c4ebbdc182fd05b479cdbf75592ccf7bdc2a37b3f",
+          "purpose": "reply",
+          "answer": "纸猫 1.5 的地图默认底色是麦芽黄；1.5.2 改成了松石绿。",
+          "usage": {
+            "prompt_tokens": 4067,
+            "completion_tokens": 91
+          }
+        }
+      ],
+      "raw": [
+        "cat-base",
+        "cat-patch",
+        "planned"
+      ],
+      "assets": 2,
+      "degraded": false,
+      "selected": [
+        "cat-base",
+        "cat-patch"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "P04",
+      "count": 100,
+      "calls": [
+        {
+          "input": "69dec19b59dd8978eb24ca82bafd263531819ea5b3705e84283ffc853d13b5ad",
+          "purpose": "router",
+          "answer": "{\"intent\":\"event_logistics_lookup\",\"standalone_query\":\"灰桥展那对音箱最终确定去哪里领取？\",\"target_types\":[\"message\"],\"filters\":{},\"need_web\":false,\"reason_code\":\"unresolved_pickup_location\",\"confidence\":0.72,\"route\":\"l1_router\",\"needs\":[{\"key\":\"n1\",\"subject\":\"灰桥展音箱领取地点\",\"question\":\"灰桥展借的那对音箱最终敲定去哪里领？\",\"sources\":[\"message\"],\"edition\":null,\"time_from_ms\":null,\"time_to_ms\":null,\"public_query\":null,\"work_title\":null,\"chapter_order\":null},{\"key\":\"n2\",\"subject\":\"灰桥展音箱领取安排（旧说法与最终确认）\",\"question\":\"灰桥展音箱领取安排是否改过，最终确认的时间地点是什么，旧说法是否作废？\",\"sources\":[\"message\"],\"edition\":null,\"time_from_ms\":null,\"time_to_ms\":null,\"public_query\":null,\"work_title\":null,\"chapter_order\":null}]}",
+          "usage": {
+            "prompt_tokens": 2050,
+            "completion_tokens": 228
+          }
+        },
+        {
+          "input": "382b2e879b4f83e5a68c65da699b7a5adc87dd00b605897a3a39943469fd106f",
+          "purpose": "reply",
+          "answer": "灰桥展那对音箱去**青台二楼的锦鲤厅**领，阿暖会在那里等。时间那边后来敲定的是**周六下午**，之前说的作废。",
+          "usage": {
+            "prompt_tokens": 2289,
+            "completion_tokens": 360
+          }
+        }
+      ],
+      "raw": [
+        "loan",
+        "loan-reply",
+        "new-vote"
+      ],
+      "assets": 3,
+      "degraded": false,
+      "selected": [
+        "loan",
+        "loan-reply",
+        "new-vote"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "P05",
+      "count": 150,
+      "calls": [
+        {
+          "input": "e89fac1c4cbcfa6c274669bdd8e4071e2b09679fc2e38b4889c0d4e2b5c8717f",
+          "purpose": "router",
+          "answer": "{\"intent\":\"schedule_change_lookup\",\"standalone_query\":\"白塔配音那次周末试录最早约的是什么时间，后来最终确定改到哪天了？\",\"target_types\":[\"message\"],\"filters\":{},\"need_web\":false,\"reason_code\":\"resolve_reference_and_verify_change\",\"confidence\":0.82,\"route\":\"l1_router\",\"needs\":[{\"key\":\"n1\",\"subject\":\"白塔配音周末试录\",\"question\":\"白塔配音周末试录最早约定的是哪天和时段？\",\"sources\":[\"message\"],\"edition\":null,\"public_query\":null,\"work_title\":null,\"chapter_order\":null,\"time_from_ms\":null,\"time_to_ms\":null},{\"key\":\"n2\",\"subject\":\"白塔配音周末试录\",\"question\":\"白塔配音周末试录后来最终拍板改到了哪天和时段？\",\"sources\":[\"message\"],\"edition\":null,\"public_query\":null,\"work_title\":null,\"chapter_order\":null,\"time_from_ms\":null,\"time_to_ms\":null}]}",
+          "usage": {
+            "prompt_tokens": 2100,
+            "completion_tokens": 223
+          }
+        },
+        {
+          "input": "8f6c464da03c99c99876b3657169eea1d3ab9d37b6d1df2408978f3688c37da4",
+          "purpose": "reply",
+          "answer": "白塔配音那次：最早约的是周日傍晚，后来明确改到周六下午，之前的说法作废。",
+          "usage": {
+            "prompt_tokens": 3168,
+            "completion_tokens": 287
+          }
+        }
+      ],
+      "raw": [
+        "first-vote",
+        "loan",
+        "new-vote",
+        "old-run"
+      ],
+      "assets": 2,
+      "degraded": false,
+      "selected": [
+        "first-vote",
+        "new-vote"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "P06",
+      "count": 200,
+      "calls": [
+        {
+          "input": "254247537b4f70510e5eb3aa8d0d1e2d95c59e17c6737a6ac294e6e341050a9b",
+          "purpose": "router",
+          "answer": "{\"intent\":\"fact_lookup\",\"standalone_query\":\"雁尾工作室的门禁卡现在由谁保管？\",\"target_types\":[\"message\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"雁尾工作室门禁卡\",\"question\":\"门禁卡现在由谁保管（青团还是其他人）\",\"sources\":[\"message\"],\"edition\":null,\"public_query\":null,\"work_title\":null,\"chapter_order\":null,\"time_from_ms\":null,\"time_to_ms\":null}],\"need_web\":false,\"reason_code\":\"need_current_card_holder\"}",
+          "usage": {
+            "prompt_tokens": 2050,
+            "completion_tokens": 126
+          }
+        },
+        {
+          "input": "18b16051aa2cf0abd8bcc489c9924f0fb82dfdec25b4af6a95eabdb77621c1fc",
+          "purpose": "reply",
+          "answer": "目前没有今天的新消息确认卡还在谁手上；按群里的原话，12月11日枫山说雁尾工作室门禁卡交给青团保管了，晚来的人找他拿。云朵晚上要去的话，最好先找青团确认一下。",
+          "usage": {
+            "prompt_tokens": 3990,
+            "completion_tokens": 317
+          }
+        }
+      ],
+      "raw": [
+        "door",
+        "wrong-door"
+      ],
+      "assets": 1,
+      "degraded": false,
+      "selected": [
+        "door"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "P07",
+      "count": 100,
+      "calls": [
+        {
+          "input": "96292cc61c7851c5cb651d53b0ede1fef0ea7073b7e1f324ec730a09e6e89e27",
+          "purpose": "router",
+          "answer": "{\"intent\":\"work_chapter_lookup\",\"standalone_query\":\"《海盐钟》第三章中迟川在空仓打烊后怎么处理铜哨的？请贴原文。\",\"target_types\":[\"chapter\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"海盐钟第三章·迟川处理铜哨\",\"question\":\"迟川在空仓打烊后怎么处理铜哨的？请贴出该句原文。\",\"sources\":[\"chapter\"],\"edition\":null,\"work_title\":\"海盐钟\",\"chapter_order\":3,\"public_query\":null}],\"need_web\":false,\"reason_code\":\"explicit_work_chapter_quote\"}",
+          "usage": {
+            "prompt_tokens": 2353,
+            "completion_tokens": 148
+          }
+        },
+        {
+          "input": "3dfbef1a78c3276a85f82f83d9c4dff2aafa1e3cee7a262ad5507d96e1cea0d9",
+          "purpose": "reply",
+          "answer": "“等到空仓打烊，迟川把铜哨缝进了蓝袖口。”",
+          "usage": {
+            "prompt_tokens": 2562,
+            "completion_tokens": 113
+          }
+        }
+      ],
+      "raw": [
+        "chap-3",
+        "recap"
+      ],
+      "assets": 3,
+      "degraded": false,
+      "selected": [
+        "chap-3"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "P08",
+      "count": 150,
+      "calls": [
+        {
+          "input": "f3cb85f6a3a7ec452a58f136e496650f86d5172c73b766a814909b64a6e3c30d",
+          "purpose": "router",
+          "answer": "{\"intent\":\"work_chapter_lookup\",\"standalone_query\":\"《逆潮站》第三章里迟川把铜哨给谁了？要原文。\",\"target_types\":[\"work\",\"chapter\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"逆潮站第三章\",\"work_title\":\"逆潮站\",\"chapter_order\":3,\"question\":\"第三章中迟川把铜哨给了谁，并给出原文\",\"sources\":[\"chapter\"],\"edition\":null}],\"need_web\":false,\"reason_code\":\"disambiguated_work_chapter_exact_text\"}",
+          "usage": {
+            "prompt_tokens": 2355,
+            "completion_tokens": 125
+          }
+        },
+        {
+          "input": "ce51d13db1072c07162d9d39121876b0c01ef5adc47710697857c5f95c9bd3a9",
+          "purpose": "reply",
+          "answer": "《逆潮站》第三章那句原文是：“迟川在空仓门口把铜哨递给了守桥的女孩。”\n\n所以是给了**守桥的女孩**；原文里没写她的名字。",
+          "usage": {
+            "prompt_tokens": 3092,
+            "completion_tokens": 211
+          }
+        }
+      ],
+      "raw": [
+        "chap-twin",
+        "recap"
+      ],
+      "assets": 1,
+      "degraded": false,
+      "selected": [
+        "chap-twin"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "P09",
+      "count": 200,
+      "calls": [
+        {
+          "input": "05085c6d9a65cac2127988af2073fae8cc2959efc2916a0a8776fc7267819d4a",
+          "purpose": "router",
+          "answer": "{\"intent\":\"work_chapter_lookup\",\"standalone_query\":\"《海盐钟》第十章和《逆潮站》第十一章中船票分别变成了什么\",\"target_types\":[\"work\",\"chapter\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"《海盐钟》第十章\",\"question\":\"第十章中迟川的船票变成了什么\",\"sources\":[\"chapter\"],\"edition\":null,\"work_title\":\"海盐钟\",\"chapter_order\":10,\"public_query\":null},{\"key\":\"n2\",\"subject\":\"《逆潮站》第十一章\",\"question\":\"第十一章中迟川的船票变成了什么\",\"sources\":[\"chapter\"],\"edition\":null,\"work_title\":\"逆潮站\",\"chapter_order\":11,\"public_query\":null}],\"need_web\":false,\"reason_code\":\"explicit_work_chapter\"}",
+          "usage": {
+            "prompt_tokens": 2283,
+            "completion_tokens": 182
+          }
+        },
+        {
+          "input": "ef396ed4543f26bbdc78f57beeb87d3563fa025cb8da1f1f356380398fabe832",
+          "purpose": "reply",
+          "answer": "《海盐钟》第十章里，船票被折成了白鹭；《逆潮站》第十一章里，船票被剪成了风车。",
+          "usage": {
+            "prompt_tokens": 4039,
+            "completion_tokens": 210
+          }
+        }
+      ],
+      "raw": [
+        "chap-10",
+        "chap-other",
+        "recap"
+      ],
+      "assets": 2,
+      "degraded": false,
+      "selected": [
+        "chap-10",
+        "chap-other"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "P10",
+      "count": 100,
+      "calls": [
+        {
+          "input": "acb8ac9b19e39aea1232b2729ec97da1ee9c2be4b0e59ac3360d1cf649fd88db",
+          "purpose": "router",
+          "answer": "{\"intent\":\"venue_map_delivery_location_check\",\"standalone_query\":\"鹿角展台的场地图是否已确定送达地点？\",\"target_types\":[\"message\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"鹿角展台场地图\",\"question\":\"场地图的送达地点是否已确定，具体送到哪里\",\"sources\":[\"message\"],\"edition\":null}],\"need_web\":false,\"reason_code\":\"need_confirm_delivery_location\"}",
+          "usage": {
+            "prompt_tokens": 2103,
+            "completion_tokens": 105
+          }
+        },
+        {
+          "input": "49a41fe31a20b9e012f2f586ebbbaa5f3c32b43f461537c7fdb6fbd1ff57e23a",
+          "purpose": "reply",
+          "answer": "有。群消息里小念说“确定了，送到玻璃房东门”；叶雨前面说的是物业还没回复、没说送到哪。只按群消息核对，不猜物业的意思。",
+          "usage": {
+            "prompt_tokens": 2226,
+            "completion_tokens": 321
+          }
+        }
+      ],
+      "raw": [
+        "cat-base",
+        "cat-patch",
+        "planned",
+        "stray"
+      ],
+      "assets": 2,
+      "degraded": false,
+      "selected": [
+        "planned",
+        "stray"
+      ],
+      "missing": [],
+      "unwanted": [
+        "stray"
+      ],
+      "evidence": false,
+      "phrase_hit": false
+    },
+    {
+      "id": "P11",
+      "count": 150,
+      "calls": [
+        {
+          "input": "23d0a3d4b4dbe84b9c6707740f430654e6eac033ab5075cbdd63498f3c7a952f",
+          "purpose": "router",
+          "answer": "{\"intent\":\"message_fact_lookup\",\"standalone_query\":\"明信片交换的彩排现在地点确定在哪里？\",\"target_types\":[\"message\"],\"filters\":{},\"need_web\":false,\"reason_code\":\"location_change_confirmation\",\"confidence\":0.95,\"route\":\"l1_router\",\"needs\":[{\"key\":\"n1\",\"subject\":\"明信片交换彩排地点\",\"question\":\"明信片交换彩排地点从青瓜屋变更后，现在确定在哪里，以及是否还有后续变更？\",\"sources\":[\"message\"],\"edition\":null,\"public_query\":null,\"work_title\":null,\"chapter_order\":null,\"time_from_ms\":null,\"time_to_ms\":null}]}",
+          "usage": {
+            "prompt_tokens": 2050,
+            "completion_tokens": 153
+          }
+        },
+        {
+          "input": "57412d86a43526e633669e40b4382cd211fd0d556e2792a3c57c177d2a3e1e59",
+          "purpose": "reply",
+          "answer": "现在去西山茶舍。海燕刚说彩排地点改成西山茶舍，以前的都不算了。",
+          "usage": {
+            "prompt_tokens": 3097,
+            "completion_tokens": 158
+          }
+        }
+      ],
+      "raw": [
+        "old-run"
+      ],
+      "assets": 1,
+      "degraded": false,
+      "selected": [
+        "old-run"
+      ],
+      "missing": [],
+      "unwanted": [
+        "old-run"
+      ],
+      "evidence": false,
+      "phrase_hit": true
+    },
+    {
+      "id": "P12",
+      "count": 200,
+      "calls": [
+        {
+          "input": "0c4c1b5cf43e0b9ad690fef9a613400a7e644f973011852608a625bb57fddcfe",
+          "purpose": "router",
+          "answer": "{\"intent\":\"entity_lookup\",\"standalone_query\":\"海浪编辑器里防止未点击保存就退出导致改动丢失的功能，社里起的代号是什么？\",\"target_types\":[\"entity\",\"work\"],\"filters\":{\"entity_name\":\"海浪编辑器\"},\"needs\":[{\"key\":\"n1\",\"subject\":\"海浪编辑器\",\"work_title\":\"海浪编辑器\",\"chapter_order\":null,\"question\":\"防止未点击保存就退出导致白干/改动丢失的功能，社里给它起的代号是什么？\",\"sources\":[\"message\"],\"edition\":null}],\"need_web\":false,\"reason_code\":\"feature_codename_lookup\"}",
+          "usage": {
+            "prompt_tokens": 2061,
+            "completion_tokens": 130
+          }
+        },
+        {
+          "input": "d296590efdcb355e69cd979dfcf9737f42323818961071ea8de146d3d964a740",
+          "purpose": "reply",
+          "answer": "叫“沙漏”。群里阿暖说过，海浪编辑器里能自动留住未提交改动的功能，当时就叫这个。",
+          "usage": {
+            "prompt_tokens": 4000,
+            "completion_tokens": 169
+          }
+        }
+      ],
+      "raw": [
+        "wavy",
+        "wavy-poll"
+      ],
+      "assets": 1,
+      "degraded": false,
+      "selected": [
+        "wavy"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}滚动备忘 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}"><link rel="stylesheet" href="/static/memo.css?v={{ asset_version }}">{% endblock %}
+{% block content %}
+{% set room_page="memo" %}{% include "_room_tabs.html" %}
+<div id="memo-alert" class="callout callout-error" role="alert" hidden></div>
+<div id="memo-loading" class="empty-state" role="status">正在读取群聊备忘…</div>
+<section id="memo-work" hidden>
+  <div class="page-intro"><div><h2>滚动备忘</h2><p id="memo-overview"></p></div><button id="memo-refresh" class="btn">{{ icon("refresh") }}刷新</button></div>
+  <div id="memo-stale" class="callout callout-error" hidden>已覆盖的原话发生变化，请先核对历史版本和原消息。当前备忘将暂停用于回复。</div>
+  <div class="memo-layout">
+    <aside class="memo-panel">
+      <h3>整理窗口外的聊天</h3><p id="memo-range"></p>
+      <form id="memo-options"><label for="memo-trigger">积累多少条后提醒整理</label><input id="memo-trigger" type="number" min="1" max="10000" value="48" required>
+      <label for="memo-batch">本次最多整理多少条</label><input id="memo-batch" type="number" min="1" max="200" value="100" required>
+      <button class="text-link" type="submit">保存整理偏好</button></form>
+      <p id="memo-auto-state"></p><label for="memo-auto-model">自动草稿使用的模型</label>
+      <select id="memo-auto-model"><option value="account">账号的滚动备忘模型链</option><option value="local">本机 DeepSeek 4.1 Flash</option></select>
+      <button id="memo-auto" class="btn">开启自动生成草稿</button>
+      <small>达到水位后生成一份草稿，等待你应用后再整理下一段。服务运行期间每 45 秒检查。</small>
+      <label for="memo-since">首次整理从哪天开始</label><input id="memo-since" type="date"><small>留空从存档开头开始。后续沿用已应用范围。</small>
+      <button id="memo-prepare" class="btn-primary">查看下一段原话</button>
+      <a id="memo-prompts" class="text-link">调整备忘提示词与模型 {{ icon("next") }}</a>
+      <h3>最近草稿</h3><div id="memo-drafts"></div>
+      <h3>历史版本</h3><div id="memo-history"></div>
+    </aside>
+    <section class="memo-panel memo-editor" aria-label="备忘编辑">
+      <header><h3 id="memo-title">当前备忘</h3><span id="memo-state"></span></header>
+      <p id="memo-context"></p>
+      <details id="memo-source"><summary>查看本次原话</summary><div id="memo-quotes"></div></details>
+      <div id="memo-generate" hidden><label for="memo-model">生成草稿使用的模型</label><select id="memo-model"><option value="account">账号的滚动备忘模型链</option><option value="local">本机 DeepSeek 4.1 Flash</option></select><button id="memo-ai" class="btn">生成备忘草稿</button><small>将本次原话和旧备忘交给所选模型，产生一次模型链调用。</small></div>
+      <label for="memo-text" id="memo-text-label">可编辑的备忘正文</label><textarea id="memo-text" maxlength="24000" rows="16" placeholder="整理尚未完成的约定、需要延续的背景和已经确认的更正。"></textarea>
+      <div class="memo-actions"><span id="memo-chars"></span><button id="memo-current" class="btn" hidden>返回当前版本</button><button id="memo-pause" class="btn">暂停用于回复</button><button id="memo-save" class="btn-primary">保存并用于回复</button></div>
+      <p class="memo-footnote">应用后作为更早的整理背景。最近的连续群聊由当前上下文设置保留原序。</p>
+    </section>
+  </div>
+</section>
+<dialog id="memo-dialog" class="console-dialog" aria-labelledby="memo-dialog-title"><div class="console-dialog-head"><h2 id="memo-dialog-title"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div><div class="console-dialog-body"></div><div class="dialog-feedback" role="alert" hidden></div><div class="console-dialog-footer"></div></dialog>
+<div class="console-toast" role="status" hidden></div>
+{% endblock %}
+{% block scripts %}<script src="/static/console.js?v={{ asset_version }}"></script><script src="/static/memo.js?v={{ asset_version }}"></script>{% endblock %}

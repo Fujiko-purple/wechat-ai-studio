@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}图片与表情 · 示例助手 Studio{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/media.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+<div class="page-intro"><div><h2>图片与表情</h2><p>管理这个账号的图片、可用表情和群友收藏。</p></div>
+<div class="ma-actions"><button class="btn" id="ma-intake">自动接入</button><button class="btn" id="ma-settings">图片跟随</button><button class="btn" id="ma-stickers">自动表情</button><button class="btn" id="ma-legacy">从旧程序导入</button><button class="btn-primary" id="ma-upload">导入图片</button></div></div>
+<div id="ma-alert" role="alert" class="callout callout-error" hidden></div>
+<form id="ma-filter" class="ma-toolbar">
+<input id="ma-query" type="search" aria-label="搜索名称、标签或说明" placeholder="搜索名称、标签或说明" maxlength="100">
+<select id="ma-kind" aria-label="素材种类"><option value="">全部素材</option><option value="sticker">表情</option><option value="image">对话图片</option></select>
+<select id="ma-block" aria-label="素材集"><option value="">全部素材集</option><option value="self">账号可用</option><option value="group">群友收藏</option></select>
+<select id="ma-state" aria-label="启用状态"><option value="">所有状态</option><option value="enabled">已启用</option><option value="disabled">已停用</option></select>
+<select id="ma-sort" aria-label="排列方式"><option value="name">按名称</option><option value="recent">最近导入</option><option value="usage">历史发送最多</option></select><button class="btn" type="submit">查找</button>
+</form>
+<div class="ma-selection"><label><input type="checkbox" id="ma-all">选择本页</label><span id="ma-count" role="status"></span><button class="text-link" id="ma-enable" disabled>启用所选</button><button class="text-link" id="ma-disable" disabled>停用所选</button></div>
+<div id="ma-grid" class="ma-grid" aria-live="polite"><p>正在读取素材…</p></div>
+<div class="ma-pager"><button class="btn" id="ma-prev" disabled>上一页</button><span id="ma-page"></span><button class="btn" id="ma-next" disabled>下一页</button></div>
+<dialog id="ma-dialog" class="console-dialog" aria-labelledby="ma-heading"><div class="console-dialog-head"><h2 id="ma-heading"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div><div class="console-dialog-body"></div><div class="dialog-feedback" role="alert" hidden></div><div class="console-dialog-footer"></div></dialog>
+{% endblock %}
+{% block scripts %}<script src="/static/console.js?v={{ asset_version }}"></script><script src="/static/media.js?v={{ asset_version }}"></script>{% endblock %}

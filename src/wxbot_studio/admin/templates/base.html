@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{% if environment == 'practice' %}演练库 · {% endif %}{% block title %}示例助手 Studio{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ asset_version|default('2') }}">
+  <link rel="stylesheet" href="/static/studio.css?v={{ asset_version|default('2') }}">
+  <link rel="stylesheet" href="/static/admin.css?v={{ asset_version|default('2') }}">
+  {% block styles %}{% endblock %}
+</head>
+{% macro icon(id) -%}<svg class="icon" aria-hidden="true"><use href="#{{ id }}"/></svg>{%- endmacro %}
+{% set console_ready = nav_items | selectattr("key","equalto","assistant") | selectattr("ready") | list | length > 0 %}
+{% set active = nav_items | selectattr('active') | first %}
+{% set symbols = {'rooms':'group','media':'image','govern':'bot','dashboard':'overview','views':'stack','wiki':'search','originals':'book','bookshelf':'book','curator_runs':'clock',
+                  'inbox':'inbox','ops':'activity','lineage':'lineage','traces':'trace','logs':'logs','usage':'usage','open_records':'stack','reorganize':'lineage','internal':'spark'} %}
+<body class="{{ 'workspace' if workbench or governance else 'management' }}" data-show-examples="{{ 'true' if show_examples else 'false' }}">
+{% include "_symbols.html" %}
+<a href="#content" id="skip" class="skip">跳到正文</a>
+<button type="button" id="veil" aria-label="收起菜单" hidden></button>
+<aside id="sidebar">
+  <a class="brand" href="/studio#home" title="示例助手 Studio">
+    <svg aria-hidden="true" viewBox="0 0 220 160"><use href="#whale"/></svg>
+    <span class="wordmark">示例助手 <em>Studio</em></span>
+  </a>
+  {% if assistant %}
+  <label class="room" title="切换设置所属的账号">{{ icon("bot") }}
+    <span><small id="account-scope">当前账号</small><b id="account-label">正在加载…</b></span>{{ icon("down") }}
+    <select id="account-select" aria-label="切换账号" disabled></select>
+  </label>
+  {% elif example %}
+  <a class="room library-scope" href="/studio#records" title="返回 Studio 的回复记录">{{ icon("lab") }}
+    <span><small>只读示例</small><b>虚构群 · 星桥创作社</b></span>{{ icon("next") }}
+  </a>
+  {% elif workbench or governance or scoped %}
+  <label class="room" title="切换账号与群">{{ icon("group") }}
+    <span><small id="owner">当前群</small><b id="group-name">加载中…</b></span>{{ icon("down") }}
+    <select id="scope" aria-label="切换账号与群" disabled></select>
+  </label>
+  {% else %}
+  <a class="room library-scope" href="/studio" title="回到群工作区">{{ icon("layers") }}
+    <span><small>管理范围</small><b id="scope-label">所有账号与群</b></span>{{ icon("next") }}
+  </a>
+  {% endif %}
+  <nav aria-label="主导航" class="app-nav">
+    {% set ns = namespace(group="") %}
+    {% for item in nav_items if item.ready and item.key != 'bookshelf' and (item.key != 'curator_runs' or item.active) %}
+      {% if ns.group != item.group %}
+        {% set ns.group = item.group %}
+        <small>{{ item.group }}</small>
+      {% endif %}
+      {% if item.key == 'studio' %}
+        {% for id, name in [('home','工作台'),('records','回复记录'),('lab','检索实验室')] %}
+        <a class="nav-link{% if (workbench and id == 'home') or (context_view and id == 'records') %} is-active{% endif %}" href="/studio#{{ id }}" data-view="{{ id }}"
+           {% if (workbench and id == 'home') or (context_view and id == 'records') %}aria-current="page"{% endif %} title="{{ name }}" aria-label="{{ name }}">{{ icon(id) }}<span>{{ name }}</span></a>
+        {% endfor %}
+      {% elif item.key == 'assistant' %}
+        {% for id, name in [('persona','人设与提示词'),('models','模型与搜索')] %}
+        <a class="nav-link{% if assistant and item.active and id == 'persona' %} is-active{% endif %}" href="/assistant#{{ id }}" data-profile="{{ id }}"
+           {% if assistant and item.active and id == 'persona' %}aria-current="page"{% endif %} title="{{ name }}" aria-label="{{ name }}">{{ icon(id) }}<span>{{ name }}</span></a>
+        {% endfor %}
+      {% else %}
+        {% set current = item.active or (item.key == 'views' and active and active.key == 'bookshelf') %}
+        <a class="nav-link{% if current %} is-active{% endif %}" href="{{ item.href }}"{% if current %} aria-current="page"{% endif %}
+           title="{{ item.label }}" aria-label="{{ item.label }}">{{ icon(symbols[item.key]) }}<span>{{ item.label }}</span></a>
+      {% endif %}
+    {% endfor %}
+  </nav>
+  <button class="collapse-nav" id="collapse-nav" aria-label="收起侧栏" aria-expanded="true" title="收起侧栏">
+    {{ icon("layers") }}<span>收起侧栏</span>
+  </button>
+</aside>
+<div class="frame">
+  <header class="app-header">
+    <button class="quiet" id="menu-toggle" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false">{{ icon("menu") }}</button>
+    <h1>{{ '上下文示例' if example else '本轮上下文' if context_view else active.label if active else '示例助手 Studio' }}</h1>
+    {% if environment == 'practice' %}<span class="pill active" title="独立演练库，虚构资料。所有修改只在这个演练目录生效。">演练库</span>{% endif %}
+    <span id="mobile-group">{{ '虚构示例' if example else '' if workbench or governance or assistant or scoped else '所有账号与群' }}</span>
+    <div class="header-actions">
+      {% if workbench %}<div class="read-only">{{ "知识只读" if case_support else "本地只读" }}</div>{% endif %}
+      <button type="button" class="jump-btn" id="jump-toggle" aria-label="快速查找" title="快速查找">
+        {{ icon("search") }}<span>快速查找</span><kbd>Ctrl K</kbd>
+      </button>
+      <button class="quiet" type="button" id="help-toggle" aria-label="使用说明" title="使用说明">{{ icon("help") }}</button>
+    </div>
+  </header>
+  <main id="content" tabindex="-1">{% block content %}{% endblock %}</main>
+</div>
+<dialog id="jump" aria-label="快速查找">
+  <div class="jump-input">{{ icon("search") }}
+    <input type="search" id="jump-field" autocomplete="off" maxlength="100" placeholder="查页面、作品、词条、成员或别名" aria-label="输入页面或知识名称">
+    <button class="quiet" aria-label="关闭查找" data-dismiss>{{ icon("close") }}</button>
+  </div>
+  <div class="jump-body">
+    <div id="jump-results" aria-live="polite"></div>
+    <div id="jump-links"></div>
+  </div>
+  <div class="jump-footer"><small id="jump-scope">{{ '当前群可见知识' if workbench or governance or scoped or (context_view and not example) else '全库知识' }}</small><small>↑ ↓ 选择　↵ 打开　Esc 关闭</small></div>
+</dialog>
+<dialog id="guide" aria-labelledby="guide-title">
+  <button class="quiet" aria-label="关闭说明" data-dismiss>{{ icon("close") }}</button>
+  <h2 id="guide-title">使用说明</h2>
+  {% if environment == 'practice' %}
+  <h3>你在独立演练库</h3>
+  <p>星桥创作社的消息、作品和成员均为虚构。查看已有任务不消耗模型额度。这里的视图、提案与批准只影响演练库。手动新建 AI 任务仍会使用真实模型，请勿输入私人内容。</p>
+  <p>建议先在「知识管家」打开一次整理，展开工具的输入和输出。再到「知识地图」切换到开发资料，查看两次整理之间的变化。</p>
+  {% endif %}
+  {% if scoped %}
+  <h3>消息与群成员</h3>
+  <p>在「群聊管理」选择 Studio 存档或只读消息源。点任一条消息可还原它前后的插话，打开成员可以按身份筛选。仅有昵称时不自动认人。</p>
+  <h3>观察新发言</h3>
+  <p>在侧栏选群，先只观察新消息。选试答后，只有启动后的新呼叫会触发模型。所有回复仅在本页预览，关闭页面后任务会继续到设定的上限。回到本页可提前停止。</p>
+  {% endif %}
+  <h3>排查一次回复</h3>
+  <p>在「回复记录」打开提问，再用当前知识试查。群聊截止到原提问之前，知识使用当前版本。当时的候选只代表检索命中，无法据此判断模型采用了哪条。</p>
+  <p>试查不发消息，不生成主回复。只有手动选择 AI 规划并提交后，输入框中的问题才会经本机网关发送给 DeepSeek。</p>
+  {% if console_ready %}
+  <p><a href="/studio#records" class="text-link">查看已有回复与上下文</a> · <a href="/studio#lab/history" class="text-link">从群聊记录选择原题</a></p>
+  {% if show_examples %}<p><a href="/examples/context#packet" class="text-link">开发示例 · 虚构群回复</a></p>{% endif %}
+  <h3>运行日志与用量</h3>
+  <p>{% if live_console %}实时日志显示本进程执行中的步骤、用时和用量。向上滚动暂停跟随。点击“执行记录”按任务和回复查历史。{% else %}运行日志以一件任务或一轮回复为单位。{% endif %}用量按实际模型请求计算，跳过的服务不计次。遇到只有合计的历史任务，按任务展示，不拆成虚构的明细。</p>
+  <h3>修改群 AI 的表现</h3>
+  <p>先选账号，再编辑人设和检索偏好或调整模型顺序。保存草稿不会改变回复。应用前核对变化和影响的群。试聊仅使用预览中的人设与模拟输入，不会发到群里。</p>
+  {% endif %}
+  <h3>手动治理</h3>
+  <p>在「知识管家」选群和日期，或选择「仅现有知识」设计视图，先看处理范围。本地体检不会调用模型。经你授权后，AI 整理会把本批消息和相关知识发给所选模型。草案送审后，仍须另行批准才会改变知识。</p>
+  <h3>组织知识</h3>
+  <p>同一内容可以同时出现在不同视图。用纳入与排除条件选出资料，再选择分组、展示字段与布局。知识管家可以提出分类和视图草案，预览确认后保存。停用视图不删除资料。</p>
+  <h3>查看与审核知识</h3>
+  <p>群工作区和知识库视图只展示当前账号与群可见的内容。全库检索、来源追溯、审核与系统页面覆盖所有账号和群。请留意左侧范围。</p>
+  <p><a href="/#glossary" class="text-link">查看相关术语</a></p>
+  <small>Ctrl / ⌘ + K 快速查找　·　Esc 关闭浮层或详情</small>
+</dialog>
+<script src="/static/admin.js?v={{ asset_version|default('2') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

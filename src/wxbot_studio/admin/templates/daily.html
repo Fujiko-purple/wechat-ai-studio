@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}每日动态 · 示例助手 Studio{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/daily.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+{% set room_page="daily" %}{% include "_room_tabs.html" %}
+<div id="daily-alert" class="callout callout-error" role="alert" hidden></div>
+<div class="empty-state" id="daily-loading">正在读取日程…</div>
+<section id="daily-work" hidden>
+  <div class="page-intro">
+    <div><h2 id="daily-title"></h2><p id="daily-state"></p></div>
+    <button class="btn" id="daily-refresh">{{ icon("refresh") }}更新状态</button>
+  </div>
+  <aside id="daily-health" hidden></aside>
+  <div class="daily-grid">
+    <form id="daily-form" class="daily-panel">
+      <h3>定时整理成员近况</h3>
+      <p>核对前一天的本人发言，生成有原文依据的工作稿。不会启动知识管家或自动发布。</p>
+      <label>每天执行时间 <input id="daily-at" type="time" required value="03:00"></label>
+      <label>每日模型请求上限 <input id="daily-calls" type="number" value="16" min="2" max="500" required></label>
+      <div class="daily-head"><h4>选择成员</h4><button type="button" id="daily-all" class="text-link">全选</button></div>
+      <div id="daily-people"></div>
+      <small id="daily-provider"></small>
+      <a id="daily-rule" class="text-link">调整成员近况指引 {{icon("arrow")}}</a>
+      <button class="btn-primary" id="daily-enable" type="submit">核对日程</button>
+      <button id="daily-pause" class="btn" type="button" hidden>暂停日程</button>
+    </form>
+    <div class="daily-panel">
+      <div class="daily-head"><h3>执行记录</h3><a id="daily-single" class="text-link">手动核对一天 {{ icon("next") }}</a></div>
+      <p id="daily-from"></p>
+      <section id="daily-history" aria-label="每日动态记录"></section>
+    </div>
+  </div>
+</section>
+<dialog id="daily-dialog" class="console-dialog" aria-labelledby="daily-confirm-title">
+  <div class="console-dialog-head"><h2 id="daily-confirm-title"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div>
+  <div class="console-dialog-body"></div><div class="dialog-feedback" role="alert" hidden></div><div class="console-dialog-footer"></div>
+</dialog>
+<div class="console-toast" role="status" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/console.js?v={{ asset_version }}"></script>
+<script src="/static/daily.js?v={{ asset_version }}"></script>
+{% endblock %}

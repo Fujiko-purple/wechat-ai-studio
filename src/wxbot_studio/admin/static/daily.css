@@ -1,0 +1,25 @@
+#daily-work{container:daily/inline-size;max-width:1250px;margin:auto}
+.daily-grid{display:grid;grid-template-columns:minmax(310px,34%) minmax(0,1fr);gap:18px;align-items:start}
+.daily-panel{border:1px solid var(--line);border-radius:15px;box-shadow:var(--lift);padding:21px 23px;background:white;min-width:0}
+.daily-panel h3,.daily-panel h4{margin:0}
+.daily-panel h3{font-size:16px}
+.daily-panel p,.daily-panel small{display:block;font-size:13px;line-height:1.8;color:var(--muted);margin:6px 0 14px}
+.daily-head,#daily-form>label,.daily-person,.daily-panel article{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#daily-form>label{margin:13px 0}
+#daily-form>label input{width:116px}
+#daily-form .daily-head{margin-top:19px;border-top:1px solid var(--line);padding-top:16px}
+#daily-people{margin:9px 0 17px;max-height:265px;overflow:auto}
+.daily-person{font-size:14px;cursor:pointer;padding:8px;border-radius:8px;justify-content:flex-start;overflow-wrap:anywhere}
+.daily-person:has(:checked),.daily-person:hover{background:#f6f5ff}
+.daily-person small{margin:0 0 0 auto;font-size:12px}
+#daily-enable,#daily-pause{width:100%;margin:15px 0 0}
+#daily-rule{font-size:13px}
+#daily-health{border:1px solid #f1d6ae;background:#fffaf2;color:#855114;border-radius:11px;line-height:1.8;padding:13px 18px;margin-bottom:17px}
+#daily-health a{margin-left:10px}
+.daily-panel article{padding:14px 0;border-top:1px solid var(--line)}
+.daily-panel article div{min-width:0;flex:1}
+.daily-panel article p,.daily-panel article small{margin:3px 0}
+.daily-panel article time{display:block;font-size:12px}
+.daily-check{display:flex;gap:8px;padding:13px;background:#f5f4ff;line-height:1.8;border-radius:10px}
+.daily-check input{flex:none;accent-color:var(--action)}
+@container daily (max-width:765px){.daily-grid{grid-template-columns:1fr}.daily-panel{padding:17px}}

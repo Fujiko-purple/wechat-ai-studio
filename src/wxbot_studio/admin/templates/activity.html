@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}{{ '用量统计' if usage else '运行日志' }} · 示例助手 Studio{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/activity.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+{% if live_console and not usage %}
+<div class="log-switch">
+  <nav aria-label="日志视图">
+    <a href="/logs">{{ icon("logs") }}实时日志</a>
+    <a href="/logs/history" aria-current="page">{{ icon("clock") }}执行记录</a>
+  </nav>
+</div>
+{% endif %}
+<div id="activity-view" data-mode="{{ 'usage' if usage else 'logs' }}">
+  <div class="page-intro">
+    <div>
+      <h2>{{ "模型用量" if usage else "任务与回复" }}</h2>
+      <p id="activity-since">正在读取 Studio 记录…</p>
+    </div>
+    <div class="toolbar">
+      {% if not usage %}<label class="auto-sync"><input type="checkbox" id="auto-sync">自动刷新</label>{% endif %}
+      <button id="sync" class="btn">{{ icon("refresh") }}刷新</button>
+      <a class="btn" id="related" href="{{ ('/logs/history' if live_console else '/logs') if usage else '/usage' }}">{{ icon("logs" if usage else "usage") }}{{ ("执行记录" if live_console else "运行日志") if usage else "用量统计" }}</a>
+    </div>
+  </div>
+  <form id="activity-filter" class="toolbar" autocomplete="off">
+    <select id="activity-scope" aria-label="账号与群"><option value="">所有账号与群</option></select>
+    <select id="period" aria-label="时间范围">
+      <option value="all">全部时间</option><option value="today">今天</option>
+      <option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="custom">自选日期</option>
+    </select>
+    <div class="toolbar" id="custom-dates" hidden>
+      <input type="date" aria-label="开始日期" id="start"><small>至</small><input type="date" aria-label="结束日期" id="end">
+    </div>
+    {% if usage %}
+    <select id="purpose" aria-label="用途">
+      <option value="">所有用途</option><option value="router">检索规划</option><option value="reply">主回复</option>
+      <option value="govern">知识管家</option><option value="summary">成员动态</option>
+      <option value="trial">人设试聊</option><option value="lab">检索实验</option><option value="rehearsal">群聊预演</option><option value="other">其他调用</option>
+    </select>
+    <select id="model" aria-label="模型"><option value="">所有模型</option></select>
+    <select id="provider" aria-label="服务"><option value="">所有服务</option></select>
+    {% else %}
+    <select id="kind" aria-label="日志类型">
+      <option value="">所有类型</option><option value="turn">群回复</option><option value="govern">知识管家</option>
+      <option value="summary">成员动态</option><option value="trial">人设试聊</option>
+      <option value="lab">检索实验</option><option value="rehearsal">群聊预演</option><option value="profile">账号设置</option><option value="audit">知识变更</option>
+      <option value="task">后台任务</option><option value="other">其他调用</option>
+    </select>
+    {% endif %}
+    <select id="state-filter" aria-label="运行状态">
+      <option value="">所有状态</option><option value="completed">已完成</option><option value="failed">失败</option>
+      <option value="running">进行中</option>
+      {% if not usage %}<option value="partial">部分完成</option><option value="cancelled">已取消</option>{% endif %}
+      <option value="unknown">状态未知</option>
+    </select>
+    {% if not usage %}
+    <label class="activity-query">{{ icon("search") }}<input id="activity-search" type="search" maxlength="160" aria-label="查找任务、模型或编号" placeholder="任务、模型、编号…"></label>
+    {% endif %}
+    <button class="text-link" type="reset">清空</button>
+    <button type="submit" hidden>筛选</button>
+  </form>
+  <p class="notice-bar" role="alert" id="activity-error" hidden></p>
+  <div id="numbers" aria-live="polite"></div>
+  {% if usage %}
+  <div class="usage-distribution" hidden>
+    <section class="console-card chart-panel">
+      <div class="chart-heading"><h3 id="chart-heading">用量趋势</h3>
+        <div class="console-switch"><button data-measure="total" aria-pressed="true">Token</button><button data-measure="calls" aria-pressed="false">调用次数</button></div>
+      </div>
+      <div id="usage-chart"></div>
+      <div id="legend"></div>
+    </section>
+    <section class="console-card breakdown-panel">
+      <div class="chart-heading"><h3>用量分布</h3>
+        <div class="console-switch"><button data-by="purposes" aria-pressed="true">按用途</button><button data-by="services" aria-pressed="false">按模型</button></div>
+      </div>
+      <div class="console-scroll" id="breakdown"></div>
+    </section>
+  </div>
+  {% endif %}
+  <section id="activity-list" hidden class="console-card">
+    <div class="list-heading">
+      <h3>{{ "调用明细" if usage else "运行记录" }} <span id="result-count"></span></h3>
+      <div class="toolbar">
+        {% if usage %}
+        <label class="activity-query">{{ icon("search") }}<input id="activity-search" type="search" maxlength="160" aria-label="查找任务、模型或编号" placeholder="任务、模型、编号…"></label>
+        {% endif %}
+        <select id="order" aria-label="排序"><option value="time">最新在前</option><option value="total">用量最多</option><option value="elapsed">耗时最长</option></select>
+      </div>
+    </div>
+    <div id="records-body"></div>
+    <div id="pages" class="pagination"></div>
+  </section>
+  <details class="activity-help">
+    <summary>{{ "统计范围和计算方式" if usage else "哪些日志会在这里出现" }}</summary>
+    <p>展示 Studio 已留存的群回复、整理、成员动态、试验、账号设置、知识变更和后台任务。未接入线上 v3 的文件日志、账单或其他进程。时间为北京时间。</p>
+    <p>一次任务可能包含多次模型请求。正式用量与单轮追踪按阶段核对，同一请求只计一次。跳过、工具执行和本地预览不计模型调用。只有任务合计的旧记录按任务开始时间归入统计。</p>
+    <p>已报告的 token、估算值和未知用量分开计算。部分服务仅返回合计，未提供的输入输出显示为横线。请求状态和任务最终状态可能不同，模型有用量也可能未完成任务。</p>
+  </details>
+</div>
+<dialog class="console-dialog" id="activity-dialog" aria-labelledby="record-heading">
+  <div class="console-dialog-head"><h2 id="record-heading"></h2><button class="quiet" data-close aria-label="关闭详情">{{ icon("close") }}</button></div>
+  <div class="console-dialog-body"></div><div class="dialog-feedback" role="alert" hidden></div>
+  <div class="console-dialog-footer"></div>
+</dialog>
+<div class="console-toast" role="status" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/console.js?v={{ asset_version }}"></script>
+<script src="/static/activity.js?v={{ asset_version }}"></script>
+{% endblock %}

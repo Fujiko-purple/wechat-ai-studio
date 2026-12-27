@@ -1,0 +1,282 @@
+// admin.js · 零构建管理台的前端薄层（无框架、无 CDN）
+// 公共导航、快捷查找、带 CSRF 的请求和表格排序。
+
+(function () {
+  "use strict";
+
+  function csrfToken() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute("content") || "" : "";
+  }
+
+  // 写接口一律带 X-CSRF-Token（与 Cookie 双提交，见 admin/security.py）。
+  async function api(path, options) {
+    var opts = options || {};
+    var headers = Object.assign({ "Accept": "application/json" }, opts.headers || {});
+    var method = (opts.method || "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD") {
+      headers["X-CSRF-Token"] = csrfToken();
+      if (opts.json !== undefined) {
+        headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(opts.json);
+      }
+    }
+    var response = await fetch(path, {
+      method: method,
+      headers: headers,
+      body: opts.body,
+      credentials: "same-origin"
+    });
+    var type = response.headers.get("content-type") || "";
+    var payload = type.indexOf("application/json") >= 0
+      ? await response.json()
+      : await response.text();
+    if (!response.ok) {
+      var err = new Error("HTTP " + response.status);
+      err.status = response.status;
+      err.payload = payload;
+      throw err;
+    }
+    return payload;
+  }
+
+  // 点表头按列排序（纯文本 + 数字感知；不引第三方）。
+  function sortableTables(root) {
+    (root || document).querySelectorAll("table[data-sortable]").forEach(function (table) {
+      Array.prototype.forEach.call(table.querySelectorAll("thead th"), function (th, index) {
+        th.tabIndex = 0;
+        th.addEventListener("keydown", function (event) {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            th.click();
+          }
+        });
+        th.addEventListener("click", function () {
+          var tbody = table.tBodies[0];
+          if (!tbody) return;
+          var rows = Array.prototype.slice.call(tbody.rows);
+          var ascending = th.dataset.order !== "asc";
+          rows.sort(function (a, b) {
+            var left = (a.cells[index] || {}).textContent || "";
+            var right = (b.cells[index] || {}).textContent || "";
+            var ln = parseFloat(left.replace(/[^0-9.\-]/g, ""));
+            var rn = parseFloat(right.replace(/[^0-9.\-]/g, ""));
+            var result = (!isNaN(ln) && !isNaN(rn))
+              ? ln - rn
+              : left.trim().localeCompare(right.trim(), "zh-CN");
+            return ascending ? result : -result;
+          });
+          rows.forEach(function (row) { tbody.appendChild(row); });
+          Array.prototype.forEach.call(table.querySelectorAll("thead th"), function (other) {
+            delete other.dataset.order;
+            other.removeAttribute("aria-sort");
+          });
+          th.dataset.order = ascending ? "asc" : "desc";
+          th.setAttribute("aria-sort", ascending ? "ascending" : "descending");
+        });
+      });
+    });
+  }
+
+  const one = selector => document.querySelector(selector);
+  const sidebar = one("#sidebar");
+  const menu = one("#menu-toggle");
+  const guide = one("#guide");
+  const jump = one("#jump");
+  const input = one("#jump-field");
+  const results = one("#jump-results");
+  const links = one("#jump-links");
+  const workspace = document.body.classList.contains("workspace") || !!one("#viewer:not([data-example]), #rehearsal, #room-work, #daily-work, #channel-work, #originals-work");
+  const narrow = matchMedia("(max-width: 1080px)");
+  const collapse = one("#collapse-nav");
+  const frame = one(".frame");
+  let scope = null;
+  let selected = 0;
+  let sequence = 0;
+  let timer;
+
+  function drawer(open) {
+    if (!sidebar) return;
+    const wasOpen = document.body.classList.contains("drawer");
+    document.body.classList.toggle("drawer", open);
+    menu.setAttribute("aria-expanded", String(open));
+    one("#veil").hidden = !open;
+    frame.inert = open;
+    if (open) (sidebar.querySelector("[aria-current]") || sidebar.querySelector("a")).focus();
+    else if (wasOpen && narrow.matches) menu.focus();
+  }
+
+  function compact(value) {
+    document.body.classList.toggle("compact", value);
+    collapse.setAttribute("aria-expanded", String(!value));
+    collapse.title = value ? "展开侧栏" : "收起侧栏";
+    collapse.setAttribute("aria-label", collapse.title);
+    try { localStorage.setItem("studio.compact", value ? "1" : "0"); } catch {}
+  }
+
+  function setScope(account, room) {
+    scope = {account, room};
+    if (jump.open) jump.close();
+    clearSearch();
+  }
+
+  function clearSearch() {
+    ++sequence;
+    clearTimeout(timer);
+    input.value = "";
+    results.replaceChildren();
+    links.replaceChildren();
+  }
+
+  function highlight(index, scroll) {
+    const items = jump.querySelectorAll(".jump-option");
+    if (!items.length) return;
+    selected = (index + items.length) % items.length;
+    items.forEach((item, i) => item.classList.toggle("selected", i === selected));
+    if (scroll) items[selected].scrollIntoView({block:"nearest"});
+  }
+
+  function caption(parent, text) {
+    const el = document.createElement("small");
+    el.textContent = text;
+    parent.append(el);
+  }
+
+  function option(parent, href, label, hint, symbol) {
+    const el = document.createElement("a");
+    el.className = "jump-option";
+    el.href = href;
+    const name = document.createElement("span");
+    name.textContent = label;
+    el.append(symbol.cloneNode(true), name);
+    caption(el, hint);
+    el.addEventListener("click", () => jump.close());
+    el.addEventListener("pointermove", () => {
+      const index = [...jump.querySelectorAll(".jump-option")].indexOf(el);
+      if (index !== selected) highlight(index, false);
+    });
+    parent.append(el);
+  }
+
+  const terms = {
+    "回复记录":"上下文 语境 提问 原文 追踪 历史",
+    "群聊管理":"群聊预演 最近消息 群成员 群友 新消息 观察 试答 运行 禁发 同步 定时 每日动态",
+    "运行日志":"执行记录 实时 控制台 终端 错误 异常 失败 日志",
+    "用量统计":"token 模型消耗 请求数 统计",
+    "模型与搜索":"调用链 备用 故障切换 服务商 provider 模型 公开搜索 规划 主回复",
+    "人设与提示词":"提示 人设 角色 prompt 账号设置 留存 诊断 试聊",
+    "知识管家":"治理 新任务 agent 管家",
+    "知识库":"地图 动态视图 分类 主题"
+  };
+  function find() {
+    const ticket = ++sequence;
+    clearTimeout(timer);
+    const text = input.value.trim();
+    results.replaceChildren();
+    links.replaceChildren();
+    const pages = [...sidebar.querySelectorAll(".nav-link")].filter(a => {
+      const title=a.textContent.trim();
+      return (title+" "+(terms[title]||"")).toLowerCase().includes(text.toLowerCase());
+    });
+    if (pages.length) caption(links, "前往页面");
+    pages.forEach(a => option(links, a.href, a.textContent.trim(), "", a.querySelector("svg")));
+    highlight(0, false);
+    if (!text) return;
+    if (workspace && !scope) return caption(results, "请先选择账号和群");
+    caption(results, "查找中…");
+    timer = setTimeout(async () => {
+      try {
+        const data = await api(workspace ? "/api/studio/lookup" : "/api/directory", {
+          method:"POST", json:{query:text, ...(workspace ? scope : {})}
+        });
+        if (ticket !== sequence || !jump.open) return;
+        results.replaceChildren();
+        caption(results, data.items.length ? "相关知识" : "未找到匹配的知识，试试别名或更短的关键词");
+        for (const item of data.items) {
+          const url = item.work ? "/bookshelf/" + item.work + (item.id !== item.work ? "?chapter=" + item.id : "") : "/wiki/" + item.id;
+          const symbol = one(item.work ? '.nav-link[href="/views"] svg' : '.nav-link[href="/wiki"] svg');
+          option(results, url, item.name, item.kind, symbol || one(".jump-input svg"));
+        }
+        highlight(0, false);
+      } catch (error) {
+        if (ticket !== sequence) return;
+        results.replaceChildren();
+        caption(results, error.payload?.error || "暂时无法查找，请刷新后重试");
+      }
+    }, 145);
+  }
+
+  function openJump() {
+    drawer(false);
+    jump.showModal();
+    find();
+    input.focus();
+  }
+
+  function prepare() {
+    sortableTables(document);
+    function revealSection() {
+      if (location.hash === "#glossary" && one("#glossary")) one("#glossary").open = true;
+    }
+    revealSection();
+    window.addEventListener("hashchange", revealSection);
+    if (!sidebar) return;
+    try { compact(localStorage.getItem("studio.compact") === "1"); } catch {}
+    const revealActive = () => {
+      const nav = sidebar.querySelector(".app-nav");
+      const current = nav.querySelector("[aria-current]");
+      if (!current || !nav.clientHeight) return;
+      const a=current.getBoundingClientRect(), b=nav.getBoundingClientRect();
+      if (a.bottom > b.bottom || a.top < b.top) current.scrollIntoView({block:"nearest"});
+    };
+    const revealRoomTab = () => {
+      const tabs = one(".room-tabs"), active = tabs?.querySelector('[aria-current="page"]');
+      if (active && tabs.scrollWidth > tabs.clientWidth) {
+        const box=active.getBoundingClientRect(), frame=tabs.getBoundingClientRect();
+        if(box.right>frame.right||box.left<frame.left) tabs.scrollLeft += box.left-frame.left-12;
+      }
+    };
+    revealRoomTab();
+    window.addEventListener("resize", revealRoomTab);
+    revealActive();
+    window.addEventListener("hashchange", revealActive);
+    window.addEventListener("resize", revealActive);
+    collapse.onclick = () => {compact(!document.body.classList.contains("compact"));revealActive();};
+    menu.onclick = () => drawer(true);
+    one("#veil").onclick = () => drawer(false);
+    sidebar.onclick = e => { if (e.target.closest("a")) drawer(false); };
+    narrow.addEventListener("change", () => drawer(false));
+    one("#skip").onclick = e => { e.preventDefault(); one("#content").focus(); };
+    one("#help-toggle").onclick = () => guide.showModal();
+    one("#jump-toggle").onclick = openJump;
+    for (const dlg of [guide, jump]) {
+      dlg.addEventListener("click", event => {
+        if (event.target.closest("[data-dismiss],a")) dlg.close();
+        if (event.target !== dlg) return;
+        const r = dlg.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dlg.close();
+      });
+    }
+    jump.addEventListener("close", clearSearch);
+    input.addEventListener("input", find);
+    input.addEventListener("keydown", e => {
+      if (e.isComposing) return;
+      if (["ArrowDown","ArrowUp","Enter"].includes(e.key)) e.preventDefault();
+      if (e.key === "ArrowDown") highlight(selected + 1, true);
+      if (e.key === "ArrowUp") highlight(selected - 1, true);
+      if (e.key === "Enter") jump.querySelector(".selected")?.click();
+    });
+    document.addEventListener("keydown", e => {
+      if (e.isComposing || e.defaultPrevented || one("dialog[open]")) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openJump();
+      } else if (e.key === "Escape" && !one("#veil").hidden) {
+        e.preventDefault();
+        drawer(false);
+      }
+    }, true);
+  }
+  window.AdminUI = {api, csrfToken, sortableTables, drawer, setScope};
+  document.addEventListener("DOMContentLoaded", prepare);
+})();

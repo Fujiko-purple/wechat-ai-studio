@@ -1,0 +1,123 @@
+/* records.css · 字段模板与通用记录页面（复用管理台设计变量，无外部依赖） */
+.records-app { display: flex; flex-direction: column; gap: 14px; }
+.records-intro { align-items: flex-start; }
+.records-scopebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; }
+.records-scopebar label { font-weight: 600; white-space: nowrap; }
+.records-scopebar select { min-width: 220px; max-width: 100%; }
+.records-spacer { flex: 1 1 auto; }
+.records-flash { margin: 0; }
+.records-flash.callout-success { border-color: var(--ok, #2f8f6a); background: color-mix(in srgb, var(--ok, #2f8f6a) 8%, transparent); }
+.records-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line, #dfe2ea); }
+.records-tab { border: 0; background: transparent; padding: 9px 14px; border-radius: 10px 10px 0 0; color: var(--muted, #667085); font: inherit; cursor: pointer; }
+.records-tab:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.records-tab.is-active { background: var(--panel, #fff); color: var(--text, #172033); font-weight: 700; box-shadow: inset 0 -3px 0 var(--accent, #6b60df); }
+.records-panel { min-width: 0; }
+.records-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.records-toolbar h3 { margin: 0; }
+.records-search { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 260px; max-width: 480px; }
+.records-search input { flex: 1 1 auto; min-width: 0; padding: 7px 10px; border: 1px solid var(--line, #d0d5dd); border-radius: 9px; background: var(--panel, #fff); color: inherit; font: inherit; }
+.records-split { display: grid; grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.6fr); gap: 16px; align-items: start; }
+.records-panel#panel-classes .records-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.records-pane, .records-split > .pane { min-width: 0; background: var(--panel, #fff); border: 1px solid var(--line, #e4e7ec); border-radius: 14px; padding: 14px; }
+#record-list, #template-list { max-height: 70vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.records-row { display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%; padding: 10px 12px; border: 1px solid var(--line, #e4e7ec); border-radius: 11px; background: var(--surface, transparent); color: inherit; font: inherit; cursor: pointer; }
+.records-row:hover { border-color: var(--accent, #6b60df); }
+.records-row.is-selected { border-color: var(--accent, #6b60df); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #6b60df) 22%, transparent); background: color-mix(in srgb, var(--accent, #6b60df) 6%, transparent); }
+.records-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.records-row-head strong { overflow-wrap: anywhere; }
+.records-row-meta { color: var(--muted, #667085); font-size: 0.88em; overflow-wrap: anywhere; }
+.records-badge, .records-type-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.78em; border: 1px solid transparent; white-space: nowrap; }
+.records-badge.is-active { color: var(--ok, #18794e); background: color-mix(in srgb, var(--ok, #18794e) 12%, transparent); }
+.records-badge.is-archived, .records-type-chip { color: var(--muted, #667085); background: color-mix(in srgb, currentColor 10%, transparent); }
+.records-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.records-chip { font-size: 0.82em; background: color-mix(in srgb, currentColor 6%, transparent); border-radius: 7px; padding: 2px 6px; max-width: 100%; overflow-wrap: anywhere; }
+.records-empty { color: var(--muted, #667085); padding: 18px 8px; }
+.records-detail-body h3 { margin-top: 0; overflow-wrap: anywhere; }
+.records-detail-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.records-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.records-table th, .records-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line, #eceff3); vertical-align: top; overflow-wrap: anywhere; }
+.records-table code, .record-field code { font-size: 0.86em; opacity: 0.8; }
+.records-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
+.records-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.records-form label, .records-split .pane > label { display: block; font-weight: 600; margin: 10px 0 4px; }
+.records-form input[type=text], .records-form input[type=number], .records-form select, .records-form textarea,
+.records-split .pane > input[type=text], .records-split .pane > select, .records-split .pane > textarea,
+.record-field input, .record-field select, .record-field textarea, .record-list-row input, .record-list-row select {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line, #d0d5dd); border-radius: 9px; background: var(--panel, #fff); color: inherit; font: inherit;
+}
+.records-form textarea, .records-code { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 0.9em; }
+.records-code { width: 100%; box-sizing: border-box; border: 1px solid var(--line, #d0d5dd); border-radius: 10px; padding: 10px; background: var(--surface, #f8fafc); color: inherit; resize: vertical; white-space: pre; overflow: auto; }
+.record-field small { display: block; color: var(--muted, #667085); margin-top: 3px; }
+.records-required { color: var(--danger, #c24141); font-style: normal; font-weight: 500; font-size: 0.85em; }
+.record-list-input { display: flex; flex-direction: column; gap: 6px; }
+.record-list-row { display: flex; gap: 6px; align-items: center; }
+.record-list-row > :first-child { flex: 1 1 auto; min-width: 0; }
+.records-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.btn-quiet { padding: 2px 8px; min-width: 0; }
+.btn-danger { border-color: var(--danger, #c24141); color: var(--danger, #c24141); }
+.records-preview { margin-top: 12px; border: 1px solid var(--line, #e4e7ec); border-radius: 11px; padding: 10px 12px; background: color-mix(in srgb, var(--accent, #6b60df) 4%, transparent); overflow-wrap: anywhere; }
+.records-preview .records-code { max-height: 320px; }
+.records-history { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.records-history-row { border-left: 3px solid var(--line, #d0d5dd); padding: 4px 0 4px 10px; overflow-wrap: anywhere; }
+.records-callout.notice { margin: 0 0 10px; }
+.records-checks { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line, #e4e7ec); border-radius: 9px; padding: 8px 10px; }
+.records-check { display: flex !important; gap: 8px; align-items: center; font-weight: 400 !important; margin: 0 !important; }
+.records-check input { width: auto; }
+.records-history-view { margin-top: 16px; background: var(--panel, #fff); border: 1px solid var(--line, #e4e7ec); border-radius: 14px; padding: 14px; }
+.records-edit-details { margin-top: 14px; border-top: 1px dashed var(--line, #d0d5dd); padding-top: 10px; }
+.records-edit-details summary { cursor: pointer; font-weight: 700; }
+@media (max-width: 860px) {
+  .records-split, .records-panel#panel-classes .records-split { grid-template-columns: 1fr; }
+  #record-list, #template-list { max-height: 42vh; }
+  .records-scopebar select { min-width: 0; flex: 1 1 180px; }
+}
+@media (max-width: 560px) {
+  .records-tabs { gap: 2px; }
+  .records-tab { padding: 8px 9px; font-size: 0.92em; }
+  .records-toolbar { align-items: stretch; }
+  .records-toolbar .btn { width: 100%; }
+}
+/* 普通数据驱动编辑器：字段卡片、分类定义、记录模板升级。 */
+.records-builder, .records-class-builder, .records-upgrade-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.records-builder-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.records-builder-head h4 { margin: 8px 0; }
+.records-form-grid { display: grid; grid-template-columns: minmax(110px, 0.35fr) minmax(0, 1fr); gap: 6px 10px; align-items: center; }
+.records-form-grid > label { margin: 0 !important; }
+.records-form-grid input[type=text], .records-form-grid textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line, #d0d5dd); border-radius: 9px; background: var(--panel, #fff); color: inherit; font: inherit; }
+.records-builder-fields { display: flex; flex-direction: column; gap: 10px; }
+.records-template-field, .records-class-draft { border: 1px solid var(--line, #e4e7ec); border-radius: 11px; padding: 10px 12px; background: color-mix(in srgb, var(--surface, #f8fafc) 80%, transparent); min-width: 0; }
+.records-template-field-head, .records-class-draft-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.records-template-field-controls { display: flex; flex-wrap: wrap; gap: 4px; }
+.records-constraint-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 10px; margin-top: 8px; }
+.records-constraint-grid label { display: block; font-weight: 600; margin: 0 0 3px; font-size: 0.92em; }
+.records-constraint-grid input[type=number], .records-constraint-grid input[type=text], .records-constraint-grid textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line, #d0d5dd); border-radius: 8px; background: var(--panel, #fff); color: inherit; font: inherit; }
+.records-constraint-wide { grid-column: 1 / -1; }
+.records-kind-checks { display: flex; flex-wrap: wrap; gap: 5px 12px; }
+.records-kind-checks label, .records-check-inline { display: inline-flex !important; align-items: center; gap: 5px; font-weight: 400 !important; margin: 0 !important; }
+.records-kind-checks input, .records-check-inline input { width: auto; }
+.records-advanced { margin: 10px 0; border: 1px dashed var(--line, #d0d5dd); border-radius: 10px; padding: 6px 10px; }
+.records-advanced > summary { cursor: pointer; font-weight: 700; color: var(--muted, #667085); }
+.records-advanced[open] > summary { margin-bottom: 8px; }
+.records-field-warning { margin: 8px 0 0; }
+.records-readonly-json { font-size: 0.86em; color: var(--muted, #667085); }
+.records-upgrade-slot { margin-top: 14px; border: 1px solid var(--line, #e4e7ec); border-radius: 12px; padding: 12px; background: var(--panel, #fff); }
+.records-upgrade-slot h4 { margin: 0 0 6px; }
+.records-upgrade-form { margin-top: 4px; }
+.records-upgrade-form h4 { margin: 0; }
+.records-upgrade-form .records-form { margin-top: 4px; }
+.records-upgrade-preview ul { margin: 6px 0; padding-left: 20px; }
+.records-upgrade-badge { color: var(--accent, #6b60df); font-weight: 600; }
+@media (max-width: 560px) {
+  .records-form-grid { grid-template-columns: 1fr; }
+  .records-constraint-grid { grid-template-columns: 1fr; }
+  .records-builder-head .btn { width: 100%; }
+}
+
+/* 分类定义引用选择器与直接关联清单。 */
+.records-ref-fieldset { border: 1px solid var(--line, #e4e7ec); border-radius: 10px; padding: 10px 12px; margin: 10px 0 0; min-width: 0; }
+.records-ref-fieldset > legend { font-weight: 700; padding: 0 4px; }
+.records-ref-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.records-ref-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 8px; border: 1px solid var(--line, #e4e7ec); border-radius: 8px; overflow-wrap: anywhere; }
+.records-ref-item > span:first-child { flex: 1 1 200px; }
+.records-ref-note { color: var(--muted, #667085); font-size: 0.88em; }
+.records-inline-advanced { margin: 10px 0 0; }

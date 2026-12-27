@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ '上下文示例' if example else '本轮上下文' }} · 示例助手 Studio{% endblock %}
+{% block styles %}
+{% if case_support and not example %}<link rel="stylesheet" href="/static/cases.css?v={{ asset_version }}">{% endif %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/context.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+<div id="viewer" data-id="{{ trace_id }}"{% if example %} data-example="/static/turn-example.json?v={{ asset_version }}"{% endif %}>
+  <div class="viewer-top">
+    <a class="back-link" id="records-link" href="/studio#records">{{ icon("back") }}回复记录</a>
+    <div class="toolbar">
+      {% if not example and show_examples %}<a class="text-link" href="/examples/context#packet">查看完整示例</a>{% endif %}
+      {% if case_support and not example %}<button id="case-start" class="text-link" hidden>{{ icon("lab") }}标记复测</button>{% endif %}
+      <a id="compare-link" class="text-link" hidden>用当前知识试查{{ icon("lab") }}</a>
+      <a id="trace-link" class="text-link" hidden>技术追踪{{ icon("external") }}</a>
+      <a id="retention-link" class="btn" hidden>{{ icon("shield") }}留存设置</a>
+    </div>
+  </div>
+  <div id="context-wait" role="status" class="console-card console-blank">正在读取当时的记录…</div>
+  <div id="snapshot" hidden>
+    {% if example %}
+    <div class="sample-strip">{{ icon("lab") }}<div><b>虚构群 · DeepSeek 4.1 Flash 实测回放</b><p>两路检索命中了同一段小说原文。切换到“上下文编排”查看合并结果，再到“主回复”核对原文和回答。</p></div></div>
+    {% endif %}
+    <div class="viewer-turn">
+      <div class="question-side">
+        <div id="sender-time"></div>
+        <h2 id="turn-question"></h2>
+        <button id="expand-question" class="text-link" hidden>展开提问</button>
+      </div>
+      <div class="turn-figures" id="turn-figures"></div>
+    </div>
+    <div class="context-steps" aria-label="查看执行阶段" id="steps"></div>
+    <div class="record-notice" id="capture-info"></div>
+    <div class="notice-bar" role="alert" hidden id="failure-note"></div>
+    <section class="console-card stage-panel">
+      <div class="stage-head"><h3 id="stage-title"></h3><div id="stage-actions"></div></div>
+      <div class="stage-grid">
+        <div class="stage-left" id="stage-items"></div>
+        <div class="stage-right">
+          <div class="text-head">
+            <strong id="piece-title"></strong>
+            <div class="toolbar">
+              <button id="find-text" aria-label="查找正文" title="查找正文" class="quiet">{{ icon("search") }}</button>
+              <button id="copy-text" aria-label="复制正文" title="复制正文" class="quiet">{{ icon("copy") }}</button>
+            </div>
+          </div>
+          <div id="text-filter" hidden>
+            <input type="search" aria-label="在正文中查找" placeholder="在当前正文中查找" id="text-search" maxlength="200">
+            <small id="matches"></small><button class="quiet" aria-label="上一个" id="prev-match">{{ icon("up") }}</button>
+            <button class="quiet" aria-label="下一个" id="next-match">{{ icon("down") }}</button>
+            <button class="quiet" aria-label="结束查找" id="close-find">{{ icon("close") }}</button>
+          </div>
+          <div class="console-scroll" id="piece"></div>
+          <div id="piece-status"></div>
+        </div>
+      </div>
+    </section>
+    <p id="turn-foot" class="muted"></p>
+  </div>
+</div>
+<div class="console-toast" role="status" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/console.js?v={{ asset_version }}"></script>
+{% if case_support and not example %}{% include "_cases.html" %}{% endif %}
+<script src="/static/context.js?v={{ asset_version }}"></script>
+{% endblock %}

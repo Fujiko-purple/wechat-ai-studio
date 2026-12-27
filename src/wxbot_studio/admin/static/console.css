@@ -1,0 +1,60 @@
+/* Controls shared by operator screens */
+.console-dialog{width:min(92vw,750px);max-height:90dvh;border:1px solid var(--line);border-radius:18px;padding:0;background:white;color:var(--ink);box-shadow:0 25px 100px #17153b38}
+.console-dialog[open]{display:flex;flex-direction:column}
+.console-dialog::backdrop{backdrop-filter:blur(3px)}
+.console-dialog-head,.console-dialog-footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 22px;flex:none}
+.console-dialog-head{border-bottom:1px solid var(--line);justify-content:space-between}
+.console-dialog-head h2{flex:1;min-width:0}
+.console-dialog-body{padding:20px 22px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-width:thin}
+.console-dialog-body h3{margin:18px 0 8px}
+.console-dialog-body h3:first-child{margin-top:0}
+.console-dialog-body p{color:var(--secondary);line-height:1.8}
+.console-dialog-body pre{font:14px/1.8 "Segoe UI","Microsoft YaHei UI",sans-serif;white-space:pre-wrap;margin:0}
+.console-dialog-body details{margin-top:12px}
+.console-dialog-body summary{cursor:pointer;color:var(--action)}
+.console-dialog-body summary+pre{margin-top:8px}
+.console-dialog-footer{border-top:1px solid var(--line);justify-content:flex-end}
+.console-dialog-footer small{flex:1}
+.console-toast{position:fixed;z-index:56;bottom:28px;left:50%;transform:translateX(-50%);background:#282d41;color:white;padding:10px 19px;border-radius:12px;box-shadow:0 8px 28px #25233924;max-width:min(520px,90%);width:max-content;overflow-wrap:anywhere}
+.notice-bar,.dialog-feedback{color:#854412;background:#fff6e8;padding:12px 16px;overflow-wrap:anywhere;font-size:13px}
+.notice-bar{border:1px solid #f8dfb6;border-radius:10px;margin:0 0 16px}
+.notice-bar .text-link{margin-left:5px}
+.console-card{background:var(--paper);border:1px solid var(--line);box-shadow:var(--lift);border-radius:15px;min-width:0}
+.console-small{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:7px;background:#f4f5f9;color:var(--secondary);font-size:12px;font-weight:500}
+.console-small.good{background:#e9f8f0;color:#12714c}
+.console-small.info{background:var(--tint);color:var(--action)}
+.console-small.bad{background:#fff0f1;color:#ab2940}
+.console-small.warn{background:#fff5e5;color:#8f5611}
+.console-scroll{overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.console-switch{display:inline-flex;gap:3px;align-items:center;border-radius:10px;background:#eff0f6;padding:3px;max-width:100%}
+.console-switch button,.console-switch a{padding:6px 12px;border-radius:8px;color:var(--secondary);font-size:13px;line-height:1.6;white-space:nowrap}
+.console-switch :is([aria-pressed=true],[aria-current=page]){background:white;color:var(--action);box-shadow:0 1px 4px #38376914;font-weight:600}
+.console-blank{margin:30px auto;max-width:500px;text-align:center;padding:24px;color:var(--muted)}
+.console-blank .icon{color:#847ae3;width:30px;height:30px}
+.console-blank h3{margin:10px 0 6px;color:var(--ink)}
+.console-blank .btn{margin-top:14px}
+@media(max-width:640px){
+  .console-dialog{max-height:94dvh;width:96vw;max-width:96vw}
+  .console-dialog-head,.console-dialog-footer,.console-dialog-body{padding:14px}
+  .console-dialog-footer{gap:8px}
+  .console-dialog-footer small{flex-basis:100%}
+  .console-dialog-footer .btn,.console-dialog-footer .btn-primary{padding-inline:10px}
+  .console-switch button,.console-switch a{padding:5px 9px}
+}
+
+/* Process stream and task history have different time scales. */
+.log-switch,.log-switch nav,.log-switch nav a{display:flex;align-items:center}
+.log-switch{gap:12px;justify-content:space-between;border-bottom:1px solid var(--line);margin-bottom:16px}
+.log-switch nav{gap:23px}
+.log-switch .toolbar{margin-bottom:9px;gap:20px}
+.log-switch nav a{gap:7px;font-size:15px;line-height:26px;padding:7px 2px 13px;border-bottom:2px solid transparent;color:var(--secondary);white-space:nowrap;margin-bottom:-1px}
+.log-switch nav a:hover,.log-switch nav a[aria-current]{color:var(--action)}
+.log-switch nav a[aria-current]{font-weight:600;border-bottom-color:currentColor}
+.log-switch nav svg{width:17px;height:17px}
+@media(max-width:620px){
+  .log-switch{gap:6px;margin-bottom:12px}
+  .log-switch nav{gap:14px}
+  .log-switch nav a{font-size:14px}
+  .log-switch .toolbar a,.log-switch nav svg{display:none}
+  .log-switch .btn{padding:6px 9px;min-height:32px;font-size:13px}
+}

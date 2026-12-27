@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}运行状态 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/inspect.css?v={{ asset_version|default('2') }}">{% endblock %}
+{% block content %}
+{% set failed = checks.get('failed', []) %}
+{% set check_list = checks.get('checks', []) %}
+{% set jobs = outbox.get('jobs', []) %}
+{% set job_names = {'pending':'等待中', 'running':'执行中', 'done':'已完成', 'failed':'失败'} %}
+{% set files = backups.get('files', []) %}
+{% set lag = outbox.get('lag') %}
+{% set dead = outbox.get('dead_letters_pending') %}
+{% set coverage = outbox.get('coverage', {}) %}
+{% set drift = coverage.get('issues') %}
+{% set issue = failed or page_errors or drift %}
+<div class="inspect stack">
+  {% if nav_items | selectattr("key","equalto","rooms") | selectattr("ready") | list %}
+  <div class="inspect-between">
+    <small>本页核对数据与任务。观察新消息或试答，请在群聊预演中选择一个群。</small>
+    <a href="/rehearsal" class="text-link">{{ icon("activity") }} 群聊预演 {{ icon("arrow") }}</a>
+  </div>
+  {% endif %}
+  <section class="panel inspect-health{% if issue %} trouble{% endif %}">
+    <div class="inspect-health-mark">{{ icon('help' if issue or not check_list else 'check') }}</div>
+    <div class="inspect-health-copy">
+      <h2>{% if failed %}{{ failed|length }} 项巡检未通过{% elif drift %}{{ drift | num }} 条知识的检索索引需要核对{% elif page_errors or not check_list %}系统状态未能完整读取{% else %}{{ check_list|length }} 项巡检全部通过{% endif %}</h2>
+      <p id="ops-refresh-status" role="status" aria-live="polite">
+        {% if refreshed %}已清空巡检缓存 · {% endif %}巡检于 {{ checked_label or '—' }}
+        {% if checks.get('cached') and not refreshed %} · 来自缓存{% if checks.get('age_seconds') %}（{{ checks.age_seconds }} 秒前）{% endif %}{% endif %}
+        {% if checks.get('duration_ms') is not none %} · 耗时 {{ checks.duration_ms }} ms{% endif %}
+      </p>
+    </div>
+    {% if live_console %}<a class="btn" href="/logs">{{ icon('logs') }}实时日志</a>{% endif %}
+    <button class="btn btn-primary" type="button" id="ops-refresh">
+      <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
+      重新巡检
+    </button>
+  </section>
+  {% if page_errors %}<div class="callout callout-error" role="alert"><strong>读取失败</strong> {{ page_errors | join('、') }}</div>{% endif %}
+  {% if failed %}<div class="callout callout-error" role="alert"><strong>巡检 FAIL</strong> {{ failed|join('、') }} · {{ checks.error_count }} 条错误，请查看巡检明细。</div>{% endif %}
+
+  <div class="panel inspect-signals">
+    <a href="#sync">{{ icon('layers') }}<div>待同步变更<strong>{{ lag|num }}</strong>
+      <small>{% if lag is none %}状态未知{% elif lag %}搜索结果仍在更新{% elif drift %}队列已读完，索引仍有差异{% else %}同步进度已追平{% endif %}</small></div></a>
+    <a href="#sync" class="{{ 'inspect-risk' if dead else '' }}">{{ icon('activity') }}<div>未解决死信<strong>{{ dead|num }}</strong>
+      <small>{% if dead is none %}状态未知{% elif dead %}有未处理的同步异常{% else %}没有待处理异常{% endif %}</small></div></a>
+    <a href="#workers">{{ icon('clock') }}<div>活跃任务<strong>{{ outbox.get('jobs_active')|num if outbox.get('ok') else '—' }}</strong>
+      <small>等待或执行中的任务</small></div></a>
+    <a href="#backup">{{ icon('stack') }}<div>已有备份<strong>{{ backups.get('total')|num if not backups.get('error') else '—' }}</strong>
+      <small>{% if backups.get('error') %}无法读取{% elif files %}最新 {{ files[0].mtime|ts }}{% else %}还没有备份{% endif %}</small></div></a>
+  </div>
+
+  <div class="inspect-columns">
+    <section class="panel" id="checks">
+      <div class="inspect-between"><h2>巡检明细</h2><small>结果缓存 {{ checks.get('ttl',30)|int }} 秒{% if checks.get('warning_count') %} · {{ checks.warning_count }} 条提示{% endif %}</small></div>
+      {% for item in check_list %}
+        <div class="inspect-check" id="check-{{ item.key }}">
+          <div class="inspect-between">
+            <div class="inspect-inline"><span class="inspect-dot{% if not item.ok %} bad{% endif %}"></span><b>{{ item.label }}</b></div>
+            <div class="inspect-inline">
+              <small>{{ item.duration_ms }} ms</small>
+              {% if item.ok %}<span class="tag tag-active">OK</span>{% else %}<span class="tag tag-failed">FAIL</span>{% endif %}
+            </div>
+          </div>
+          {% if item.errors %}
+            <div class="inspect-issue"><b>{{ item.label }} FAIL</b> · {{ item.errors|length }} 条错误
+              {% for message in item.errors %}<p>{{ message }}</p>{% endfor %}
+            </div>
+          {% endif %}
+          {% if item.key == 'index' and checks.get('verified_fts') %}
+            <p class="muted">已在内存副本核对 {{ checks.verified_fts }} 张全文表，未写入磁盘索引。</p>
+          {% endif %}
+          {% if item.warnings %}
+            {% if live_console and item.key == 'index' and '只读' in (item.warnings|join('')) %}
+            <p class="muted">常规巡检跳过全文比对。可在<a class="text-link" href="/logs">实时日志</a>点击“运行巡检”，在内存副本上比对。</p>
+            {% endif %}
+            <details><summary>{{ item.warnings|length }} 条提示</summary>
+              {% for message in item.warnings %}<p>{{ message }}</p>{% endfor %}
+            </details>
+          {% endif %}
+        </div>
+      {% else %}<p class="muted">没有拿到巡检结果。</p>{% endfor %}
+      {% if check_list %}
+        <details>
+          <summary>巡检范围与计数</summary>
+          {% for item in check_list %}
+            <h3>{{ item.label }} <small>{{ item.key }}</small></h3>
+            <dl class="inspect-dl mono">
+              {% for key,value in item.stats.items() if value is not mapping %}<dt>{{ key }}</dt><dd>{{ value|num }}</dd>{% endfor %}
+            </dl>
+          {% endfor %}
+        </details>
+      {% endif %}
+    </section>
+    <section class="panel" id="sync">
+      <div class="inspect-between"><h2>索引同步</h2>
+        {% if lag is not none %}<span class="inspect-chip {{ 'warn' if drift or lag else 'ok' }}">{{ '版本待核对' if drift else '同步中' if lag else '已追平' }}</span>{% endif %}
+      </div>
+      {% if outbox.get('error') %}
+        <p class="inspect-issue">{{ outbox.error }}</p>
+      {% else %}
+        {% if coverage %}
+          <p>共 {{ coverage.active|num }} 条有效知识，其中 {{ coverage.current|num }} 条切片版本一致，{{ coverage.no_body|num }} 条仅有名称。</p>
+          {% if drift %}
+            <div class="inspect-issue">
+              版本或范围不同 {{ coverage.outdated|num }} 条 · 缺少切片 {{ coverage.missing|num }} 条 · 多余索引 {{ coverage.extra|num }} 条
+              <p>检索会跳过过期材料。请先离线核对切片，确认内容和来源一致后再使用副本。</p>
+            </div>
+          {% endif %}
+        {% endif %}
+        <div class="inspect-between inspect-sync"><b>{{ outbox.get('synced_seq')|num }}</b><small>共 {{ outbox.get('outbox_max_seq')|num }} 个序号</small></div>
+        {% if outbox.get('outbox_max_seq') and outbox.get('synced_seq') is not none %}
+          <progress class="inspect-progress" aria-label="索引同步进度" value="{{ outbox.synced_seq }}" max="{{ outbox.outbox_max_seq }}"></progress>
+        {% endif %}
+        <dl class="inspect-dl">
+          <dt>变更事件</dt><dd>{{ outbox.get('outbox_events')|num }}</dd>
+          <dt>未解决死信</dt><dd>{% if dead %}<span class="tag tag-failed">{{ dead|num }}</span>{% else %}{{ dead|num }}{% endif %}</dd>
+          <dt>累计死信</dt><dd>{{ outbox.get('dead_letters_total')|num }}</dd>
+        </dl>
+        <details>
+          <summary>同步序号与进度差</summary>
+          <dl class="inspect-dl mono">
+            <dt>outbox 最大 seq</dt><dd>{{ outbox.get('outbox_max_seq')|num }}</dd>
+            <dt>index synced_seq</dt><dd>{{ outbox.get('synced_seq')|num }}</dd>
+            <dt>滞后 lag</dt><dd>{{ lag|num }}</dd>
+          </dl>
+        </details>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="inspect-columns">
+    <section class="panel" id="workers">
+      <div class="inspect-between"><h2>后台任务</h2><small>Outbox 与 Worker</small></div>
+      {% if outbox.get('error') %}
+        <p class="inspect-issue">{{ outbox.error }}</p>
+      {% else %}
+        <div class="inspect-metrics">
+          {% for j in jobs %}<div><small>{{ job_names.get(j.status,j.status) }}</small><strong>{{ j.n|num }}</strong></div>{% endfor %}
+        </div>
+        {% if outbox.get('running') %}
+          <h3>执行中的任务</h3>
+          <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>任务类型</th><th>执行者</th><th>租约到期</th><th>尝试次数</th></tr></thead>
+            <tbody>{% for j in outbox.running %}
+              <tr><td>{{ j.job_type }}</td><td>{{ j.locked_by or '—' }}</td><td>{{ j.lease_until | ts }}</td><td>{{ j.attempts }} / {{ j.max_attempts }}</td></tr>
+            {% endfor %}</tbody>
+          </table></div>
+        {% else %}<p class="muted">当前没有执行中的任务。</p>{% endif %}
+        <details>
+          <summary>任务状态代码</summary>
+          <dl class="inspect-dl mono">
+            {% for j in jobs %}<dt>{{ j.status }}</dt><dd>{{ j.n|num }}</dd>{% endfor %}
+          </dl>
+        </details>
+      {% endif %}
+    </section>
+    <section class="panel">
+      <h2>索引状态</h2>
+      {% if index.get('text_only') %}
+        <p class="note">{{ '独立全文副本' if index.get('text_copy') else '全文索引' }} · 不使用向量。新知识获批后，可在审核详情同步该条并复测。</p>
+      {% elif index.get('unknown_vectors') %}
+        <p class="notice">原向量模型的修订号未知。正文变更后需要同版本的模型，或另建全文索引副本。</p>
+      {% endif %}
+      {% if index.get('error') %}
+        <p class="inspect-issue">{{ index.error }}</p>
+      {% else %}
+        <dl class="inspect-dl">
+          <dt>知识切片</dt><dd>{{ index.get('chunks')|num }}</dd>
+          <dt>向量</dt><dd>{{ index.get('embeddings')|num }}</dd>
+          <dt>群消息</dt><dd>{{ index.get('message_docs')|num }}</dd>
+          <dt>历史情景</dt><dd>{{ index.get('episode_docs')|num }}</dd>
+        </dl>
+        <details>
+          <summary>索引参数与路径</summary>
+          <p class="mono">{{ index.get('path','') }}</p>
+          <dl class="inspect-dl mono">
+            <dt>切片 chunks</dt><dd>{{ index.get('chunks')|num }}</dd>
+            <dt>向量 embeddings</dt><dd>{{ index.get('embeddings')|num }}</dd>
+            <dt>message_docs</dt><dd>{{ index.get('message_docs')|num }}</dd>
+            <dt>episode_docs</dt><dd>{{ index.get('episode_docs')|num }}</dd>
+            {% for row in index.get('meta',[]) %}<dt>{{ row.key }}</dt><dd>{{ row.value|short(48) }}</dd>{% endfor %}
+          </dl>
+        </details>
+      {% endif %}
+    </section>
+  </div>
+  <section class="panel inspect-space" id="storage" aria-labelledby="storage-label">
+    <div class="inspect-between">
+      <h2 id="storage-label">数据占用</h2>
+      <small>当前文件大小 · 刷新页面更新</small>
+    </div>
+    <div class="inspect-space-body">
+      <div class="inspect-disk">
+        <span>主库所在磁盘</span>
+        {% set disk = storage.get('disk') %}
+        {% if disk %}
+          <strong>{{ disk.free }} <span>可用</span></strong>
+          <progress class="inspect-progress" aria-label="主库所在磁盘已用比例" value="{{ disk.used_percent }}" max="100"></progress>
+          <small>共 {{ disk.total }} · 已用 {{ disk.used_percent }}%</small>
+        {% else %}<strong>暂时无法读取</strong>{% endif %}
+      </div>
+      <dl>
+        {% for row in storage.get('rows', []) %}
+          <div><dt>{{ row.label }}</dt><dd>{{ row.text }}</dd></div>
+        {% endfor %}
+        <div><dt><a href="#backup">已有备份 {{ icon('arrow') }}</a></dt>
+          <dd>{{ backups.get('total_size_text', '—') if not backups.get('error') else '无法读取' }}</dd>
+        </div>
+      </dl>
+    </div>
+    <p class="note">各库包含当前日志和共享内存文件。备份单独统计。其他索引、测试文件和本机其他应用也会占用磁盘空间。</p>
+  </section>
+
+  <section class="panel" id="backup">
+    <div class="inspect-between"><h2>备份状态</h2>
+      {% if files %}<small>共 {{ backups.get('total')|num }} 份 · 合计 {{ backups.get('total_size_text', '—') }} · 最近 {{ files|length }} 个</small>{% endif %}
+    </div>
+    <p class="note">这里按文件列出备份，未校验内容。要保留自定义视图、任务和增量进度，请同时备份管家工作库。</p>
+    {% if backups.get('error') %}
+      <p class="inspect-issue">{{ backups.error }}</p>
+    {% elif not files %}
+      <div class="inspect-empty">{{ icon('stack') }}<h3>还没有备份</h3><p>{{ '备份目录为空。' if backups.get('exists') else '配置中的备份目录尚未创建。' }}</p></div>
+    {% else %}
+      <div class="table-wrap"><table class="data-table" data-sortable>
+        <thead><tr><th>备份文件或目录</th><th>包含内容</th><th>大小</th><th>修改时间</th></tr></thead>
+        <tbody>{% for item in files %}<tr><td>{{ item.name }}</td><td>{{ item.kind }}</td><td>{{ item.size_text }}</td><td>{{ item.mtime|ts }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    {% endif %}
+    <details><summary>怎样备份知识和管家记录</summary>
+      <p>使用默认数据目录时，等管家任务结束，在 Studio 项目目录执行以下命令。每次保存会创建新目录，不清理旧备份。</p>
+      <p class="mono">python -B tools/studio_snapshot.py --save data</p>
+      <p>用输出中的 backup 目录替换下面的路径。验证只读，不会替换当前数据。</p>
+      <p class="mono">python -B tools/studio_snapshot.py --verify "备份目录路径"</p>
+    </details>
+    <details><summary>备份目录</summary><p class="mono">{{ backups.get('dir','') }}</p></details>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+  <script src="/static/ops-refresh.js?v={{ asset_version|default('2') }}" defer></script>
+{% endblock %}

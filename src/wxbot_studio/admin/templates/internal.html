@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block title %}内部功能 · 示例助手 Studio{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/internal.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+<div id="internal-page" class="internal-page">
+  <div class="page-intro internal-intro">
+    <div>
+      <h2 id="internal-title">内部功能</h2>
+      <p>统一管理公开搜索策略、回复后的记忆工作稿与治理注册分析程序。账号与群来自服务端已启用授权；owner 不取自请求。</p>
+    </div>
+    <button type="button" class="btn" id="internal-refresh">刷新当前范围</button>
+  </div>
+  <div id="internal-error" class="callout callout-error" role="alert" hidden></div>
+  <div id="internal-loading" class="empty-state" role="status">正在读取内部功能设置…</div>
+  <div id="internal-live" class="sr-only" aria-live="polite"></div>
+  <div id="internal-work" hidden>
+    <div class="internal-scopebar">
+      <span class="console-small info">当前账号与群</span>
+      <strong id="internal-scope-name">—</strong>
+      <span id="internal-scope-meta" class="internal-muted"></span>
+      <nav class="internal-toc" aria-label="内部功能分区">
+        <a href="#internal-policy">公开搜索策略</a><a href="#internal-model">模型联网兜底</a><a href="#internal-memory">记忆工作稿</a><a href="#internal-programs">注册分析程序</a>
+      </nav>
+    </div>
+
+    <section class="internal-card" id="internal-policy" aria-labelledby="policy-heading">
+      <div class="internal-head">
+        <div><h3 id="policy-heading">公开搜索策略</h3><p>按账号保存、明确授权到群。默认关闭；保存或撤销会递增 version / epoch，旧缓存不再命中。</p></div>
+        <div class="internal-badges"><span id="policy-state" class="console-small">读取中</span><span id="policy-meta" class="internal-muted"></span></div>
+      </div>
+      <div id="policy-message" class="internal-message" role="status" aria-live="polite" hidden></div>
+      <div id="policy-error" class="callout callout-error" role="alert" hidden></div>
+      <form id="policy-form" class="internal-form" autocomplete="off">
+        <label class="internal-switch" for="policy-enabled"><input type="checkbox" id="policy-enabled"> 启用此账号的公开搜索策略</label>
+        <p class="internal-hint">默认关闭。启用时至少选择一个当前已授权群，且有效期（如设置）必须晚于当前时间。字段校验与规范化由 W6 服务端完成。</p>
+        <div class="internal-grid two">
+          <label for="policy-topics">允许主题（每行一个，可留空）<textarea id="policy-topics" rows="3" maxlength="2000" spellcheck="false" placeholder="例如：
+公开科普"></textarea></label>
+          <label for="policy-denied">禁止词（每行一个，可留空）<textarea id="policy-denied" rows="3" maxlength="3000" spellcheck="false"></textarea></label>
+        </div>
+        <fieldset class="internal-fieldset">
+          <legend>配额、时限与缓存</legend>
+          <div class="internal-grid four">
+            <label for="policy-per-turn">每轮最多（1–6）<input type="number" id="policy-per-turn" min="1" max="6" step="1" inputmode="numeric"></label>
+            <label for="policy-daily">每日最多（1–10000）<input type="number" id="policy-daily" min="1" max="10000" step="1" inputmode="numeric"></label>
+            <label for="policy-timeout">单次总时限（毫秒，1000–120000）<input type="number" id="policy-timeout" min="1000" max="120000" step="100" inputmode="numeric"></label>
+            <label for="policy-cache">缓存分钟（0–1440）<input type="number" id="policy-cache" min="0" max="1440" step="1" inputmode="numeric"></label>
+            <label for="policy-max-chars">查询最大字数（8–160）<input type="number" id="policy-max-chars" min="8" max="160" step="1" inputmode="numeric"></label>
+            <label for="policy-expires">有效期至（Unix 秒，0 表示不过期）<input type="number" id="policy-expires" min="0" max="4102444800" step="1" inputmode="numeric"></label>
+          </div>
+        </fieldset>
+        <fieldset class="internal-fieldset" id="policy-rooms-fieldset">
+          <legend>授权群（只显示当前账号已授权且启用的群）</legend>
+          <div id="policy-rooms" class="internal-checkgrid"><span class="internal-muted">读取中…</span></div>
+        </fieldset>
+        <div id="policy-today" class="internal-hint"></div>
+        <label class="internal-confirm" for="policy-confirm"><input type="checkbox" id="policy-confirm"> 我确认按以上授权群与限制保存公开搜索策略；这会递增版本并清理相关缓存。</label>
+        <div class="internal-actions">
+          <button type="submit" class="btn-primary" id="policy-save">保存公开搜索策略</button>
+          <button type="button" class="btn" id="policy-reload">重新读取并放弃编辑</button>
+          <button type="button" class="btn internal-danger" id="policy-revoke">撤销整个账号策略</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="internal-card" id="internal-model" aria-labelledby="model-heading">
+      <div class="internal-head">
+        <div><h3 id="model-heading">模型联网兜底（独立供应链）</h3><p>独立于公开搜索策略，默认关闭。只引用已登记且启用的模型服务名；不保存地址、密钥。</p></div>
+        <div class="internal-badges"><span id="model-state" class="console-small">读取中</span><span id="model-meta" class="internal-muted"></span></div>
+      </div>
+      <div class="callout internal-callout"><strong>能力口径：</strong>unknown＝未知；supported＝配置中声明支持所选协议（<em>不是实测</em>）；unsupported＝配置声明不支持。本页不发起真实网络探测，所有成员“实测：未探测”；未知不会当作支持，也不会自动启用。</div>
+      <div id="model-message" class="internal-message" role="status" aria-live="polite" hidden></div>
+      <div id="model-error" class="callout callout-error" role="alert" hidden></div>
+      <form id="model-form" class="internal-form" autocomplete="off">
+        <div class="internal-grid two">
+          <label class="internal-switch" for="model-enabled"><input type="checkbox" id="model-enabled"> 启用模型联网兜底链</label>
+          <label for="model-total">整条兜底链总时限（毫秒，1000–180000）<input type="number" id="model-total" min="1000" max="180000" step="100" inputmode="numeric"></label>
+        </div>
+        <p class="internal-hint" id="model-services-hint">读取已登记模型服务…</p>
+        <div id="model-members" class="internal-members"></div>
+        <button type="button" class="btn" id="model-add-member">添加成员（最多 6 个）</button>
+        <div class="internal-actions">
+          <button type="submit" class="btn-primary" id="model-save">保存模型兜底配置</button>
+          <button type="button" class="btn" id="model-reload">重新读取并放弃编辑</button>
+        </div>
+        <p class="internal-hint">每个成员可单独“仅记录能力”：只写回该成员在服务端的配置声明，不发送任何探测请求。有其他未保存修改时请先保存整表。</p>
+      </form>
+    </section>
+
+    <section class="internal-card" id="internal-memory" aria-labelledby="memory-heading">
+      <div class="internal-head">
+        <div><h3 id="memory-heading">回复后的记忆工作稿</h3><p>仅由可靠成功回执触发，按账号+群独立开关，默认关闭。结果只到独立工作稿供人工核对，不直接写正式 objects / proposals；只有逐项预览并明确确认后才生成待审提案，批准由人工在收件箱完成。</p></div>
+        <div class="internal-badges"><span id="memory-worker-state" class="console-small">后台状态读取中</span><span id="memory-state" class="console-small">读取中</span><span id="memory-meta" class="internal-muted"></span></div>
+      </div>
+      <div class="callout internal-callout internal-worker-note" id="memory-runtime-note" aria-live="polite"><strong>后台记忆工作者：正在读取实际启停与有限诊断…</strong> 读取后显示 worker 实际状态与独立用量口径。</div>
+      <div id="memory-message" class="internal-message" role="status" aria-live="polite" hidden></div>
+      <div id="memory-error" class="callout callout-error" role="alert" hidden></div>
+      <form id="memory-form" class="internal-form" autocomplete="off">
+        <div class="internal-grid two">
+          <label class="internal-switch" for="memory-enabled"><input type="checkbox" id="memory-enabled"> 启用本群成功事件记忆工作稿</label>
+          <div class="internal-inline-actions">
+            <button type="button" class="btn" id="memory-pause">暂停后续处理</button>
+            <button type="button" class="btn" id="memory-resume">恢复处理</button>
+          </div>
+        </div>
+        <p class="internal-hint" id="memory-channel-hint">两阶段模型链仅可选择已登记且启用的服务；模型 ID 与超时按 W7 normalize 校验。</p>
+        <label for="memory-rules">记忆规则（1–4000 字）<textarea id="memory-rules" rows="4" maxlength="4000"></textarea></label>
+        <fieldset class="internal-fieldset">
+          <legend>提示参数（按 W7 安全字段）</legend>
+          <div class="internal-grid four">
+            <label for="memory-temperature">温度（0–2）<input type="number" id="memory-temperature" min="0" max="2" step="0.1" inputmode="decimal"></label>
+            <label for="memory-max-output">最大输出 tokens（64–8192）<input type="number" id="memory-max-output" min="64" max="8192" step="1" inputmode="numeric"></label>
+            <label for="memory-context">上下文消息数（1–50）<input type="number" id="memory-context" min="1" max="50" step="1" inputmode="numeric"></label>
+            <label for="memory-max-items">最多候选（1–8）<input type="number" id="memory-max-items" min="1" max="8" step="1" inputmode="numeric"></label>
+            <label for="memory-max-evidence">每条最多证据（1–8）<input type="number" id="memory-max-evidence" min="1" max="8" step="1" inputmode="numeric"></label>
+          </div>
+          <div class="internal-grid two">
+            <label for="memory-judge-prompt">judge 阶段补充提示（≤2000 字）<textarea id="memory-judge-prompt" rows="2" maxlength="2000"></textarea></label>
+            <label for="memory-draft-prompt">draft 阶段补充提示（≤2000 字）<textarea id="memory-draft-prompt" rows="2" maxlength="2000"></textarea></label>
+          </div>
+        </fieldset>
+        <fieldset class="internal-fieldset">
+          <legend>两阶段模型链（judge → draft，每阶段 1–5 个位置，按顺序尝试）</legend>
+          <div class="internal-chain-block"><div class="internal-chain-head"><strong>judge 阶段</strong><button type="button" class="btn" id="memory-add-judge">添加 judge 位置</button></div><div id="memory-judge-chain" class="internal-members"></div></div>
+          <div class="internal-chain-block"><div class="internal-chain-head"><strong>draft 阶段</strong><button type="button" class="btn" id="memory-add-draft">添加 draft 位置</button></div><div id="memory-draft-chain" class="internal-members"></div></div>
+        </fieldset>
+        <div class="internal-actions">
+          <button type="submit" class="btn-primary" id="memory-save">保存本群记忆工作稿设置</button>
+          <button type="button" class="btn" id="memory-reload">重新读取并放弃编辑</button>
+        </div>
+      </form>
+      <div class="internal-memory-lists">
+        <div class="internal-subhead"><h4>最近确认事件</h4><span id="memory-counts" class="internal-muted"></span></div>
+        <div id="memory-events" class="internal-list"></div>
+        <h4>最近任务</h4>
+        <div id="memory-jobs" class="internal-list"></div>
+        <div class="internal-subhead"><h4>最近工作稿</h4><span class="internal-muted">只读查看；覆盖保留原稿并记录原因</span></div>
+        <div id="memory-drafts" class="internal-list"></div>
+        <p class="internal-hint" id="memory-review-explainer">工作稿仅供人工核对：单击只读查看不会送审；选择一项后先只读预览，核对变更、来源摘录、正反例试查结果与未评分原因。只有试查已评分（review_ready）且逐项确认后，才将该项生成待审提案；批准只能在收件箱由人工另行完成，本页不提供直接批准或改稿送审。</p>
+        <section id="memory-draft-reader" class="internal-draft-reader" aria-labelledby="memory-draft-title" hidden>
+          <div class="internal-subhead"><h3 id="memory-draft-title">只读工作稿与证据来源</h3><button type="button" class="btn" id="memory-draft-close">关闭只读稿</button></div>
+          <p class="internal-hint" id="memory-draft-notice">只读工作稿，逐项关联状态以服务端审批结果为准；查看不会送审。</p>
+          <p class="internal-draft-meta" id="memory-draft-meta"></p>
+          <div id="memory-draft-items" class="internal-list" aria-live="polite"></div>
+          <div id="memory-review-panel" class="internal-review-panel" hidden>
+            <div class="internal-subhead"><h4 id="memory-review-heading">逐项预览与核对</h4><span id="memory-review-ready" class="internal-tag" hidden></span></div>
+            <div id="memory-review-result" class="internal-review-result" aria-live="polite"></div>
+            <div id="memory-review-outcome" class="internal-review-outcome" role="status" hidden></div>
+            <div id="memory-review-actions" class="internal-review-actions" hidden>
+              <label class="internal-confirm" for="memory-review-confirm"><input type="checkbox" id="memory-review-confirm" disabled> <span id="memory-review-confirm-text">我已逐项核对上述预览中的变更、来源摘录与正反例试查结果，确认仅将本项送审生成待审提案；批准另在收件箱人工进行。</span></label>
+              <div class="internal-actions"><button type="button" class="btn-primary" id="memory-review-submit" disabled>确认送审此条</button><span class="internal-hint" id="memory-review-hint"></span></div>
+            </div>
+          </div>
+          <h4 class="internal-draft-raw-title">只读工作稿原始数据</h4>
+          <pre id="memory-draft-pre" tabindex="0"></pre>
+        </section>
+        <details class="internal-details"><summary>最近操作审计</summary><div id="memory-audit" class="internal-list"></div></details>
+      </div>
+    </section>
+
+    <section class="internal-card" id="internal-programs" aria-labelledby="programs-heading">
+      <div class="internal-head">
+        <div><h3 id="programs-heading">治理注册分析程序</h3><p>仅运行受信任的内置只读程序。显式提交 JSON 输入后，由 ProgramExecutor 在独立子进程与本次隔离临时目录中真实执行；不写正式库、不触发模型。</p></div>
+        <button type="button" class="btn" id="programs-reload">重新读取注册表与探测</button>
+      </div>
+      <div id="programs-message" class="internal-message" role="status" aria-live="polite" hidden></div>
+      <div id="programs-error" class="callout callout-error" role="alert" hidden></div>
+      <div id="programs-list" class="internal-programs"></div>
+      <form id="program-form" class="internal-form" autocomplete="off">
+        <div class="internal-grid two">
+          <label for="program-select">选择已注册分析程序<select id="program-select"></select></label>
+          <div class="internal-program-picked" id="program-summary" aria-live="polite">—</div>
+        </div>
+        <label for="program-input">程序输入 JSON（仅合成或已脱敏只读数据）<textarea id="program-input" rows="8" spellcheck="false" placeholder="{}"></textarea></label>
+        <p class="internal-hint" id="program-hint">输入来自操作者显式提交。禁止路径、URL、命令、凭据类字段；输入/输出/时间/产物上限与 stdout/stderr 脱敏由执行器强制。请勿粘贴密钥或真实私密聊天。</p>
+        <label class="internal-confirm" for="program-confirm"><input type="checkbox" id="program-confirm"> 我确认输入为合成或已脱敏的只读数据，并知悉本页不会自动写正式数据或调用模型。</label>
+        <div class="internal-actions"><button type="submit" class="btn-primary" id="program-run">运行注册程序</button><button type="button" class="btn" id="program-clear">清空结果与输入</button></div>
+      </form>
+      <div id="program-result" class="internal-result" aria-live="polite" hidden></div>
+      <section class="internal-isolation" aria-labelledby="isolation-heading">
+        <h3 id="isolation-heading">临时脚本隔离探测</h3>
+        <p id="isolation-statement" class="internal-blocker">当前环境阻塞，不执行任意临时脚本。</p>
+        <p id="isolation-meta" class="internal-hint"></p>
+        <div id="isolation-checks" class="internal-checks"></div>
+        <p class="internal-hint">普通 subprocess、临时目录、清空环境变量或超时都不等于安全隔离。本页不提供绕过或宿主机执行临时脚本的按钮；注册分析程序仍可独立使用。</p>
+      </section>
+    </section>
+  </div>
+</div>
+<div class="console-toast" hidden role="status"></div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/console.js?v={{ asset_version }}"></script>
+<script src="/static/internal.js?v={{ asset_version }}"></script>
+{% endblock %}

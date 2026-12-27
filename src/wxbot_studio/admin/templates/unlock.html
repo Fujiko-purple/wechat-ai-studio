@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>进入工作台 · 示例助手 Studio</title>
+  <link rel="stylesheet" href="/static/unlock.css?v={{ asset_version|default('2') }}">
+</head>
+<body>
+{% include "_symbols.html" %}
+<main>
+  <svg class="logo" aria-hidden="true" viewBox="0 0 220 160"><use href="#whale"/></svg>
+  <h1>示例助手 <span>Studio</span></h1>
+  {% if required %}
+  <p>输入访问令牌，进入管理工作区。</p>
+  <form method="post" action="/unlock" autocomplete="off">
+    <label for="access_token">访问令牌</label>
+    <input id="access_token" type="password" name="access_token" required autofocus autocomplete="off" spellcheck="false">
+    {% if error %}<div role="alert">{{ error }}</div>{% endif %}
+    <button type="submit">解锁工作台</button>
+  </form>
+  {% else %}
+  <p>当前仅允许本机访问，无需输入令牌。</p>
+  <a href="/studio">进入工作台</a>
+  {% endif %}
+</main>
+</body>
+</html>

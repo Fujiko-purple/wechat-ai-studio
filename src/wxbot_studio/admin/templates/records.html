@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}字段与记录 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/records.css?v={{ asset_version|default('2') }}">{% endblock %}
+{% block content %}
+<div class="records-app" id="records-app" data-initial-record="{{ initial_record_id|default('') }}">
+  <div class="page-intro records-intro">
+    <div>
+      <h2>字段与记录 <small id="records-scope-note">正在加载账号与群…</small></h2>
+      <p>字段模板保存不可变版本；通用记录按绑定的模板版本填写和检索。发布、修改与归档都生成待审提案，需到收件箱人工批准。</p>
+    </div>
+    <a class="btn" href="/inbox">{{ icon("inbox") }} 去收件箱审核</a>
+  </div>
+  <div class="records-scopebar panel">
+    <label for="records-scope">账号与群</label>
+    <select id="records-scope" aria-label="选择账号和群" disabled></select>
+    <span id="records-schema-state" class="muted"></span>
+    <span class="records-spacer"></span>
+    <a href="/inbox?view=pending" class="text-link" id="records-pending-link">待审提案</a>
+  </div>
+  <div id="records-flash" class="callout records-flash" role="status" aria-live="polite" hidden></div>
+  <div class="records-tabs" role="tablist" aria-label="字段与记录分区">
+    <button type="button" role="tab" class="records-tab is-active" data-tab="records" aria-selected="true">通用记录</button>
+    <button type="button" role="tab" class="records-tab" data-tab="templates" aria-selected="false">字段模板</button>
+    <button type="button" role="tab" class="records-tab" data-tab="classes" aria-selected="false">分类合并与拆分</button>
+    <button type="button" role="tab" class="records-tab" data-tab="pending" aria-selected="false">本范围待审提案</button>
+  </div>
+
+  <section class="records-panel" id="panel-records" role="tabpanel">
+    <div class="records-toolbar">
+      <label class="records-search">{{ icon("search") }}<input id="record-search" type="search" maxlength="100" placeholder="按标题、摘要或字段值筛选记录" aria-label="筛选记录"></label>
+      <select id="record-status-filter" aria-label="记录状态筛选"><option value="">全部状态</option><option value="active">有效</option><option value="archived">已归档</option></select>
+      <span class="records-spacer"></span>
+      <button type="button" class="btn btn-primary" id="record-new" disabled>新建记录提案</button>
+    </div>
+    <div class="records-split">
+      <div class="records-list pane" id="record-list" aria-live="polite"><p class="muted">正在加载记录…</p></div>
+      <div class="records-detail pane" id="record-detail"><div class="records-empty"><p>从左侧选择一条记录查看按模板字段生成的详情。</p><p class="muted">未知模板版本或损坏值会明确提示并只读显示，不会当作正常记录编辑。</p></div></div>
+    </div>
+  </section>
+
+  <section class="records-panel" id="panel-templates" role="tabpanel" hidden>
+    <div class="records-toolbar">
+      <h3>字段模板</h3><span class="muted">模板只属于当前账号和群；发布新版本不影响旧记录。</span>
+      <span class="records-spacer"></span>
+      <button type="button" class="btn" id="template-new">新建模板提案</button>
+    </div>
+    <div class="records-split">
+      <div class="pane" id="template-list" aria-live="polite"></div>
+      <div class="pane" id="template-editor">
+        <h3 id="template-editor-title">模板编辑</h3>
+        <div id="template-meta" class="muted"></div>
+        <div id="template-builder" class="records-builder" aria-label="模板普通编辑">
+          <div class="records-form-grid">
+            <label for="template-name-input">模板名称</label>
+            <input id="template-name-input" type="text" maxlength="80" autocomplete="off">
+            <label for="template-description-input">模板说明</label>
+            <textarea id="template-description-input" rows="2" maxlength="1000"></textarea>
+          </div>
+          <div class="records-builder-head"><h4>字段</h4><button type="button" class="btn" id="template-add-field">添加字段</button></div>
+          <div id="template-builder-fields" class="records-builder-fields"></div>
+          <div id="template-builder-note" class="muted" aria-live="polite"></div>
+          <div id="template-field-warning" class="callout notice records-field-warning" role="alert" hidden></div>
+        </div>
+        <details id="template-json-advanced" class="records-advanced">
+          <summary>高级：直接编辑模板 JSON</summary>
+          <label for="template-definition">模板定义（JSON，严格 schema v1，只接受注册字段类型；普通编辑会自动同步到这里）</label>
+          <textarea id="template-definition" class="records-code" rows="18" spellcheck="false" aria-describedby="template-schema-help"></textarea>
+          <p id="template-schema-help" class="muted">允许字段类型：text / number / boolean / datetime / enum / object_ref / list。list 必须给 item_type（标量类型）和 max_items；不接受嵌套对象、表达式、SQL 或脚本。未知或未来字段键会保留，不会被普通编辑丢弃。</p>
+        </details>
+        <label for="template-rationale">提案理由</label>
+        <input id="template-rationale" type="text" maxlength="500" placeholder="说明为什么新建版本或停用模板">
+        <div class="records-actions">
+          <button type="button" class="btn btn-primary" id="template-preview">预览发布影响</button>
+          <button type="button" class="btn" id="template-submit" disabled>提交发布提案</button>
+          <button type="button" class="btn" id="template-retire" hidden>停用模板</button>
+          <button type="button" class="btn" id="template-history-btn" hidden>刷新历史</button>
+        </div>
+        <div id="template-preview-result" class="records-preview" hidden></div>
+        <h4>不可变版本历史</h4>
+        <div id="template-history" class="records-history"><p class="muted">选择一个已有模板查看历史版本。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="records-panel" id="panel-classes" role="tabpanel" hidden>
+    <div class="records-callout notice">分类合并与拆分只追加版本、停用/新增类身份并记录血缘；不会自动移动知识对象、成员、别名、原文或手选引用。每次操作都是一个待审提案。</div>
+    <div class="records-split">
+      <div class="pane">
+        <h3>合并分类</h3>
+        <label for="merge-target">保留的目标分类</label>
+        <select id="merge-target" aria-label="合并保留的目标分类"></select>
+        <fieldset><legend>并入目标并停用的来源分类</legend><div id="merge-sources" class="records-checks"></div></fieldset>
+        <h4><label for="merge-definition">合并后的目标定义</label></h4>
+        <p class="muted">用普通控件填写名称、边界、别称、补查词与匹配条件；留空点预览会生成只继承别称与补查词的建议稿，需核对确认。</p>
+        <div id="merge-builder" class="records-class-builder" data-class-builder="merge"></div>
+        <details id="merge-json-advanced" class="records-advanced">
+          <summary>高级：直接编辑合并定义 JSON</summary>
+          <textarea id="merge-definition" class="records-code" rows="9" spellcheck="false" aria-label="合并后的目标定义 JSON"></textarea>
+        </details>
+        <label for="merge-rationale">提案理由</label>
+        <input id="merge-rationale" type="text" maxlength="500" placeholder="说明合并目的及来源类去留">
+        <div class="records-actions"><button type="button" class="btn btn-primary" id="merge-preview">预览合并影响</button><button type="button" class="btn" id="merge-submit" disabled>提交合并提案</button></div>
+        <div id="merge-result" class="records-preview" hidden></div>
+      </div>
+      <div class="pane">
+        <h3>拆分分类</h3>
+        <label for="split-source">源分类（只列当前启用的类）</label>
+        <select id="split-source" aria-label="拆分来源分类"></select>
+        <label for="split-source-status">拆分后源分类状态</label>
+        <select id="split-source-status"><option value="retired">停用（保留历史与血缘）</option><option value="active">保持启用（使用下方编辑后的源定义）</option></select>
+        <h4><label for="split-source-definition">拆分后的源分类定义</label></h4>
+        <div id="split-source-builder" class="records-class-builder" data-class-builder="split-source"></div>
+        <div class="records-builder-head"><h4>拆分出的新分类</h4><button type="button" class="btn" id="split-add-class">新增拆分分类</button></div>
+        <p class="muted">1–8 个新分类各自获得稳定 class_id；下面每个普通控件对应一个。</p>
+        <div id="split-new-builders" class="records-builder-fields"></div>
+        <details id="split-json-advanced" class="records-advanced">
+          <summary>高级：直接编辑拆分定义 JSON</summary>
+          <label for="split-source-definition">拆分后的源分类定义 JSON</label>
+          <textarea id="split-source-definition" class="records-code" rows="7" spellcheck="false"></textarea>
+          <label for="split-new-definitions">拆分出的新分类定义数组 JSON（1–8 个）</label>
+          <textarea id="split-new-definitions" class="records-code" rows="8" spellcheck="false"></textarea>
+        </details>
+        <label for="split-rationale">提案理由</label>
+        <input id="split-rationale" type="text" maxlength="500" placeholder="说明为什么需要拆成多个类">
+        <div class="records-actions"><button type="button" class="btn btn-primary" id="split-preview">预览拆分影响</button><button type="button" class="btn" id="split-submit" disabled>提交拆分提案</button></div>
+        <div id="split-result" class="records-preview" hidden></div>
+      </div>
+    </div>
+    <div class="records-history-view">
+      <h3>分类版本历史与血缘</h3>
+      <div class="records-actions"><select id="history-class" aria-label="选择查看历史的分类"></select><button type="button" class="btn" id="class-history-btn">查看历史</button></div>
+      <div id="class-history" class="records-history"><p class="muted">选择分类查看全部版本与合并/拆分血缘。</p></div>
+    </div>
+  </section>
+
+  <section class="records-panel" id="panel-pending" role="tabpanel" hidden>
+    <h3>本账号/群相关的待审提案</h3>
+    <div id="pending-list" class="records-history"></div>
+    <p class="muted">所有批准都在 <a href="/inbox" class="text-link">待审核</a> 完成；本页不直接写入正式记录或模板。</p>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/records.js?v={{ asset_version|default('2') }}" defer></script>{% endblock %}

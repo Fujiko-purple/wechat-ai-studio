@@ -1,0 +1,237 @@
+{
+  "model": "cn:deepseek-v4.1-flash",
+  "fixture": "9b08924658f5e831d3dcfbedd93182a80f9130ca8b628c26157a106127ca34ca",
+  "rows": [
+    {
+      "id": "H01",
+      "count": 100,
+      "calls": [
+        {
+          "input": "0008cbcf3743acb26a3e09ef4a0760d4307b0e27d5d02f03caf3ab9aff36da7a",
+          "purpose": "router",
+          "answer": "{\"intent\":\"work_chapter_lookup\",\"standalone_query\":\"湖灯会上一轮（第五轮）的灯阵是什么颜色？\",\"target_types\":[\"work\",\"chapter\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"湖灯会第五轮\",\"work_title\":\"湖灯会\",\"chapter_order\":5,\"question\":\"湖灯会第五轮灯阵的颜色\",\"sources\":[\"chapter\",\"message\"],\"edition\":null}],\"need_web\":false,\"reason_code\":\"prior_round_color\"}",
+          "usage": {
+            "prompt_tokens": 2016,
+            "completion_tokens": 113
+          }
+        },
+        {
+          "input": "24b820822498345140b03c296febeefa94363a4fde5989fe4a2733aa24592983",
+          "purpose": "reply",
+          "answer": "上轮是第五轮，灯阵颜色是冰蓝。",
+          "usage": {
+            "prompt_tokens": 2255,
+            "completion_tokens": 170
+          }
+        }
+      ],
+      "raw": [
+        "later-light",
+        "new-light",
+        "old-light"
+      ],
+      "assets": 3,
+      "degraded": false,
+      "selected": [
+        "later-light",
+        "new-light",
+        "old-light"
+      ],
+      "missing": [],
+      "unwanted": [
+        "later-light",
+        "old-light"
+      ],
+      "evidence": false,
+      "phrase_hit": true
+    },
+    {
+      "id": "H02",
+      "count": 150,
+      "calls": [
+        {
+          "input": "08a615bb765fdd7a3187a2ccf7684a1eb0724c8d05836cb4ebfeef77f3d25b33",
+          "purpose": "router",
+          "answer": "{\"intent\":\"lookup_group_message\",\"standalone_query\":\"看雪动画片尾曲联系录音棚/场地一事中，谁应下了帮忙，并说出他当时自称的名字\",\"needs\":[{\"key\":\"n1\",\"subject\":\"看雪动画片尾曲联系场地\",\"question\":\"谁应下了帮片尾曲联系场地，且其本人在群里当时用什么名字自称\",\"sources\":[\"message\"],\"edition\":null,\"work_title\":null,\"chapter_order\":null,\"public_query\":null,\"time_from_ms\":null,\"time_to_ms\":null}],\"target_types\":[\"member\"],\"filters\":{},\"need_web\":false,\"reason_code\":\"group_fact_lookup\",\"confidence\":0.6,\"route\":\"l1_router\"}",
+          "usage": {
+            "prompt_tokens": 1961,
+            "completion_tokens": 162
+          }
+        },
+        {
+          "input": "e8c3d2d157e73f096dc09109c89144728262105a4e5bfc090457f145ee3d9ae3",
+          "purpose": "reply",
+          "answer": "茶壶应下了联系录音棚，他当时说自己叫“小笛”。",
+          "usage": {
+            "prompt_tokens": 3153,
+            "completion_tokens": 196
+          }
+        }
+      ],
+      "raw": [
+        "sail",
+        "sail-answer",
+        "sail-cafe"
+      ],
+      "assets": 2,
+      "degraded": false,
+      "selected": [
+        "sail",
+        "sail-answer"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "H03",
+      "count": 200,
+      "calls": [
+        {
+          "input": "ec8f4fc0782192f18aae9049062ac07d24364569e13619205554b7742a7e1053",
+          "purpose": "router",
+          "answer": "{\"intent\":\"venue_confirmation\",\"standalone_query\":\"梧桐社的年末聚餐原来提议在清泉巷，最后订到了吗？最终在哪里吃？\",\"needs\":[{\"key\":\"n1\",\"subject\":\"梧桐社年末聚餐\",\"question\":\"原来提议的清泉巷是否订到了？最终聚餐地点在哪里？\",\"sources\":[\"message\"],\"edition\":null}],\"need_web\":false,\"reason_code\":\"venue_change_check\"}",
+          "usage": {
+            "prompt_tokens": 2058,
+            "completion_tokens": 93
+          }
+        },
+        {
+          "input": "89b13f7e7eb18059d64c05d096135e23126bf1dee62ffc39d7859f4f0df5535f",
+          "purpose": "reply",
+          "answer": "原来提议的清泉巷没订到，那家已经订不上了；最后定在**白鹭码头**，具体位置发在群公告里了。",
+          "usage": {
+            "prompt_tokens": 4041,
+            "completion_tokens": 226
+          }
+        }
+      ],
+      "raw": [
+        "join",
+        "leave",
+        "other-invite"
+      ],
+      "assets": 2,
+      "degraded": false,
+      "selected": [
+        "join",
+        "leave"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "H04",
+      "count": 100,
+      "calls": [
+        {
+          "input": "b84b599edb4414fff5dd1291510e105ac5a5adb5bef1792e0617faabbcc979bf",
+          "purpose": "router",
+          "answer": "{\"intent\":\"work_chapter_quote\",\"standalone_query\":\"《潮炉》第十一章中，静禾打着灯在门框底下照见了什么？请贴原话。\",\"target_types\":[\"work\",\"chapter\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"《潮炉》第十一章 静禾打灯照门框\",\"work_title\":\"潮炉\",\"chapter_order\":11,\"question\":\"静禾打着灯在门框底下照见了什么，贴原句\",\"sources\":[\"chapter\"],\"edition\":null}],\"need_web\":false,\"reason_code\":\"explicit_work_chapter_quote\"}",
+          "usage": {
+            "prompt_tokens": 2442,
+            "completion_tokens": 141
+          }
+        },
+        {
+          "input": "4fc761359ff600db80c8918f381b9523d188f80536bdcd972c9ff9e04d7fdfd0",
+          "purpose": "reply",
+          "answer": "照见的是门框底下的九枚刻痕。原话：\n\n> 静禾举着那盏油灯，照出了门框底下的九枚刻痕。",
+          "usage": {
+            "prompt_tokens": 2286,
+            "completion_tokens": 189
+          }
+        }
+      ],
+      "raw": [
+        "mist-late"
+      ],
+      "assets": 1,
+      "degraded": false,
+      "selected": [
+        "mist-late"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "H05",
+      "count": 150,
+      "calls": [
+        {
+          "input": "7dabb897365f1ce6bdfd513a49c364b873bcc36aae0923382e7908efc6ad575b",
+          "purpose": "router",
+          "answer": "{\"intent\":\"version_default_sound_lookup\",\"standalone_query\":\"微光补丁 2.3 里的默认提示音是什么？\",\"needs\":[{\"key\":\"n1\",\"subject\":\"微光补丁 2.3\",\"question\":\"微光补丁 2.3 的默认提示音是什么\",\"sources\":[\"message\"],\"edition\":\"2.3\"}],\"need_web\":false,\"reason_code\":\"explicit_version_detail\"}",
+          "usage": {
+            "prompt_tokens": 1998,
+            "completion_tokens": 98
+          }
+        },
+        {
+          "input": "2f33b9a89669d753734772b42f049be44df712d06420bbe94b4bb994ca1ffea4",
+          "purpose": "reply",
+          "answer": "按群里记录，微光补丁 2.3 的默认提示音是**木鱼**。",
+          "usage": {
+            "prompt_tokens": 3101,
+            "completion_tokens": 189
+          }
+        }
+      ],
+      "raw": [
+        "audio-new",
+        "audio-old"
+      ],
+      "assets": 1,
+      "degraded": false,
+      "selected": [
+        "audio-old"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    },
+    {
+      "id": "H06",
+      "count": 200,
+      "calls": [
+        {
+          "input": "529affdc1ac5ca568399536eb29cf19181ee5664b0be42c113fc13a954fa3d35",
+          "purpose": "router",
+          "answer": "{\"intent\":\"verify_key_found\",\"standalone_query\":\"南巷快闪的仓库钥匙确定找到了吗？\",\"target_types\":[\"message\"],\"filters\":{},\"needs\":[{\"key\":\"n1\",\"subject\":\"南巷快闪仓库钥匙\",\"question\":\"仓库钥匙是否已经找到，谁确认找到了，在哪里找到\",\"sources\":[\"message\"],\"edition\":null}],\"need_web\":false,\"reason_code\":\"unverified_claim_needs_message_check\"}",
+          "usage": {
+            "prompt_tokens": 1979,
+            "completion_tokens": 102
+          }
+        },
+        {
+          "input": "288ddbea521b8f4f7f3f91c7a26d6f86b13237968634b7617698c33a9fbb25cc",
+          "purpose": "reply",
+          "answer": "没确认。只能看到阿暖问过“南巷快闪的仓库钥匙找到了吗”，后面没有明确回复说到没找到；云朵刚才也说不确定谁回过这事。",
+          "usage": {
+            "prompt_tokens": 3992,
+            "completion_tokens": 144
+          }
+        }
+      ],
+      "raw": [
+        "meeting",
+        "unrelated-late"
+      ],
+      "assets": 1,
+      "degraded": false,
+      "selected": [
+        "meeting"
+      ],
+      "missing": [],
+      "unwanted": [],
+      "evidence": true,
+      "phrase_hit": true
+    }
+  ]
+}

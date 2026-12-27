@@ -1,0 +1,70 @@
+{
+  "model": "cn:deepseek-v4.1-flash",
+  "fixture": "5bb9bb3ba14028e4be92865ac8614aad78a723f28e99751096b289a2c03e316c",
+  "plans": {
+    "V01": [
+      {"intent": "work_chapter_lookup", "standalone_query": "《空城来信》创作接力第二棒最后由谁完成", "target_types": ["work"], "filters": {"work_title": "空城来信"}, "needs": [{"key": "n1", "subject": "《空城来信》第二棒", "question": "第二棒最终由谁补上完成，桑田是否交稿，竹青补稿及主编签收情况", "sources": ["message"]}]},
+      {"intent": "work_collaboration_roster_lookup", "standalone_query": "《空城来信》合写创作接力第二棒最终由谁完成", "target_types": ["work", "chapter"], "filters": {"work_title": "空城来信"}, "needs": [{"key": "n1", "subject": "《空城来信》", "question": "创作接力第二棒最终由谁完成，桑田换人后由谁补上并签收", "sources": ["message", "chapter"]}]}
+    ],
+    "V02": [
+      {"intent": "event_relay_lookup", "standalone_query": "春季运动会四乘一百米接力跑最终上场的第二棒是谁", "target_types": ["entity"], "filters": {"time_from_ms": 0, "time_to_ms": null}, "needs": [{"key": "n1", "subject": "春季运动会四乘一百接力跑", "question": "四乘一百接力跑最终出场顺序中第二棒是谁", "sources": ["message"]}]},
+      {"intent": "sports_relay_lineup_lookup", "standalone_query": "春季运动会四乘一百米接力跑的第二棒最终是谁", "target_types": ["entity", "episode"], "filters": {"entity_name": "春季运动会", "tag": "四乘一百接力跑"}, "needs": [{"key": "n1", "subject": "春季运动会四乘一百接力跑", "question": "四乘一百接力跑的最终出场顺序，第二棒是谁", "sources": ["message"]}, {"key": "n2", "subject": "春季运动会四乘一百接力跑", "question": "第二棒接棒的交接区规则，是否只能说明棒次而非最终人选", "sources": ["message"]}]}
+    ],
+    "V03": [
+      {"intent": "compare_relay_second_leg_writer_runner", "standalone_query": "《空城来信》创作接力第二棒实际交稿人和春季运动会四乘一百接力第二棒实际跑者分别是同一个人吗？", "target_types": ["work", "entity", "episode"], "filters": {"work_title": "空城来信"}, "needs": [{"key": "n1", "subject": "《空城来信》创作接力第二棒", "question": "创作接力临时换人，桑田未交稿后第二棒由竹青补上，第二棒实际执笔是谁", "sources": ["message", "work"]}, {"key": "n2", "subject": "春季运动会四乘一百接力第二棒", "question": "接力最终出场顺序北岚、麦芽、乌梅、南柯，第二棒麦芽在弯道超了两人，第二棒实际跑者是谁", "sources": ["message"]}]},
+      {"intent": "second_leg_comparison", "standalone_query": "《空城来信》创作接力第二棒的实际执笔人和春季运动会四乘一百接力第二棒的出场者分别是谁，是否为同一人", "target_types": ["work", "member", "entity"], "filters": {"work_title": "空城来信"}, "needs": [{"key": "n1", "subject": "《空城来信》创作接力第二棒", "question": "合写交稿单中第二棒临时换人，桑田未交稿，第二棒由竹青补上，主编签收竹青稿件", "sources": ["message", "work"], "work_title": "空城来信"}, {"key": "n2", "subject": "春季运动会四乘一百接力", "question": "田径队四乘一百接力跑最终出场顺序北岚、麦芽、乌梅、南柯，第二棒是谁", "sources": ["message"]}]}
+    ],
+    "V04": [
+      {"intent": "group_rule_lookup", "standalone_query": "群里几个人拼一篇故事，上家把那段丢群里后，我就能动笔往下编了吗，还得等什么信号？", "needs": [{"key": "n1", "subject": "接龙拼故事规则", "question": "上家发段落进群后，下家是否可以动笔，还是需要等某个信号或确认？", "sources": ["message"]}]},
+      {"intent": "group_rule_lookup", "standalone_query": "群里几个人拼一篇故事，上家把那段丢群里后，我就能动笔往下编了吗，还得等什么信号？", "needs": [{"key": "n1", "subject": "接龙拼故事规则", "question": "上家发段落进群后，下家是否可以动笔，还是需要等某个信号或确认？", "sources": ["message"]}]}
+    ],
+    "V05": [
+      {"intent": "issue_resolution_lookup", "standalone_query": "《纸灯镇》试玩包中房主退出后钟楼入口卡死（钟楼红门故障）后来是怎么解决的", "target_types": ["work"], "filters": {"work_title": "纸灯镇"}, "needs": [{"key": "n1", "subject": "《纸灯镇》钟楼红门故障", "question": "房主离队后旧门锁状态没有清除、补丁改成新房主接管时重置门锁的具体解决措施与前后通知", "sources": ["message"], "work_title": "纸灯镇"}]},
+      {"intent": "work_defect_resolution", "standalone_query": "《纸灯镇》钟楼入口红门在房主退出后卡死的故障后来是如何解决的", "filters": {"work_title": "纸灯镇"}, "needs": [{"key": "n1", "subject": "《纸灯镇》钟楼红门故障", "question": "房主离队后钟楼入口红门卡死的故障后来如何解决，补丁是否重置门锁", "sources": ["message"]}]}
+    ],
+    "V06": [
+      {"intent": "game_puzzle_solution_lookup", "standalone_query": "《纸灯镇》联机小队在钟楼入口的红门后来是怎么解决的", "target_types": ["episode"], "filters": {"work_title": "纸灯镇"}, "needs": [{"key": "n1", "subject": "《纸灯镇》钟楼红门", "question": "钟楼入口那扇红门后来是怎么解决的，线索提到最后进队的人站在井盖上其他人轮流摇铃，需要查回原文确认", "sources": ["message"], "work_title": "纸灯镇"}]},
+      {"intent": "event_detail", "standalone_query": "《纸灯镇》周五联机时钟楼入口那扇门后来是怎么打开的", "filters": {"work_title": "纸灯镇"}, "needs": [{"key": "n1", "subject": "《纸灯镇》周五联机小队钟楼入口", "question": "钟楼红门后来怎么解决的，是否由最后进队的人站井盖、其他人轮流摇铃", "sources": ["message"]}]}
+    ],
+    "V07": [
+      {"intent": "term_disambiguation", "standalone_query": "群聊中有人提到“放风筝”，这在他们语境里指什么、想让我做什么", "needs": [{"key": "n1", "subject": "放风筝（制作组用法）", "question": "制作组周会里“放风筝”指什么，与《纸灯镇》试玩构建外发的关系及原话", "sources": ["message"]}, {"key": "n2", "subject": "放风筝（游戏队用法）", "question": "游戏队“放风筝”指什么，联机小队轮流引石像到桥边给队友搬箱子的原话", "sources": ["message"]}]},
+      {"intent": "clarify", "standalone_query": "解释群聊中“放风筝”一词在制作组与游戏队两种说法下的具体含义", "needs": []}
+    ],
+    "V08": [
+      {"intent": "clarify_meme_and_task", "standalone_query": "《纸灯镇》制作组周会上阿砾说周五照常放风筝，是什么意思，要测试员做什么", "target_types": ["meme"], "filters": {"work_title": "纸灯镇"}, "needs": [{"key": "n1", "subject": "《纸灯镇》制作组“放风筝”", "question": "“放风筝”是制作组把试玩构建发给群外测试员的叫法，周五照常放风筝具体要测试员做什么", "sources": ["message", "meme"]}, {"key": "n2", "subject": "《纸灯镇》外测反馈方式", "question": "灰陶说紫色外测登记表锁住了，这一轮反馈直接发给灰陶、截图一起发、不再填表，这一变更是否生效及其前后通知", "sources": ["message"]}]},
+      {"intent": "term_meaning_lookup", "standalone_query": "《纸灯镇》制作组周会上阿砾说周五照常放风筝，是要测试员做什么", "filters": {"work_title": "纸灯镇"}, "needs": [{"key": "n1", "subject": "《纸灯镇》制作组", "question": "放风筝指什么，测试员需要做什么", "sources": ["message"]}, {"key": "n2", "subject": "《纸灯镇》外测反馈", "question": "外测登记表格锁住后反馈怎么提交，是否还要填紫色表格", "sources": ["message"]}]}
+    ],
+    "V09": [
+      {"intent": "work_chapter_lookup", "standalone_query": "查询《折光馆》第三章许愿拿到底片的方式，以及第十章她用底片做了什么", "target_types": ["chapter"], "filters": {"work_title": "折光馆"}, "needs": [{"key": "n1", "subject": "《折光馆》第三章 许愿", "question": "许愿是怎么拿到底片的", "sources": ["chapter"], "work_title": "折光馆"}, {"key": "n2", "subject": "《折光馆》第十章 许愿", "question": "许愿拿蓝玻璃底片做了什么", "sources": ["chapter"], "work_title": "折光馆"}]},
+      {"intent": "work_chapter_lookup", "standalone_query": "查询《折光馆》第三章许愿拿到底片的方式，以及第十章她用底片做了什么", "target_types": ["chapter"], "filters": {"work_title": "折光馆"}, "needs": [{"key": "n1", "subject": "《折光馆》第三章 许愿", "question": "许愿是怎么拿到底片的", "sources": ["chapter"], "work_title": "折光馆"}, {"key": "n2", "subject": "《折光馆》第十章 许愿", "question": "许愿拿蓝玻璃底片做了什么", "sources": ["chapter"], "work_title": "折光馆"}]}
+    ],
+    "V10": [
+      {"intent": "work_chapter_quote_lookup", "standalone_query": "《临水阁》第十章许愿对着路灯举起蓝玻璃底片看出了什么，原文句子", "target_types": ["chapter"], "filters": {"work_title": "临水阁", "chapter_order": 10}, "needs": [{"key": "n1", "subject": "《临水阁》第十章 许愿", "question": "许愿对着路灯举起蓝玻璃底片看出了什么，出示原句", "sources": ["chapter"]}]},
+      {"intent": "work_chapter_quote_lookup", "standalone_query": "《临水阁》第十章许愿对着路灯举起蓝玻璃底片看出了什么，原文句子", "target_types": ["chapter"], "filters": {"work_title": "临水阁", "chapter_order": 10}, "needs": [{"key": "n1", "subject": "《临水阁》第十章 许愿", "question": "许愿对着路灯举起蓝玻璃底片看出了什么，出示原句", "sources": ["chapter"]}]}
+    ],
+    "V11": [
+      {"intent": "work_chapter_lookup", "standalone_query": "《折光馆》初刊版中剧场总钥匙在谁手上", "target_types": ["work", "chapter"], "filters": {"work_title": "折光馆"}, "needs": [{"key": "n1", "subject": "《折光馆》初刊版", "question": "初刊版中剧场总钥匙由谁保管，周澜与周和的角色安排", "sources": ["chapter", "message"], "work_title": "折光馆", "edition": "初刊版"}]},
+      {"intent": "work_chapter_lookup", "standalone_query": "《折光馆》初刊版中剧场总钥匙由谁保管", "target_types": ["chapter"], "filters": {"work_title": "折光馆"}, "needs": [{"key": "n1", "subject": "《折光馆》初刊版", "question": "初刊版中剧场总钥匙由谁保管，是否由守夜人周澜保管、周和只是临时送信", "sources": ["chapter", "message"], "work_title": "折光馆", "edition": "初刊版"}]}
+    ],
+    "V12": [
+      {"intent": "work_fact_lookup", "standalone_query": "《折光馆》修订版中剧场总钥匙归谁保管", "target_types": ["work", "chapter"], "filters": {"work_title": "折光馆"}, "needs": [{"key": "n1", "subject": "《折光馆》修订版", "question": "修订版中剧场总钥匙归谁保管（守夜人周澜还是她哥哥周和）", "sources": ["chapter", "message"], "work_title": "折光馆", "edition": "修订版"}]},
+      {"intent": "work_chapter_lookup", "standalone_query": "《折光馆》修订版中剧场总钥匙归谁保管", "target_types": ["work", "chapter"], "filters": {"work_title": "折光馆"}, "needs": [{"key": "n1", "subject": "《折光馆》修订版", "question": "剧场总钥匙归谁保管", "sources": ["chapter", "message"], "work_title": "折光馆", "edition": "修订版"}]}
+    ],
+    "V13": [
+      {"intent": "group_notice_lookup", "standalone_query": "查找白鹭集换书摊最终通知的地点及主理人原话", "filters": {"work_title": "白鹭集"}, "needs": [{"key": "n1", "subject": "白鹭集换书摊", "question": "最终通知换书摊改到北门天井的主理人原话", "sources": ["message"]}]},
+      {"intent": "group_notice_lookup", "standalone_query": "查找白鹭集换书摊最终通知的地点及主理人原话", "filters": {"work_title": "白鹭集"}, "needs": [{"key": "n1", "subject": "白鹭集换书摊", "question": "最终通知换书摊改到北门天井的主理人原话", "sources": ["message"]}]}
+    ],
+    "V14": [
+      {"intent": "feedback_submission_change_lookup", "standalone_query": "《纸灯镇》外测反馈原先的提交方式，以及这一轮改成什么提交方式", "target_types": ["work"], "filters": {"work_title": "纸灯镇"}, "needs": [{"key": "n1", "subject": "《纸灯镇》外测反馈", "question": "原先怎么交反馈（紫色表格填写并放截图原图）", "sources": ["message"], "work_title": "纸灯镇"}, {"key": "n2", "subject": "《纸灯镇》本轮外测反馈", "question": "这一轮改成怎么交反馈（紫色表格锁住，直接发给某人，截图一起发，不再填表）", "sources": ["message"], "work_title": "纸灯镇"}]},
+      {"intent": "feedback_method_change_lookup", "standalone_query": "《纸灯镇》外测登记，原先怎么交反馈，这一轮改成怎么交？", "filters": {"work_title": "纸灯镇"}, "needs": [{"key": "n1", "subject": "《纸灯镇》外测反馈方式", "question": "原先紫色表格填写反馈的规则，以及这一轮改为直接发给谁、是否附截图、不再填表", "sources": ["message"]}]}
+    ],
+    "V15": [
+      {"intent": "event_rule_lookup", "standalone_query": "春季运动会百米接力跑第二棒必须在哪两条线之间接棒", "needs": [{"key": "n1", "subject": "春季运动会百米接力跑", "question": "第二棒必须在黄线之后、白线之前接棒的具体规则", "sources": ["message"]}]},
+      {"intent": "work_chapter_lookup", "standalone_query": "春季运动会百米接力跑第二棒应该在交接区的哪两条线之间接棒", "target_types": ["chapter"], "filters": {"work_title": "春季运动会"}, "needs": [{"key": "n1", "subject": "春季运动会百米接力跑", "question": "第二棒必须在黄线之后、白线之前的哪两条线之间接棒，规则原文如何表述", "sources": ["message", "chapter"], "work_title": "春季运动会"}]}
+    ],
+    "V16": [
+      {"intent": "rewrite_polite_announcement", "standalone_query": "把“这次读书会不用纸质票，进门时出示预约码就行”改写为礼貌的群公告，不添加其他信息", "needs": []},
+      {"intent": "rewrite_polite_announcement", "standalone_query": "把“这次读书会不用纸质票，进门时出示预约码就行”改写为礼貌的群公告，不添加其他信息", "needs": []}
+    ]
+  }
+}

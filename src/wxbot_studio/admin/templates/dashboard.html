@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}全库概览 · 示例助手 Studio{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/overview.css?v={{ asset_version|default('2') }}">{% endblock %}
+{% macro info(key,value) %}<div><dt>{{ key }}</dt><dd>{{ value }}</dd></div>{% endmacro %}
+{% macro task(url,symbol,label,amount,tone) %}
+<a class="overview-task" href="{{ url }}">
+  <span class="overview-icon {{ tone }}">{{ icon(symbol) }}</span>
+  <span>{{ label }}</span><b>{{ amount | num }}</b>{{ icon('next') }}
+</a>
+{% endmacro %}
+{% block content %}
+{% set w = snapshot.get('world', {}) %}
+{% set idx = snapshot.get('index', {}) %}
+{% set p = w.get('pending', {}) %}
+{% set lag = snapshot.get('lag', {}) %}
+{% set entries = w.get('objects', []) %}
+{% set total = entries|sum(attribute='n') if w.get('ok') else none %}
+{% set covered = p.get('evidence_objects') %}
+{% set states = {'completed':'已完成','failed':'失败','started':'进行中','cancelled':'已取消'} %}
+{% set kinds = {'entity':'词条','meme':'群梗','chapter':'章节','work':'作品','member':'成员','episode':'事件'} %}
+{% if error %}<div class="callout callout-error" role="alert">读取失败，{{ error }}</div>{% endif %}
+{% if not w.get('ok') %}<div class="callout callout-error" role="alert">知识库不可用，{{ w.get('error') }}</div>{% endif %}
+{% if not idx.get('ok') %}<div class="callout callout-error" role="alert">索引不可用，{{ idx.get('error') }}</div>{% endif %}
+<div class="overview stack">
+  <section class="overview-cover">
+    <div class="overview-counts">
+      <div><span>群聊消息</span><strong>{{ w.get('messages') | num }}</strong>
+        <a href="#groups">{{ w.groups|length if w.ok else '—' }} 个群 {{ icon('down') }}</a>
+      </div>
+      <div><span>全部知识</span><strong>{{ total | num }}</strong>
+        <a href="/wiki?status=active">使用中 {{ entries|selectattr('status','equalto','active')|sum(attribute='n')|num if w.ok else '—' }} 条 {{ icon("next") }}</a>
+      </div>
+      <div><span>已关联原消息</span><strong>{{ covered|num }}</strong>
+        <a href="/lineage?evidence=with#knowledge">查看来源 {{ icon("next") }}</a>
+      </div>
+    </div>
+    <svg aria-hidden="true" class="archive-art" viewBox="0 0 330 170">
+      <ellipse cx="190" cy="158" rx="125" ry="11" fill="#dbd6fb"/>
+      <circle cx="192" cy="140" r="136" fill="#ddd8ff"/>
+      <circle cx="192" cy="140" r="112" fill="#d2cbff"/>
+      <path d="M66 61q0-9 9-9h49l14 13h121q9 0 9 10v76H79q-6 0-6-9Z" fill="#5448c3"/>
+      <g transform="rotate(-8 148 91)">
+        <rect x="100" y="21" width="103" height="114" rx="8" fill="#9188f2"/>
+        <path d="M119 39h55m-55 12h38" stroke="#c6c1ff" stroke-width="6" stroke-linecap="round"/>
+      </g>
+      <g transform="rotate(8 177 75)">
+        <rect x="128" y="36" width="113" height="98" rx="8" fill="#fff"/>
+        <rect x="142" y="50" width="25" height="25" rx="7" fill="#bde9e6"/>
+        <path d="m148 62 5 5 9-10" stroke="#459489" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" fill="none"/>
+        <path d="M179 56h46m-46 12h34m-70 18h83" stroke="#d8d5fa" stroke-width="6" stroke-linecap="round"/>
+      </g>
+      <path d="M79 146 92 95q2-9 12-9h163q10 0 7 11l-13 51q-2 9-13 9H85q-12 0-13-9Z" fill="#7468e7"/>
+      <path d="M92 95q2-9 12-9h163q10 0 7 11l-1 6H90Z" fill="#8a80f5"/>
+      <path d="M149 121h48" stroke="white" stroke-width="7" stroke-linecap="round"/>
+      <path d="m69 17 4 11 11 4-11 4-4 11-4-11-11-4 11-4Zm208 10 4 10 10 4-10 4-4 10-4-10-10-4 10-4Z" fill="#fff"/>
+      <circle cx="44" cy="97" r="6" fill="none" stroke="#aba1f7" stroke-width="3"/>
+    </svg>
+  </section>
+  <div class="overview-layout">
+    <div class="stack">
+      <section class="panel">
+        <div class="heading"><h2>知识构成</h2><a class="link" href="/wiki">打开知识库 {{ icon("arrow") }}</a></div>
+        <div class="overview-key"><span>使用中</span><span>已归档</span></div>
+        {% set largest = namespace(n=1) %}
+        {% for key in kinds %}
+          {% set n = entries|selectattr('object_type','equalto',key)|sum(attribute='n') %}
+          {% if n > largest.n %}{% set largest.n = n %}{% endif %}
+        {% endfor %}
+        {% for key, label in kinds.items() %}
+          {% set group = entries|selectattr('object_type','equalto',key)|list %}
+          {% set n = group|sum(attribute='n') %}
+          {% set live = group|selectattr('status','equalto','active')|sum(attribute='n') %}
+          {% if n %}
+            <a class="overview-bar" href="/wiki?kind={{ key }}" aria-label="{{ label }} {{ n }} 条，使用中 {{ live }} 条，已归档 {{ n-live }} 条">
+              <span>{{ label }}</span>
+              <svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
+                <rect width="100" height="10" fill="#f4f5fa"/>
+                <rect width="{{ 100*n/largest.n }}" height="10" fill="#d7d2fc"/>
+                <rect width="{{ 100*live/largest.n }}" height="10" fill="#7569e8"/>
+              </svg>
+              <small>{{ live|num }} / {{ (n-live)|num }}</small><b>{{ n|num }}</b>
+            </a>
+          {% endif %}
+        {% endfor %}
+        {% if not entries %}<p class="empty">暂无知识条目</p>{% endif %}
+      </section>
+      <section class="panel" id="groups">
+        <div class="heading"><h2>群聊归档</h2><small>按消息量排列</small></div>
+        {% for g in w.get('groups',[]) %}
+          <a class="overview-group" href="/traces?group={{ g.scope_id }}" title="查看这个群的调用追踪">
+            <span class="overview-icon">{{ icon("group") }}</span>
+            <div><b>{{ g.name or '未命名群' }}</b><small>{{ g.first_at|ts }} 至 {{ g.last_at|ts }}</small></div>
+            <b>{{ g.messages|num }} 条</b>{{ icon("next") }}
+          </a>
+        {% else %}<p class="empty">暂无群聊归档</p>{% endfor %}
+      </section>
+    </div>
+    <div class="stack">
+      <section class="panel">
+        <div class="heading"><h2>需要关注</h2><a class="link" href="/ops">运行状态 {{ icon('arrow') }}</a></div>
+        {{ task('/inbox?view=pending','inbox','待审核建议',p.get('proposals_pending'),'') }}
+        {{ task('/inbox?view=conflict','warning','有冲突的建议',p.get('proposals_conflict'),'apricot') }}
+        {{ task('/lineage?evidence=without#knowledge','lineage','未关联原消息（含归档）',total-covered if total is not none and covered is not none else none,'teal') }}
+        {{ task('/ops#sync','activity','待同步变更',lag.get('lag'),'sky') }}
+      </section>
+      <section class="panel">
+        <div class="heading"><h2>最近调用</h2><a class="link" href="/traces">查看全部 {{ icon('arrow') }}</a></div>
+        {% for t in w.get('traces',{}).get('latest',[]) %}
+          <a class="overview-trace" href="/traces/{{ t.trace_id|urlencode }}">
+            <span>{{ t.group_name or '未记录群名' }}</span><small>{{ t.started_at|ts }}</small>
+            <span class="badge {{ 'positive' if t.status == 'completed' else '' }}">{{ states.get(t.status,t.status) }}</span>
+          </a>
+        {% else %}<p class="empty">暂无调用记录</p>{% endfor %}
+      </section>
+    </div>
+  </div>
+  <section class="panel overview-more">
+    <details>
+      <summary>{{ icon('layers') }} 存储与同步详情</summary>
+      <dl>
+        {{ info("知识库",snapshot.get('world_path','—')) }}{{ info("索引库",snapshot.get('index_path','—')) }}
+        {{ info("消息文档",idx.get('message_docs')|num) }}{{ info("事件文档",idx.get('episode_docs')|num) }}
+        {{ info("切片",idx.get('chunks')|num) }}{{ info("向量",idx.get('embeddings')|num) }}
+        {{ info("已同步 / 最新序号",(lag.get('synced_seq')|num) ~ " / " ~ (lag.get('world_seq')|num)) }}
+        {{ info("待运行或运行中",p.get('jobs_pending')|num) }}{{ info("任务失败",p.get('jobs_failed')|num) }}
+        {{ info("未解决死信",p.get('dead_letters')|num) }}{{ info("审计记录",p.get('audit_logs')|num) }}
+        {{ info("证据关联 object_sources",p.get('evidence_links')|num) }}
+        {{ info("别名",p.get('aliases')|num) }}{{ info("关系",p.get('links')|num) }}
+        {% for k,v in idx.get('meta',{}).items() %}{{ info(k,v|short(96)) }}{% endfor %}
+      </dl>
+    </details>
+    <details>
+      <summary>{{ icon('shield') }} 访问设置</summary>
+      <dl>{{ info("服务地址",policy.bind_host ~ ":" ~ policy.port) }}{{ info("访问令牌","已启用" if policy.requires_token else "仅本机访问") }}
+        {{ info("允许来源",policy.allowed_origins|join('、')) }}{{ info("时区",tz_name) }}{{ info("运行环境",environment) }}</dl>
+    </details>
+    <details id="glossary">
+      <summary>{{ icon('book') }} 术语表</summary>
+      <dl>
+        {{ info("知识条目","库中的成员、作品、章节、词条、群梗或事件。已归档的条目不会进入正常的群内检索。") }}
+        {{ info("可见范围","知识可以共享，也可以仅属于某个账号或群。群工作区只读取当前群和账号有权访问的内容。") }}
+        {{ info("原消息","群友实际发送的内容。来源追溯展示知识与这些消息的关联，缺少关联时需要另行核实。") }}
+        {{ info("别名与关系","别名指向同一条知识，关系用于连接不同的知识。") }}
+        {{ info("建议与审计","管家整理出的改动需人工审核。通过后可以查看写入时的版本和操作记录。") }}
+        {{ info("索引与切片","长文切分成片段，检索使用这些片段和向量来找候选。待同步变更反映正式库与检索索引的进度差。") }}
+        {{ info("调用追踪","记录一轮对话的处理步骤、耗时与检索摘要。候选数量无法说明最终采用了多少条。") }}
+      </dl>
+    </details>
+  </section>
+</div>
+{% endblock %}

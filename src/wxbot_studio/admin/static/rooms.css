@@ -1,0 +1,130 @@
+#room-work{max-width:1250px;margin:auto;container:rooms/inline-size}
+#room-work .page-intro{margin-bottom:16px}
+.ro-source,.ro-head>div,.ro-person-heading,.ro-tail,.ro-nav,.ro-actions,#ro-filter{display:flex;gap:12px;align-items:center}
+.ro-panel{background:var(--paper);border-radius:16px;border:1px solid var(--line);box-shadow:var(--lift);overflow:hidden;min-width:0}
+#ro-filter{flex-wrap:wrap;padding:15px 21px;border-bottom:1px solid var(--line)}
+#ro-filter .text-link{padding-inline:5px}
+#room-work :is(#ro-filter,.ro-head) label{position:relative;display:block;flex:1;min-width:175px}
+#room-work :is(#ro-filter,.ro-head) label .icon{position:absolute;top:10px;left:12px;width:18px;height:18px;color:var(--muted)}
+#room-work :is(#ro-filter,.ro-head) label input{width:100%;padding-left:38px}
+#ro-who{max-width:210px;min-width:132px}
+.ro-nav,.ro-tail{justify-content:space-between;padding:10px 21px;background:#fbfbfd;font-size:13px;color:var(--muted)}
+.ro-nav{border-bottom:1px solid var(--line)}
+.ro-nav button:disabled{opacity:.42;cursor:default}
+.ro-nav button,.ro-tail button{font-size:13px;white-space:nowrap}
+.ro-tail{border-top:1px solid var(--line)}
+#ro-range{text-align:center}
+#ro-hint{margin-right:auto}
+#ro-scroll{height:max(375px,calc(100dvh - 412px));overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
+#ro-list{padding:6px 24px 16px;max-width:1000px;margin:auto}
+#ro-list .ro-date{margin:16px auto 10px;display:flex;gap:15px;align-items:center;color:var(--muted);font-size:12px}
+.ro-date:before,.ro-date:after{content:"";height:1px;background:var(--line);flex:1}
+.ro-line{display:flex;align-items:flex-start;gap:12px;border-radius:11px;padding:12px;transition:background-color .15s}
+.ro-line:hover{background:#f8f8fc}
+.ro-line.focused{background:#f1efff;box-shadow:inset 3px 0 var(--action)}
+.ro-line.own:not(.focused){background:#fafaff}
+.ro-badge{width:36px;height:36px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;color:#5543b1;background:#eae6ff;flex:none;white-space:nowrap}
+.ro-badge.b1{color:#126e67;background:#d6f2ed}
+.ro-badge.b2{color:#905420;background:#f9e8d7}
+.ro-badge.b3{color:#345eac;background:#e2edff}
+.ro-badge.b4{color:#964064;background:#f9e4ed}
+.ro-badge svg{width:21px;height:21px}
+.ro-text{min-width:0;flex:1}
+.ro-text header{display:flex;align-items:center;gap:11px;flex-wrap:wrap}
+.ro-text .ro-by{font-weight:600;margin:0;line-height:1.4;overflow-wrap:anywhere}
+.ro-text button.ro-by:hover{text-decoration:underline;color:var(--action)}
+.ro-text header small,.ro-text time{color:var(--muted);font-size:12px}
+.ro-text header time{margin-left:auto;font-variant-numeric:tabular-nums}
+.ro-message,.ro-detail{white-space:pre-wrap;overflow-wrap:anywhere;display:block;text-align:left;width:100%;font-size:15px;line-height:1.8;margin-top:4px;color:var(--ink)}
+.ro-message span{font-size:13px;color:var(--action)}
+.ro-message:focus-visible{outline-offset:4px}
+.ro-line .quiet{align-self:center;color:#9198ab}
+.ro-line .quiet:hover{background:var(--tint);color:var(--action)}
+.ro-empty{display:grid;min-height:220px;place-items:center;line-height:1.8;color:var(--muted);text-align:center;padding:28px}
+#ro-members{display:grid;grid-template-columns:minmax(300px,30%) minmax(0,1fr);height:max(485px,calc(100dvh - 250px))}
+#ro-members aside{display:flex;flex-direction:column;border-right:1px solid var(--line);min-width:0;min-height:0}
+.ro-head{padding:17px;display:grid;gap:11px}
+.ro-head select{flex:1;min-width:0;font-size:13px}
+#ro-people,#ro-person-info{overflow-y:auto;min-width:0}
+#ro-people{padding:0 11px 11px}
+#ro-people button{display:flex;align-items:center;text-align:left;width:100%;gap:11px;border-radius:11px;padding:12px;line-height:1.7}
+#ro-people button:hover{background:#f8f8fc}
+#ro-people button[aria-pressed=true]{color:var(--action);background:var(--tint)}
+#ro-people button>span:nth-child(2){min-width:0;flex:1}
+#ro-people button .icon{width:15px;flex:none}
+#ro-people :is(small,b){white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
+#ro-person-info{padding:25px 28px;scrollbar-gutter:stable}
+.ro-person-heading .ro-badge{width:50px;height:50px;font-size:21px;border-radius:16px}
+.ro-person-heading h3{font-size:20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 3px}
+.ro-person-heading h3 small{font-size:12px;padding:2px 8px;border-radius:6px;background:#eef1f8}
+.ro-person-heading .checked{color:#126b55;background:#e0f7ef}
+.ro-tagline{color:var(--muted);font-size:13px;margin-top:14px;overflow-wrap:anywhere}
+.ro-caution{padding:13px 15px;border-radius:9px;color:#885320;background:#fff6e9;font-size:13px;margin:15px 0}
+.ro-actions{flex-wrap:wrap;gap:9px;margin:20px 0}
+#ro-person-info details{padding:13px 0;border-top:1px solid var(--line);color:var(--secondary)}
+#ro-person-info summary{font-weight:600;cursor:pointer}
+#ro-person-info details p{margin:8px 0;white-space:pre-wrap}
+#ro-person-info h4{border-top:1px solid var(--line);padding-top:20px;margin:0 0 7px}
+.ro-quote{width:100%;display:block;text-align:left;margin:0;padding:12px 8px;border-radius:9px;line-height:1.85;overflow-wrap:anywhere}
+.ro-quote:hover{background:#f7f7fc}
+.ro-quote time{display:block;font-size:12px}
+#ro-dialog .ro-detail{margin-top:11px}
+#ro-dialog .btn{white-space:normal}
+#ro-rest{margin-top:12px}
+@container rooms (max-width:800px){
+  #ro-filter{gap:9px;padding:12px 15px}
+  #room-work #ro-filter label{min-width:calc(100% - 220px)}
+  #ro-filter :is(input,select){max-width:100%}
+  #ro-members{grid-template-columns:265px minmax(0,1fr)}
+  .ro-head{padding:13px}
+  #ro-person-info{padding:18px}
+  #ro-list{padding:0 9px 10px}
+  #ro-scroll{height:max(350px,calc(100dvh - 450px))}
+}
+@container rooms (max-width:625px){
+  #ro-members{display:block;height:auto}
+  #ro-members aside{max-height:375px;border-bottom:1px solid var(--line);border-right:none}
+  #room-work #ro-filter label{min-width:100%}
+  #ro-person-info{scroll-margin-top:64px;min-height:300px}
+  #ro-filter{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  #ro-filter label{grid-column:1/-1}
+  #ro-filter :is(input,select){min-width:0;width:100%;padding-left:8px;font-size:13px}
+  .ro-nav,.ro-tail{padding:11px 12px;gap:9px;flex-wrap:wrap}
+  .ro-tail span{width:100%}
+  .ro-line{padding:9px 5px;gap:9px}
+  .ro-line .ro-badge{width:29px;height:29px;font-size:13px;border-radius:10px}
+  .ro-line>.quiet{display:none}
+  .ro-source{flex-wrap:wrap;width:100%}
+  .ro-source select{flex:1}
+  .ro-text header{gap:6px}
+  .ro-text header small{display:none}
+  .ro-message{font-size:14px}
+  #ro-range{font-size:12px}
+}
+
+.ro-approve{display:flex;gap:8px;align-items:baseline;margin:18px 0 0}
+.ro-approve input{position:relative;top:3px;flex:none}
+.ro-policy-form{display:grid;gap:10px;min-width:0}
+.ro-policy-form label{font-weight:600;margin-top:8px}
+.ro-policy-form small{color:var(--text-secondary,#64748b);line-height:1.6}
+.ro-policy-form :is(textarea,select,input[type=number]){width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border,#dce0ed);border-radius:10px;background:var(--surface,#fff);color:inherit;font:inherit}
+.ro-policy-toggle{display:flex;align-items:center;gap:10px}
+.ro-policy-toggle input{width:18px;height:18px}
+#ro-more{display:none}
+@container rooms (max-width:625px){
+  .ro-source:not(:has(#ro-delta:not([hidden]))) select{min-width:130px}
+  #ro-filter{grid-template-columns:minmax(0,1fr) auto auto}
+  #room-work #ro-filter label{grid-column:auto;min-width:0}
+  #ro-more{display:inline-flex}
+  #ro-filter:not(.open) :is(#ro-who,#ro-day,button[type=reset]){display:none}
+  #ro-filter.open{grid-template-columns:1fr 1fr}
+  #ro-filter.open label{grid-column:1/-1}
+  #ro-filter.open #ro-more{order:2}
+  #ro-filter.open button[type=reset]{order:3}
+  #ro-filter.open button[type=submit]{grid-column:1/-1}
+  .ro-text header small.ro-shared{display:block}
+  #ro-scroll{height:max(340px,calc(100dvh - 431px))}
+  .ro-source{gap:8px}
+  #ro-filter .btn,#ro-filter .btn-primary{padding-inline:11px}
+}
+@container rooms (max-width:440px){.ro-source:has(#ro-delta:not([hidden])) select{min-width:100%}}
