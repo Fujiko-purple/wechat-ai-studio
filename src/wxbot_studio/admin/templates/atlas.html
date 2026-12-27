@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% if environment == 'practice' %}演练库 · {% endif %}知识地图{{ '' if live else '演示' }} · 示例助手 Studio</title>
+  <title>{% if environment == 'practice' %}演练库 · {% endif %}知识地图{{ '' if live else '演示' }} · {{ '离线治理 · AI Studio' if offline_govern else '示例助手 Studio' }}</title>
   {% if live %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
   <link rel="icon" href="/static/favicon.svg?v={{ asset_version }}">
   {% for file in ('atlas', 'atlas-topics', 'atlas-flow') %}
@@ -39,7 +39,7 @@
   </defs>
 </svg>
 <header class="mast">
-  <div class="brand"><svg viewBox="0 0 220 160" aria-hidden="true"><use href="#whale"/></svg>示例助手 <em>{{ '演练库' if environment == 'practice' else 'Studio' }}</em></div>
+  <div class="brand"><svg viewBox="0 0 220 160" aria-hidden="true"><use href="#whale"/></svg>{% if offline_govern %}AI Studio <em>离线治理</em>{% else %}示例助手 <em>{{ '演练库' if environment == 'practice' else 'Studio' }}</em>{% endif %}</div>
   <nav aria-label="切换地图展示方式" id="modes">
     {% if live %}
     <a href="#topics" data-mode="topics">{{ icon('layers') }}知识分类</a>

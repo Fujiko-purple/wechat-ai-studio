@@ -12,11 +12,16 @@
   <div class="page-intro">
     <div><h2 id="room-title"></h2><p id="room-description"></p></div>
     <div class="ro-source">
+      {% if offline_govern %}
+      <input type="hidden" id="ro-origin" value="archive">
+      <a id="ro-govern" class="btn btn-primary" href="/govern">{{ icon("bot") }}整理本群知识</a>
+      {% else %}
       <button type="button" id="ro-policy" class="btn">回复规则</button>
       <select id="ro-origin" aria-label="消息来源">
         <option value="archive">Studio 存档</option><option value="recent">当前消息源 · 只读</option>
       </select>
       <button type="button" id="ro-delta" class="btn" hidden>{{ icon("layers") }}核对增量</button>
+      {% endif %}
       <button type="button" id="ro-reload" class="btn">{{ icon("refresh") }}刷新</button>
     </div>
   </div>

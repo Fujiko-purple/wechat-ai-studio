@@ -191,7 +191,7 @@
     $("map").innerHTML=icon("lineage")+" 知识地图";
     $("tabs").querySelector("[data-ideas]").setAttribute("aria-current","page");
     for (const a of $("tabs").querySelectorAll("[data-switch]")) a.removeAttribute("aria-current");
-    document.title="管家试分 · 示例助手 Studio";
+    document.title="管家试分"+AdminUI.titleSuffix;
   }
   function heading() {
     const key = edit ? edit.key : current?.key;
@@ -201,7 +201,7 @@
     $("version").textContent = edit && shown?.token ? "预览" : current ?
       "v" + current.version + (current.archived ? " · 已停用" : "") : "";
     $("description").textContent = shown?.definition.description || "";
-    document.title = name + " · 示例助手 Studio";
+    document.title = name + AdminUI.titleSuffix;
     $("tabs").querySelectorAll("a").forEach(a=>{
       if (a.dataset.switch && a.dataset.switch===key) a.setAttribute("aria-current","page");
       else a.removeAttribute("aria-current");
@@ -627,7 +627,7 @@
     $("tabs").replaceChildren();
     $("key").replaceChildren();
     $("key").disabled = $("new").disabled = true;
-    document.title = "知识视图 · 示例助手 Studio";
+    document.title = "知识视图" + AdminUI.titleSuffix;
     if (!first) history.replaceState(null,"","/views");
     const request = serial;
     try {

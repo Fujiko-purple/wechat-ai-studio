@@ -181,7 +181,7 @@
           "表情候选":num(m.offered),"超出目录范围":num(m.omitted),"表情决定":label(m.sticker_status),
           "塔罗牌面":label(m.tarot_status),"塔罗解读":label(m.expression)})+
           `<p class="piece-intro">图片作为独立载荷附给模型。表情由规划选择，主回复不执行工具。模拟结果不代表已向群内发送。</p>
-           <a class="text-link" href="/media?account=${encodeURIComponent(data.account)}">管理本账号素材 ${icon("arrow")}</a>`,symbol:"file"}));
+           ${AdminUI.offlineGovern?"":`<a class="text-link" href="/media?account=${encodeURIComponent(data.account)}">管理本账号素材 ${icon("arrow")}</a>`}`,symbol:"file"}));
     }
     const persona=findCall("reply")?.messages.find(m=>m.role==="system");
     if (persona?.text) options.push(textEntry("人设与约束",num(persona.chars)+" 字",persona));
@@ -269,8 +269,11 @@
       }
       $("#records-link").href="/studio"+scoped+"#records/"+encodeURIComponent(id);
       $("#trace-link").href="/traces/"+encodeURIComponent(id);
-      $("#retention-link").href="/assistant?account="+d.account+"#persona";
-      $("#trace-link").hidden=$("#retention-link").hidden=false;
+      $("#trace-link").hidden=false;
+      if (!AdminUI.offlineGovern) {
+        $("#retention-link").href="/assistant?account="+d.account+"#persona";
+        $("#retention-link").hidden=false;
+      }
       $("#scope-label").textContent=$("#mobile-group").textContent=d.group||"本轮所属群";
       $(".library-scope").href=$("#records-link").href;
       $(".library-scope small").textContent=d.owner||"当前账号";

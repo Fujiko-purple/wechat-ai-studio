@@ -10,7 +10,7 @@
 
 想用自己的存档验证改动时，请先看[如何配置独立数据副本](docs/runbooks/private-runtime.md)。同一份源码可以切换演练和本地评估环境，真实数据、提示词和凭据保存在仓库外。
 
-## 先试一个虚构群
+## 使用自己的群存档
 
 Windows 用户可在 PowerShell 中使用 Python 3.13 创建独立环境。
 
@@ -19,14 +19,28 @@ git clone https://github.com/Fujiko-purple/wechat-ai-studio.git
 cd wechat-ai-studio
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[admin]"
-.\.venv\Scripts\python.exe -B tools/eval/practice.py --new --port 18893
 ~~~
 
-打开 [本机治理工作台](http://127.0.0.1:18893/govern)。首次启动生成独立的虚构档案，不需要输入真实群资料或模型密钥。浏览已有记录和来源后，可以试着调整分类草稿，比较调整前后的范围。模型生成操作另需配置模型服务。
+已有 Studio 存档时，先按[独立数据副本说明](docs/runbooks/private-runtime.md)准备世界库、治理工作库、全文索引和外部配置。使用下列命令时替换为自己的配置绝对路径。
+
+~~~powershell
+.\.venv\Scripts\python.exe -B tools/run_admin.py --offline-govern --config D:/studio-sandbox/instance.yaml --port 18894
+~~~
+
+打开[存档群列表](http://127.0.0.1:18894/rooms)选择账号和群，浏览消息与成员，再进入[知识管家](http://127.0.0.1:18894/govern)。微信可以保持离线。浏览不要求模型密钥，运行 AI 治理需配置模型并确认范围。人工审批会改动当前副本。
+
+新安装只有微信登录状态时，程序还不能自动发现群、拉取客户端历史或响应群内 @。目前离线入口读取已导入 Studio 的资料。接入与授权设计见[路线](docs/ROADMAP.md)。
+
+<details>
+<summary>可选的合成示例（没有存档时查看界面）</summary>
+
+运行 `python -B tools/eval/practice.py --new --port 18893` 后打开[示例工作台](http://127.0.0.1:18893/govern)。这是开发和演示工具，与存档共用同一套页面。使用自己的群存档时无需创建或维护它。
 
 - 继续上次演练可将 `--new` 改为 `--latest`，或激活虚拟环境后双击 `start-practice.bat`。
 - 只检查初始化并退出可加 `--prepare-only`。如有端口冲突，请指定其他空闲端口。
 - 在启动终端按 Ctrl+C 停止。请保留原有实例的独立目录和配置。
+
+</details>
 
 ## 从一句话到一条正式记录
 

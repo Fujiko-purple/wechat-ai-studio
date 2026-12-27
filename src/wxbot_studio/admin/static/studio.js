@@ -1,7 +1,8 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const content = $("#content");
-const consoleReady = !!document.querySelector('[data-profile="persona"]');
+const offlineGovern = AdminUI.offlineGovern;
+const consoleReady = offlineGovern || !!document.querySelector('[data-profile="persona"]');
 const showExamples = document.body.dataset.showExamples === "true";
 const icon = id => `<svg aria-hidden="true" class="icon"><use href="#${id}"/></svg>`;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -85,7 +86,9 @@ function searchBox(lab=false) {
 }
 function home(o) {
   return `<section class="hero">${$("#art").innerHTML}
-    <div><h2>试查群里的知识</h2><p>查看检索命中了什么，以及哪些材料会进入回复上下文。</p>
+    <div><h2>试查群里的知识</h2>${offlineGovern?
+      `<p>当前使用本地存档，不收发群消息。<a class="text-link" href="/govern?account=${group.account}&amp;room=${group.room}">整理本群知识 ${icon("arrow")}</a></p>`:
+      "<p>查看检索命中了什么，以及哪些材料会进入回复上下文。</p>"}
     ${searchBox()}${suggestions()}</div>
     </section>
     <div class="stats">
@@ -161,14 +164,14 @@ function lab() {
     ${anchor?.question.length>2000?'<p class="notice">原提问超过 2,000 字，请从当时记录中选取要试查的内容。</p>':""}
     ${searchBox(true)}
     <div class="options">
-      <label>检索方式 <select id="mode"><option value="local">本地检索</option><option value="ai" ${available?"":"disabled"}>AI 规划${available?"":"（未配置）"}</option></select></label>
+      ${offlineGovern?"":`<label>检索方式 <select id="mode"><option value="local">本地检索</option><option value="ai" ${available?"":"disabled"}>AI 规划${available?"":"（未配置）"}</option></select></label>`}
       <label>附带近期消息 <select id="recent">${[0,10,24,100,150,200].map(n=>`<option ${recent===n?"selected":""} value="${n}">${n ? n+" 条" : "不附带"}</option>`).join("")}</select></label>
       <label class="view-opt-in"><input id="compare-views" type="checkbox" ${compareViews?"checked":""} aria-describedby="view-hint">选材与分类对照</label>
       <small>只预览上下文，不生成或发送回复</small>
     </div>
-    <p id="view-hint" class="muted" ${compareViews?"":"hidden"}>对照使用同一份检索计划，只在本机比较，不增加模型调用。按问题选材需要 AI 规划。</p>
-    <p class="muted" id="local-hint">可直接查完整书名、成员名、词条名，或输入「书名 第三章」。自然语言拆问可手动切换 AI 规划。</p>
-    <p class="notice" id="disclosure" hidden>本机网关只将输入框中的问题转发给 DeepSeek 4.1 Flash 做规划。近期消息、视图和检索结果均留在本机。</p>
+    <p id="view-hint" class="muted" ${compareViews?"":"hidden"}>对照使用同一份检索计划，只在本机比较，不增加模型调用。${offlineGovern?"":"按问题选材需要 AI 规划。"}</p>
+    <p class="muted" id="local-hint">可直接查完整书名、成员名、词条名，或输入「书名 第三章」。${offlineGovern?"":"自然语言拆问可手动切换 AI 规划。"}</p>
+    ${offlineGovern?"":'<p class="notice" id="disclosure" hidden>本机网关只将输入框中的问题转发给 DeepSeek 4.1 Flash 做规划。近期消息、视图和检索结果均留在本机。</p>'}
     ${anchor?`<p class="note">群聊截止到原提问之前，资料使用当前版本。${anchor.recent_window?"当轮窗口为 "+num(anchor.recent_window)+" 条。":"没有可沿用的窗口记录，试查预选 100 条。"}调整条数或问题不会改变截止时间。</p>`:suggestions()}
   </section>
   <div class="${anchor?"compare":""}">
@@ -234,7 +237,7 @@ function viewComparison(availableGroups, group) {
     note = "当前显示原检索。其他组分别与原检索比较。";
   }
   const unavailable = [];
-  if (!focus) {
+  if (!focus && !offlineGovern) {
     unavailable.push(result.ai ? "本次 AI 规划未提供可用于选材的本地需求。" : "按问题选材仅适用于有本地需求的 AI 规划。");
   }
   if (c.error) unavailable.push("分类辅助不可用。"+esc(c.error));
@@ -296,7 +299,7 @@ function showError(el, err) {
 async function run() {
   const text = $("#question").value.trim();
   if (!text) return $("#question").focus();
-  const ai = $("#mode")?.value === "ai";
+  const ai = !offlineGovern && $("#mode")?.value === "ai";
   draft = text;
   if (current !== "lab") {
     pending = true;
@@ -344,6 +347,10 @@ function updateNav() {
 }
 
 function noGroups() {
+  if (offlineGovern) {
+    content.innerHTML = empty("存档里还没有可用的群。请核对所选资料库中的账号、群与授权。");
+    return;
+  }
   content.innerHTML = empty("没有已启用且已关联的群，请检查账号和群的关联设置。")+
     '<div class="toolbar"><a class="link" href="/rooms">查看群聊与存档</a><a class="link" href="/assistant">管理账号设置</a></div>'+
     (showExamples?'<div class="toolbar"><a class="link" href="#lab/quality">开发示例 · 回答对照</a><a class="link" href="#lab/layout">开发示例 · 主回复对照</a></div>':"");
@@ -366,7 +373,7 @@ async function render() {
   if ($("#rows")) listScroll = $("#rows").scrollTop;
   updateNav();
   $("h1").textContent = layout ? "主回复对照" : study ? "同题回答对照" : discussions ? "群聊原题" : pages[current];
-  document.title = $("h1").textContent + " · 示例助手 Studio";
+  document.title = $("h1").textContent + AdminUI.titleSuffix;
   window.scrollTo(0,0);
   content.innerHTML = empty("加载中…");
   try {
@@ -374,7 +381,7 @@ async function render() {
       const root = document.createElement("section");
       root.className="discussions";
       content.replaceChildren(root);
-      await StudioDiscussions.open(root,group,object?decodeURIComponent(object):"",preset||"");
+      await StudioDiscussions.open(root,group,object?decodeURIComponent(object):"",offlineGovern?"":preset||"");
       return;
     }
     if (layout || study) {
@@ -462,7 +469,7 @@ async function start() {
   try {
     const data = await api("groups");
     groups = data.groups;
-    available = data.ai;
+    available = !offlineGovern && data.ai;
     if (!groups.length) {
       $("#group-name").textContent = "未选择";
       return render();

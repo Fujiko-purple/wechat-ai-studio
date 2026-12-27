@@ -1,6 +1,6 @@
 # 工程地图
 
-从[虚构群演练](../README.md)进入。开发接续先读[当前状态](STATUS.md)、[后续路线](ROADMAP.md)与[公开开发迁移报告](reports/public-development-migration.md)。本仓库是唯一主力源码仓库；下列契约和设计记录说明模块边界，早期设计中的端口、运行规模与计划不代表当前部署。
+从[自己的群存档](../README.md)进入，已有资料可直接使用[离线治理](runbooks/private-runtime.md)。开发接续先读[当前状态](STATUS.md)、[后续路线](ROADMAP.md)与[公开开发迁移报告](reports/public-development-migration.md)。本仓库是唯一主力源码仓库。早期设计中的端口、运行规模与计划不代表当前部署。
 
 - [架构总览](architecture/01-overview.md) · [知识对象](architecture/02-ontology-model.md) · [检索与上下文](architecture/03-retrieval-and-compiler.md)
 - [治理 Agent](architecture/04-curator-agent.md) · [人工治理](contracts/manual-governance.md) · [治理契约](contracts/governance.md)

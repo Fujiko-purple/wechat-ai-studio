@@ -23,10 +23,11 @@
       a.href=u.pathname+"?"+qs()+(u.pathname==="/rooms"&&origin.value==="recent"?"&source=recent":"")+u.hash;
       if(a.dataset.rooms===part)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
     }
-    $("#ro-delta").hidden=origin.value!=="recent";
+    if(AdminUI.offlineGovern)$("#ro-govern").href="/govern?"+qs();
+    else $("#ro-delta").hidden=origin.value!=="recent";
     $("#ro-chat").hidden=isMembers();
     $("#ro-members").hidden=!isMembers();
-    document.title=(isMembers()?"群成员":"群消息")+" · 示例助手 Studio";
+    document.title=(isMembers()?"群成员":"群消息")+AdminUI.titleSuffix;
   }
   function invalidate(){
     run++;pick++;reading++;
@@ -68,7 +69,7 @@
       const stamp=ordinal(r.at),label=day===stamp?"":`<div class="ro-date">${stamp}</div>`;
       day=stamp;
       return label+row(r,i,active.direction==="around"&&active.anchor);
-    }).join("")||empty("这个范围内没有消息。可以清除筛选或切换消息来源。");
+    }).join("")||empty(AdminUI.offlineGovern?"这个范围内没有消息。可以清除筛选或切换群。":"这个范围内没有消息。可以清除筛选或切换消息来源。");
     $("#ro-older").disabled=!page.older||!page.rows.length;
     $("#ro-newer").disabled=!page.newer||!page.rows.length;
     $("#ro-back").hidden=!back;
@@ -225,11 +226,13 @@
       assignFilters(params);
     }
     route();describe();
-    const policyGroup=group;
-    $("#ro-policy").textContent="回复规则";
-    api("policy").then(result=>{
-      if(group===policyGroup)$("#ro-policy").textContent=result.value.paused?"回复规则 · 已暂停":"回复规则";
-    }).catch(()=>{});
+    if(!AdminUI.offlineGovern){
+      const policyGroup=group;
+      $("#ro-policy").textContent="回复规则";
+      api("policy").then(result=>{
+        if(group===policyGroup)$("#ro-policy").textContent=result.value.paused?"回复规则 · 已暂停":"回复规则";
+      }).catch(()=>{});
+    }
     try{
       const info=await api("members");
       if(id!==run)return;
@@ -287,8 +290,8 @@
       };
     }catch(e){if(valid())field(popup.notice,e.message);}
   }
-  $("#ro-delta").onclick=compare;
-  $("#ro-policy").onclick=async()=>{
+  if(!AdminUI.offlineGovern)$("#ro-delta").onclick=compare;
+  if(!AdminUI.offlineGovern)$("#ro-policy").onclick=async()=>{
     const token=++reading, valid=()=>token===reading&&popup.element.open;
     popup.show("本群回复规则", "<p>正在读取当前设置…</p>");
     try {
@@ -371,8 +374,10 @@
     const at=catalog.groups.findIndex(p=>exact?p.account===Number(query.get("account"))&&p.room===Number(query.get("room")):p.account+"/"+p.room===saved);
     scope.value=String(Math.max(0,at));
     scope.disabled=catalog.groups.length<2;
-    $("#ro-origin option[value=recent]").disabled=!catalog.recent;
-    if(catalog.recent&&at>=0&&query.get("source")==="recent")origin.value="recent";
+    if(!AdminUI.offlineGovern){
+      $("#ro-origin option[value=recent]").disabled=!catalog.recent;
+      if(catalog.recent&&at>=0&&query.get("source")==="recent")origin.value="recent";
+    }
     $("#room-loading").hidden=true;
     $("#room-work").hidden=false;
     await refresh();
