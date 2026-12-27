@@ -410,7 +410,7 @@ class WorkerStopAndFailureTests(Base):
         self.assertEqual(jobs[second["event_id"]]["status"], "queued")
 
     def test_cycle_exception_records_fixed_reason_backs_off_and_logs_no_secret(self):
-        secret = "SECRET_WORKER_CYCLE /tmp/private/key"
+        secret = "SYNTHETIC_SECRET_WORKER_CYCLE /tmp/private/key"
         count = {"calls": 0}
 
         def boom(*args, **kwargs):
@@ -435,7 +435,7 @@ class WorkerStopAndFailureTests(Base):
         self.assertTrue(any("稍后重试" in str(row.get("message", "")) for row in log_rows))
 
     def test_reconcile_exception_records_fixed_reason_and_error_wait_is_interruptible(self):
-        secret = "SECRET_RECONCILE /tmp/private/key"
+        secret = "SYNTHETIC_SECRET_RECONCILE /tmp/private/key"
         count = {"calls": 0}
 
         def boom(*args, **kwargs):

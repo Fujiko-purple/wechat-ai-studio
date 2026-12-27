@@ -32,6 +32,7 @@
   const message = err => typeof err.payload?.error === "string" ? err.payload.error : "暂时无法连接管家，请刷新核对任务状态。";
   const dateRange = r => r.from_date === r.to_date ? r.from_date : r.from_date + " 至 " + r.to_date;
   let options, group, job, reference, poll, stamp = 0, historyTicket = 0, modalTicket = 0, detailSeq = 0;
+  let executionViewKey = "";
   // 程序回执只附属于当前活动任务详情。游标加载的响应只合并回执，不替换 job。
   let programReceiptState = null, programReceiptRun = null, programReceiptSeq = 0;
   let resuming = false, recovering = false;
@@ -288,7 +289,7 @@
       return;
     }
     const bits = [local ? "本地体检仅盘点来源与重复线索，说明作为备注。不调用模型，不推进增量。" : "确认后才发送材料。草案需单独送审。"];
-    if ($("window").value==="catalog") bits.push($("catalog-sources")?.checked && !$("catalog-sources-field")?.hidden ? "预览后授权核对知识已关联的原话，可提出正式分类、模板和记录建议。" : "仅读取可见知识，不使用群聊原消息。");
+    if ($("window").value==="catalog") bits.push($("catalog-sources")?.checked && !$("catalog-sources-field")?.hidden ? "预览确认固定的关联原话范围，Agent可按需续页核对，再提出分类、模板和记录建议。" : "仅读取可见知识，不使用群聊原消息。");
     if (!$("probe-field").hidden && $("probe").checked && !reference) bits.push("请引用要核对的词条、群梗、作品或章节。");
     else if (reference && $("window").value !== "catalog") bits.push("专项核对不占用增量，移除引用可选增量。");
     if (incremental) bits.push(group.since ? "按已完成批次排除已处理消息。" : "请先指定首次增量起点。", "引用知识请切换日期范围。");
@@ -391,6 +392,16 @@
        ${b.split.map(s=>`<small>长消息第 ${num(s.part)} / ${num(s.total)} 段</small>`).join("")}</div>`).join("")}
       </details>`;
   }
+  function sourcePreview(data) {
+    if (!data?.messages) return "";
+    const paging = data.paging === true;
+    const omitted = typeof data.excluded === "object" ? Object.values(data.excluded).reduce((a,b)=>a+(Number(b)||0),0) : Number(data.excluded)||0;
+    const title = paging ? `本次固定范围 · ${num(data.readable)} 条可读来源` : `本次授权核对的关联原话 · ${num(data.selected)} 条`;
+    const note = paging
+      ? `共发现 ${num(data.total)} 条关联原话，${num(omitted)} 条未纳入可读范围。下方仅预览前 ${num(data.messages.length)} 段；确认后 Agent 可在这个固定范围内按需续页，不会直接把全部原话放入上下文。`
+      : `已检查 ${num(data.scanned)} 条来源，${num(omitted)} 条未纳入${data.more?"，仍有更多来源未扫描":""}。仅上方展示的原话用于本次任务。`;
+    return `<details class="gw-section" open><summary>${title}</summary><p>${note}</p>${data.messages.map(row=>`<blockquote><p>${esc(row.text||row.content||"")}</p><footer>${esc(row.sender||row.sender_name||"")} · ${esc(date(row.ts||row.ts_ms))}${paging && row.end<row.length?` · 预览至第 ${num(row.end)} 字 / ${num(row.length)} 字`:""}</footer></blockquote>`).join("")}</details>`;
+  }
   async function preview(e) {
     e.preventDefault();
     if ($("preview").disabled) return;
@@ -408,6 +419,7 @@
       verify_drafts:!$("check-field").hidden && $("verify").checked,
       screen:!$("screen-field").hidden && $("screen").checked,
       catalog_sources:catalogue && !$("catalog-sources-field")?.hidden && !!$("catalog-sources")?.checked,
+      catalog_source_paging:catalogue && !$("catalog-sources-field")?.hidden && !!$("catalog-sources")?.checked && (!recovering || !!job?.catalog_source_paging),
       recover:recovering, depth:$("model").value==="local" ? "standard" : $("depth").value
     };
     if (!$("boundary").hidden && operatorSamples.length) {
@@ -478,12 +490,12 @@
       ${samplesSummary(p.operator_samples)}
       ${comparison.summary(p.comparison)}
       ${p.messages?sources.preview(p.messages):batchPlan(p)}
-      ${p.catalog_sources?.messages?`<details class="gw-section" open><summary>本次授权核对的关联原话 · ${p.catalog_sources.selected} 条</summary>${p.catalog_sources.messages.map(r=>`<blockquote><p>${esc(r.text||r.content||"")}</p><footer>${esc(r.sender||r.sender_name||"")} · ${esc(date(r.ts||r.ts_ms))}</footer></blockquote>`).join("")}<p>已检查 ${num(p.catalog_sources.scanned)} 条来源，${num(p.catalog_sources.excluded)} 条未纳入${p.catalog_sources.more?"，仍有更多来源未扫描":""}。仅上方展示的原话用于本次任务。</p></details>`:""}
+      ${sourcePreview(p.catalog_sources)}
       ${catalogue||p.messages?"":"<small>每批最多 40 条、约 12,000 字，单独分析。只保留完整批次的结果。</small>"}
       ${warnings?`<p class="gov-tip ${p.remaining?"caution":""}">${warnings}</p>`:""}
       ${blocked?'<p class="gov-tip caution">没有可分析的消息，请更换日期或选择本地体检。</p>'
         :ai?`${instructions ? `<p>${instructions}</p>` : ""}
-        <label class="gov-consent"><input type="checkbox" id="gov-consent"><span>我同意本次将任务、${catalogue?(request.catalog_sources?"已关联原话和":""):"选中群消息和"}相关知识片段${p.operator_samples?.length?"及我指定的分类样本和预期":""}${p.contrast?"（含追问、测试上文和对照候选）":p.semantic?"（含试查问题和对照候选）":""}发给 ${esc(p.model_label)}${p.comparison||p.messages?"。":"，也可按需发送本群已启用视图的名称、规则与历史版本。"}</span></label>`
+        <label class="gov-consent"><input type="checkbox" id="gov-consent"><span>我同意本次将任务、${catalogue?(request.catalog_sources?(request.catalog_source_paging?"本次固定范围内按需读取的关联原话和":"已关联原话和"):""):"选中群消息和"}相关知识片段${p.operator_samples?.length?"及我指定的分类样本和预期":""}${p.contrast?"（含追问、测试上文和对照候选）":p.semantic?"（含试查问题和对照候选）":""}发给 ${esc(p.model_label)}${p.comparison||p.messages?"。":"，也可按需发送本群已启用视图的名称、规则与历史版本。"}</span></label>`
         :'<p>只在本机保存体检记录，不发送给模型，不修改正式知识。</p>'}`,
         blocked ? "" : recovering ? "确认恢复" : ai ? "开始整理" : "开始体检", async () => {
           if (ai && !$("consent").checked) return;
@@ -1080,8 +1092,27 @@
     node.append(receiptEl("p", "gov-receipts-scope-note", footerText));
   }
 
+  function catalogReadingMeter(r) {
+    const reading=r.reading_progress, sources=r.source_progress;
+    const validCount=value=>Number.isSafeInteger(value) && value>=0;
+    const invalid=value=>value?.valid===false || ["invalidated","stale","revoked"].includes(value?.status);
+    const read=reading?.complete_objects ?? reading?.complete;
+    const total=reading?.total_objects ?? reading?.total;
+    const sourceRead=sources?.read ?? sources?.read_messages;
+    const material=invalid(reading) ? "<span>材料需重新核对</span>" : validCount(read) && validCount(total) && total>0
+      ? `<span>已读材料 <b>${num(read)} / ${num(total)}</b> 份</span>` : "<span>材料按需读取</span>";
+    const source=invalid(sources) ? "<span>来源需重新核对</span>" : validCount(sourceRead) && validCount(sources?.readable)
+      ? `<span>已读来源 <b>${num(sourceRead)} / ${num(sources.readable)}</b> 条</span>` : "<span>来源按需读取</span>";
+    return material+source;
+  }
+
   function renderResult() {
     const r = job, live = isActive(r), local = r.model === "local";
+    const executionKey=stamp+"/"+keyOf(group)+"/"+r.id;
+    if (executionViewKey!==executionKey) {
+      executionViewKey=executionKey;
+      if ($("execution")) $("execution").open=live;
+    }
     const latest = r.events?.at(-1) || r.steps?.at(-1);
     const parts = [r.model_label,r.screen?"先筛查长期价值":"", r.source_refs?.length?"仅选中原话":r.mode==="catalog"?(r.catalog_sources?"现有知识与关联原话":"仅现有知识"):dateRange(r), r.mode==="incremental"?"增量":"", r.object_title];
     const batches = r.batch_count ? `<span>完成 <b>${num(r.finished_batches)} / ${num(r.batch_count)}</b> 批</span>` : "";
@@ -1092,7 +1123,7 @@
     $("name").textContent = name;
     update("request",`${esc(r.task)}<small>${esc(parts.filter(Boolean).join(" · "))}</small>${r.parent?`<a href="${esc(link(r.parent))}" data-run="${esc(r.parent)}">查看上次任务 ${icon("next")}</a>`:""}`);
     update("outcome",`<h3>${day?"单日试算":r.archive_ids?local?"本机申请":"管家评估":local?"本地体检":"知识管家"}</h3>${status(r)}<small>${esc(date(r.created_at))}</small>${r.account_rule?`<small>${esc(r.account_rule.title)} · v${num(r.account_rule.revision)}</small>`:""}`);
-    update("meter",`${r.source_refs?.length?`<span>核对进度 <b>${num(r.processed_parts)} / ${num(r.selected_parts)}</b> 段</span>`:r.mode==="catalog"?`<span>可见知识 <b>${num(r.knowledge)}</b> 条</span>`:`<span>范围内 <b>${num(r.total)}</b> 条</span>
+    update("meter",`${r.mode==="catalog" && r.catalog_source_paging===true?catalogReadingMeter(r):r.source_refs?.length?`<span>核对进度 <b>${num(r.processed_parts)} / ${num(r.selected_parts)}</b> 段</span>`:r.mode==="catalog"?`<span>可见知识 <b>${num(r.knowledge)}</b> 条</span>`:`<span>范围内 <b>${num(r.total)}</b> 条</span>
        <span>选中 <b>${num(r.selected)}</b> 条</span><span>${local?"本地盘点":"完整检查"} <b>${num(r.processed)}</b> 条</span>${count}${batches}
        ${r.selected_parts?`<span>本次进度 <b>${num(r.processed_parts)} / ${num(r.selected_parts)}</b> 段</span>`:""}`}
        ${r.usage?.calls?`<span>模型 ${num(r.usage.calls)} 次 · ${r.usage.estimated?"约 ":""}${num(r.usage.tokens)} token</span>`:""}
@@ -1361,6 +1392,7 @@
     closeInspector();
     showList(false);
     job = null;
+    executionViewKey = "";
     recovering = resuming = modified = false;
     $("result").hidden = $("welcome").hidden = $("editor").hidden = $("follow").hidden = true;
     activity.reset();

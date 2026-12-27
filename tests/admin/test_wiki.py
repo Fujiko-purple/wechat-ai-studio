@@ -154,7 +154,7 @@ def _seed_world(path: Path) -> dict:
     try:
         schema_world.init(conn)
         global_id = schema_world.ensure_global_scope(conn)
-        group_id = _add_group_scope(conn, "90000001@chatroom", "专业杀猪屠宰场")
+        group_id = _add_group_scope(conn, "90000001@chatroom", "云帆读书演练群")
 
         # 12 个同类实体：验证「每类只显示前 10 条」而不是全列
         kpl = [
@@ -287,7 +287,7 @@ def test_alias_section_lists_every_row_with_target_and_scope():
     section = client.get("/wiki?kind=alias").text
     for alias in ("狼队", "KPL", "蚌"):
         assert alias in section, "Alias 区缺少别名：" + alias
-    assert "专业杀猪屠宰场" in section and "global" in section, "要显示作用域名"
+    assert "云帆读书演练群" in section and "global" in section, "要显示作用域名"
     assert "substring" in section and "exact" in section, "要显示 match_mode"
     assert str(ids["kpl"][0]) in _links_in(section, "/wiki/"), "目标对象要能点进对象卡"
 
@@ -347,7 +347,7 @@ def test_detail_shows_identity_scope_status_and_version():
     body = response.text
     assert "规则甲" in body
     assert "entity" in body and "active" in body
-    assert "专业杀猪屠宰场" in body and "scope " + str(ids["group_id"]) in body
+    assert "云帆读书演练群" in body and "scope " + str(ids["group_id"]) in body
     assert "setting" in body, "entity_type 要显示"
     assert "甲规则" in body and "第一行" in body and "第二行" in body, "summary/detail 要按段落展开"
     assert "v1" in body
@@ -368,7 +368,7 @@ def test_detail_lists_aliases_of_the_object():
     body = client.get("/wiki/" + str(ids["kpl"][0])).text
     section = _section(body, "<h2>别名")
     assert "狼队" in section
-    assert "专业杀猪屠宰场" in section
+    assert "云帆读书演练群" in section
     assert "substring" in section
     assert "KPL" not in section, "别的对象的别名不该出现在这张卡上"
 

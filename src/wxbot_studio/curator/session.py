@@ -120,6 +120,15 @@ def _compact_turn(tool, outcome, label, args):
         return item
     if outcome.get("program_inputs"):
         item["program_inputs"] = outcome["program_inputs"]
+    if tool in ("read_material", "read_sources", "reading_status"):
+        for key in ("material", "field", "offset", "end", "length", "next_offset", "next",
+                    "snapshot", "complete_objects", "source_refs"):
+            if key in outcome:
+                item[key] = outcome[key]
+    if tool == "catalog":
+        for key in ("snapshot", "next_cursor", "coverage_page"):
+            if key in outcome:
+                item[key] = outcome[key]
     if tool.startswith("propose_") or tool.startswith("suggest_"):
         item["work_item"] = {k: outcome[k] for k in ("id", "kind", "action", "title") if k in outcome}
     if tool in ("read_classifications", "read_field_templates", "read_records"):
@@ -217,6 +226,10 @@ class Session:
         self.checkpoint = checkpoint
         self.initial = initial
         self.turns = []
+        self.on_observations_delivered = None
+        self._full_observations = set()
+        self._delivered_observations = set()
+        self._context_turn_indexes = ()
         self.calls = self.spent = self.compacted = 0
         self.started = time.monotonic()
 
@@ -225,7 +238,8 @@ class Session:
         request = (
             "" if automatic else dumps(dict(tool=tool, arguments=action["arguments"]))
         )
-        text = dumps(_observation(tool, outcome))
+        observation = _observation(tool, outcome)
+        text = dumps(observation)
         compact = dumps(_compact_turn(tool, outcome, label, action["arguments"]))
         self.turns.append((request, tool, _pruned(text, _MAX_OBSERVATION), compact))
         if len(text) > _MAX_OBSERVATION:
@@ -234,6 +248,11 @@ class Session:
                 "工具结果节选",
                 f"{tool} 返回 {len(text)} 字，模型只接收首尾节选。",
             )
+            return None
+        self._full_observations.add(len(self.turns) - 1)
+        # This is only queued material. Authority is acknowledged by the delivery
+        # callback after a successful model request containing this exact turn.
+        return observation
 
     def context(self):
         messages = list(self.initial)
@@ -244,6 +263,8 @@ class Session:
             n += 1
             size += len(request) + len(result)
         skip = len(self.turns) - n
+        self._context_turn_indexes = tuple(i for i in range(skip, len(self.turns))
+                                           if i in self._full_observations)
         if skip:
             # Historical operations become data, not new assistant instructions.
             summaries = _compact_history(self.turns[:skip])
@@ -323,6 +344,9 @@ class Session:
     ):
         self.guard()
         context = probe if probe is not None else self.context()
+        # Freeze the exact request's full observations. Fallback attempts reuse
+        # this context; a later remember()/context() cannot extend its authority.
+        indexes = self._context_turn_indexes if probe is None else ()
         opts = self.llm.choices(probe_type) if isinstance(self.llm,model_routes.Approved) else [None]
         failure=None
         for choice in opts:
@@ -331,9 +355,18 @@ class Session:
                     inputs=dict(provider=choice.provider,model=choice.model,attempt=choice.index+1))
                 continue
             try:
-                return self._attempt(purpose,probe,questions,probe_type,decode,context,choice)
+                result = self._attempt(purpose,probe,questions,probe_type,decode,context,choice)
             except AttemptFailed as exc:
                 failure=exc
+                continue
+            # Outside the transport retry block: a validation failure in the
+            # consumer must not resend private material to another provider.
+            callback = self.on_observations_delivered
+            pending = tuple(i for i in indexes if i not in self._delivered_observations)
+            if probe is None and pending and callable(callback):
+                callback(pending)
+                self._delivered_observations.update(pending)
+            return result
         if failure:
             raise failure
         raise Halt("所有已选模型的窗口均不足，未发送材料。请调整模型或分批。")

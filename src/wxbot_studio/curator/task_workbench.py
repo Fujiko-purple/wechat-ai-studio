@@ -8,26 +8,34 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 
 from ..ontology import classification_registry as classes
 from ..ontology import field_templates as templates
-from ..ontology import records
-from . import classification_tools, record_tools, activity
+from ..ontology import records, repo
+from . import classification_tools, record_tools, activity, reading_coverage
 from .manifest import Problem, authorize
 from .workspace import binding
 
 VERSION = 1
-READ_TOOLS = frozenset({"read_classifications", "read_field_templates", "read_records"})
+READ_TOOLS = frozenset({"read_classifications", "read_field_templates", "read_records", "read_material"})
 WRITE_TOOLS = frozenset({"propose_classification", "suggest_classification_change",
     "propose_field_template", "suggest_field_template_change", "propose_record",
     "propose_classification_merge", "propose_classification_split", "propose_reorganization"})
 TOOLS = {"read_classifications": "查阅正式分类", "read_field_templates": "查阅字段模板",
-    "read_records": "查阅结构化记录", "propose_classification": "准备正式分类工作稿",
+    "read_records": "查阅结构化记录", "read_material": "完整阅读知识材料", "propose_classification": "准备正式分类工作稿",
     "suggest_classification_change": "准备分类状态变更", "propose_field_template": "准备模板工作稿",
     "suggest_field_template_change": "准备模板状态变更", "propose_record": "准备记录工作稿",
     "propose_classification_merge": "准备分类合并", "propose_classification_split": "准备分类拆分",
     "propose_reorganization": "准备知识重组"}
 _SPECS = {s["name"]: copy.deepcopy(s) for s in (*classification_tools.TOOL_SPECS, *record_tools.TOOL_SPECS)}
+_SPECS["read_material"] = {"name": "read_material", "parameters": (
+    {"name": "kind", "type": "string", "required": True},
+    {"name": "id", "type": "integer", "required": True},
+    {"name": "field", "type": "string", "required": False},
+    {"name": "version", "type": "integer", "required": False},
+    {"name": "offset", "type": "integer", "required": False},
+    {"name": "limit", "type": "integer", "required": False})}
 for _name, _spec in _SPECS.items():
     if _name in WRITE_TOOLS and not any(p["name"] == "evidence_msg_uids" for p in _spec["parameters"]):
         _spec["parameters"] = (*_spec["parameters"], {"name": "evidence_msg_uids", "type": "array", "required": False})
@@ -49,6 +57,11 @@ read_records只读取类型为record的结构化记录；普通词条、作品�
 分类与模板状态操作 mode=retire/restore，恢复给 restore_from_version。
 模型不能设置 confirmed、preview_token、scope、account、group 或运行审批。
 正式目录支持 limit/offset；按返回 next_offset 继续读取，未返回的条目不能当作已读。
+长材料用 read_material {"kind":"object","id":实际编号}；正式分类kind=classification，字段模板kind=field_template。
+按返回的fields清单选择field，并以version、next_offset接续；不填field会选下一个未完整读取字段。
+文本字段按原字符分段，结构化值以固定JSON分段。context_fields是本次同时完整返回的短字段；摘要不代替正文。
+reading_progress由服务器累计实际交付的片段，只有全部字段complete才可修改或重组；末页不等于前面已读完。
+跨版本、撤权、脱敏或结果裁剪会失效，按提示重新核对。不要自己填写阅读回执或声称已经读完。
 记录列表最多查看近期50条；更早记录先用catalog定位，再用record_id精确读取。
 正式分类 definition 的字段与 classify 视图不同，完整结构示例（示例不是预设分类主题）：
 {"schema_version":1,"name":"资料组织示例","aliases":[],"definition":"说明分类用途","include_when":"应收内容","exclude_when":"应排除内容","positive_examples":["相关的询问"],"negative_examples":["不相关的询问"],"retrieval_terms":["关键词"],"match":{"kinds":["entity","work","chapter","record"],"domains":[],"categories":[],"any":["关键词"],"all":[],"none":[],"include_refs":[],"exclude_ids":[]}}
@@ -89,15 +102,15 @@ def _message(world, group, uid):
     return {"uid": uid, "digest": _digest(dict(row))}
 
 
-def _snapshot(world, scope, kind, ident):
+def _snapshot(world, scope, kind, ident, *, readable=False):
     if kind in ("classification", "field_template"):
         mod, key = (classes, "class_id") if kind == "classification" else (templates, "template_id")
         fn = mod.get_class if kind == "classification" else mod.get_template
         row = fn(world, ident, scope.account_scope_id, scope.group_scope_id)
         return {"kind": kind, "id": ident, "version": row["head_version"],
                 "digest": _digest({k: row.get(k) for k in (key, "head_version", "status", "definition")})}
-    row = world.execute("SELECT * FROM objects WHERE id=? AND scope_id=?", (ident, scope.group_scope_id)).fetchone()
-    if not row:
+    row = world.execute("SELECT * FROM objects WHERE id=?", (ident,)).fetchone()
+    if not row or row["scope_id"] not in (scope.readable_ids() if readable else {scope.group_scope_id}):
         raise Problem("只能修改当前群已核对的对象。", 403)
     obj = dict(row)
     tables = {"entity": "entities", "meme": "memes", "work": "works", "chapter": "chapters",
@@ -177,30 +190,324 @@ def _validate(world, scope, item, *, live=True):
 
 
 class Workbench:
-    def __init__(self, world, index, scope, *, allowed_uids, task_id, recheck=None):
+    def __init__(self, world, index, scope, *, allowed_uids, task_id, recheck=None, defer_observation=False):
         self.world, self.index, self.scope = world, index, scope
         self.allowed_uids = set(allowed_uids)
         self.task_id = str(task_id)
         self.guard = recheck
         self.reads = {}
+        self.defer_observation = bool(defer_observation)
+        self.reading_identity = binding(world, scope)
+        self.coverage = reading_coverage.CoverageLedger()
+        self.pending_readings = {}
 
     def _check(self):
         if self.guard:
             self.guard()
         authorize(self.world, self.scope.account_scope_id, self.scope.group_scope_id)
+        if binding(self.world, self.scope) != self.reading_identity:
+            self.reads.clear()
+            for key in self.coverage.entries:
+                self.coverage.invalidate(key)
+            raise Problem("阅读任务的账号或群绑定已变化，请重新选择范围。", 403)
 
     def observe_object(self, object_id, version):
         self._check()
+        if self.defer_observation:
+            raise Problem("须先交付完整阅读结果，再确认已读版本。")
         snap = _snapshot(self.world, self.scope, "object", _id(object_id, "对象"))
         if snap["version"] != _id(version, "版本"):
             raise Problem("对象版本已变化，请重新读取。", 409)
         self.reads[("object", object_id)] = snap
         return snap
 
+    def _material(self, kind, ident):
+        try:
+            return self._load_material(kind, ident)
+        except (classes.ClassificationError, templates.TemplateError, repo.ScopeDenied) as exc:
+            code = getattr(exc, "code", "")
+            status = 403 if isinstance(exc, repo.ScopeDenied) or code == "scope_denied" else 409 if code in ("version_conflict", "conflict") else 400
+            raise Problem(activity.safe_text(str(exc)), status) from None
+
+    def _load_material(self, kind, ident):
+        self._check()
+        ident = _id(ident, "材料")
+        if kind not in ("object", "classification", "field_template"):
+            raise Problem("材料类型只能是object、classification或field_template。")
+        snap = _snapshot(self.world, self.scope, kind, ident, readable=True)
+        read_only = False
+        if kind == "object":
+            obj = repo.get_object(self.world, ident, scope_set=self.scope)
+            if obj is None or obj["object_type"] not in ("entity", "meme", "work", "chapter", "record"):
+                raise Problem("本次完整阅读不开放成员身份或事件改写。")
+            spec = repo.FIELD_SPECS[obj["object_type"]]
+            values = {key: obj.get(key) if obj.get(key) is not None else ""
+                      for key in (*spec["required"], *spec["optional"])}
+            name = obj.get("title") or obj.get("canonical_name") or obj.get("term") or str(ident)
+            read_only = obj["scope_id"] != self.scope.group_scope_id
+        else:
+            fn = classes.get_class if kind == "classification" else templates.get_template
+            row = fn(self.world, ident, self.scope.account_scope_id, self.scope.group_scope_id)
+            values = {"status": row["status"], "definition": row["definition"]}
+            name = row["definition"].get("name", str(ident))
+        values = _json_value(values)
+        text = {field: value if isinstance(value, str) else _dump(value) for field, value in values.items()}
+        fields = {field: {"length": len(body), "digest": _digest(body),
+                         "format": "text" if isinstance(values[field], str) else "json"}
+                  for field, body in text.items()}
+        blocked = {field for field, value in values.items() if activity.public({field: value}) != {field: value}}
+        if _snapshot(self.world, self.scope, kind, ident, readable=True) != snap:
+            raise Problem("材料在读取期间变化，请重新读取。", 409)
+        return {"snapshot": snap, "fields": fields, "values": values, "text": text,
+                "name": activity.safe_text(name)[:120], "blocked": blocked, "read_only": read_only}
+
+    def _bind_material(self, material):
+        snap = material["snapshot"]
+        key = snap["kind"] + ":" + str(snap["id"])
+        old = self.coverage.entries.get(key)
+        if old and (old["snapshot"] != snap or old["fields"] != material["fields"]):
+            self.reads.pop((snap["kind"], snap["id"]), None)
+        entry = self.coverage.bind(key, snap, material["fields"], material["name"])
+        entry["read_only"] = material["read_only"]
+        return key
+
+    def _stage(self, outcome, materials):
+        """Attach a receipt for exact returned fields; never acknowledge here."""
+        result = _json_value(outcome)
+        candidates = []
+        for material, segments in materials:
+            key = self._bind_material(material)
+            candidates.append({"key": key, "snapshot": copy.deepcopy(material["snapshot"]),
+                               "fields": copy.deepcopy(material["fields"]), "segments": copy.deepcopy(segments)})
+        receipt = _digest([self.task_id, self.reading_identity, result, candidates])
+        result["reading_receipt"] = receipt
+        self.pending_readings[receipt] = {"outcome": copy.deepcopy(result), "materials": candidates}
+        return result
+
+    def _full_inspection(self, ident):
+        from .inventory import Inventory
+        row = Inventory(self.world, self.scope).inspect(ident)
+        obj = repo.get_object(self.world, ident, scope_set=self.scope)
+        spec = repo.FIELD_SPECS[obj["object_type"]]
+        row["fields"] = {key: str(obj[key]) if obj.get(key) is not None else ""
+                         for key in (*spec["required"], *spec["optional"])}
+        row["truncated"] = False
+        return row
+
+    def stage_object_inspection(self, row):
+        if row.get("kind") not in ("entity", "meme", "work", "chapter", "record"):
+            return row
+        material = self._material("object", row.get("id"))
+        if row.get("version") != material["snapshot"]["version"]:
+            raise Problem("对象版本变化，请重新核对。", 409)
+        full = self._full_inspection(row["id"])
+        if material["blocked"] or activity.public(full) != full or len(_dump(full)) > 5000:
+            result = copy.deepcopy(row)
+            result["truncated"] = True
+            result["continue_reading"] = {"tool": "read_material", "kind": "object", "id": row["id"],
+                                          "version": row["version"]}
+            return result
+        segments = [{"field": field, "start": 0, "end": spec["length"]} for field, spec in material["fields"].items()]
+        return self._stage(full, [(material, segments)])
+
+    def read_material(self, args):
+        if not isinstance(args, dict) or set(args) - {"kind", "id", "field", "version", "offset", "limit"}:
+            raise Problem("完整阅读仅接受kind、id、field、version、offset、limit。")
+        material = self._material(args.get("kind"), args.get("id"))
+        snap = material["snapshot"]
+        if "version" in args and _id(args["version"], "阅读版本") != snap["version"]:
+            key = snap["kind"] + ":" + str(snap["id"])
+            self.coverage.invalidate(key)
+            self.reads.pop((snap["kind"], snap["id"]), None)
+            raise Problem("材料版本已变化，旧片段不能拼入新版本。", 409)
+        key = self._bind_material(material)
+        status = self.coverage.status(key)
+        preferred = next((f["field"] for f in status["fields"] if not f["complete"]), next(iter(material["fields"])))
+        field = args.get("field", preferred)
+        if not isinstance(field, str) or field not in material["fields"]:
+            raise Problem("请选择返回fields清单中的字段。")
+        if field in material["blocked"]:
+            raise Problem("该字段需要隐藏部分内容，不能作为完整阅读；请用observe记录待人工核对，并处理其他材料。")
+        length = material["fields"][field]["length"]
+        first_missing = next(f["next_offset"] for f in status["fields"] if f["field"] == field)
+        offset = args.get("offset", first_missing or 0)
+        limit = args.get("limit", 1600)
+        if type(offset) is not int or not 0 <= offset <= length or type(limit) is not int or not 100 <= limit <= 1800:
+            raise Problem("请核对原字段起点和每段长度（100–1800字符）。")
+        context, used = {}, 0
+        for other, spec in material["fields"].items():
+            if other != field and other not in material["blocked"] and spec["length"] <= 200 and used + spec["length"] <= 1000:
+                context[other] = material["values"][other]
+                used += spec["length"]
+        end = min(length, offset + limit)
+        result = {"material": {"kind": snap["kind"], "id": snap["id"], "version": snap["version"], "name": material["name"],
+                               "read_only": material["read_only"]},
+                  "field": field, "format": material["fields"][field]["format"], "offset": offset,
+                  "end": end, "length": length, "text": material["text"][field][offset:end],
+                  "next_offset": end if end < length else None, "context_fields": context,
+                  "fields": [{"field": f, "length": v["length"], "format": v["format"], "blocked": f in material["blocked"]}
+                             for f, v in material["fields"].items()], "truncated": False,
+                  "summary": "按原字段位置续读；全部字段实际交付后才计为完整阅读。"}
+        if len(_dump(result)) > 6500 or activity.public(result) != result:
+            raise Problem("本段输出无法完整交付，请降低limit后继续。")
+        segments = [{"field": field, "start": offset, "end": end}] + [
+            {"field": f, "start": 0, "end": material["fields"][f]["length"]} for f in context]
+        return self._stage(result, [(material, segments)])
+
+    def accept_observation(self, observation):
+        """Only exact server-staged observations can confer reading authority."""
+        self._check()
+        accepted, completed = 0, []
+        def visit(value):
+            nonlocal accepted
+            if isinstance(value, list):
+                for item in value:
+                    visit(item)
+                return
+            if not isinstance(value, dict):
+                return
+            receipt = value.get("reading_receipt")
+            pending = self.pending_readings.get(receipt) if isinstance(receipt, str) else None
+            if pending is not None and _json_value(value) == pending["outcome"] and activity.public(value) == value:
+                checked = []
+                for old in pending["materials"]:
+                    snap = old["snapshot"]
+                    material = self._material(snap["kind"], snap["id"])
+                    if material["snapshot"] != snap or material["fields"] != old["fields"]:
+                        self.coverage.invalidate(old["key"])
+                        self.reads.pop((snap["kind"], snap["id"]), None)
+                        raise Problem("交付时材料已变化，不能确认旧片段。", 409)
+                    if any(s["field"] in material["blocked"] for s in old["segments"]):
+                        raise Problem("脱敏片段不能确认完整阅读。", 409)
+                    checked.append((old, material))
+                for old, material in checked:
+                    key = self._bind_material(material)
+                    was_complete = self.coverage.status(key)["complete"]
+                    for segment in old["segments"]:
+                        self.coverage.acknowledge(key, segment["field"], segment["start"], segment["end"])
+                    if self.coverage.status(key)["complete"]:
+                        snap = old["snapshot"]
+                        if not material["read_only"]:
+                            self.reads[(snap["kind"], snap["id"])] = copy.deepcopy(snap)
+                        if snap["kind"] == "object" and not was_complete:
+                            completed.append(self._full_inspection(snap["id"]))
+                self.pending_readings.pop(receipt, None)
+                accepted += 1
+                return
+            for item in value.values():
+                if isinstance(item, (dict, list)):
+                    visit(item)
+        visit(observation)
+        return {"accepted_receipts": accepted, "completed_objects": completed, "reading_progress": self.reading_progress()}
+
+    def preview_completed_objects(self, outcome):
+        """Project one pending observation without granting live read authority.
+
+        The projection is only for announcing candidate handles in the same
+        observation. A successful delivery must still acknowledge the original
+        instance before a real analysis context may use those handles.
+        """
+        receipt = outcome.get("reading_receipt") if isinstance(outcome, dict) else None
+        pending = self.pending_readings.get(receipt) if isinstance(receipt, str) else None
+        if pending is None or _json_value(outcome) != pending["outcome"]:
+            raise Problem("只能投影本次等待交付的准确阅读观察。")
+        projected = Workbench(self.world, self.index, self.scope, allowed_uids=self.allowed_uids,
+                              task_id=self.task_id, defer_observation=True)
+        projected.reads = copy.deepcopy(self.reads)
+        projected.coverage.entries = copy.deepcopy(self.coverage.entries)
+        projected.pending_readings = {receipt: copy.deepcopy(pending)}
+        result = projected.accept_observation(copy.deepcopy(outcome))
+        if result["accepted_receipts"] != 1:
+            raise Problem("该观察不能形成完整的交付投影。")
+        return [projected._full_inspection(item["snapshot"]["id"])
+                for item in pending["materials"]
+                if item["snapshot"]["kind"] == "object" and projected.coverage.status(item["key"])["complete"]]
+
+    def attach_reading_metadata(self, outcome, metadata):
+        """Resign one pending node with bounded candidate program references only."""
+        self._check()
+        receipt = outcome.get("reading_receipt") if isinstance(outcome, dict) else None
+        pending = self.pending_readings.get(receipt) if isinstance(receipt, str) else None
+        if pending is None or _json_value(outcome) != pending["outcome"]:
+            raise Problem("只能为本次准确的待交付观察补充候选引用。")
+        if (not isinstance(metadata, dict) or set(metadata) != {"program_inputs"}
+                or not isinstance(metadata["program_inputs"], list) or len(metadata["program_inputs"]) > 16
+                or activity.public(metadata) != metadata):
+            raise Problem("阅读元信息只能包含安全的候选程序引用。")
+        allowed_programs = {"provenance.reconcile", "rules.trial", "changeset.verify", "retrieval.compare"}
+        keys = {"ref", "program", "summary", "label_source", "limitations"}
+        for entry in metadata["program_inputs"]:
+            if (not isinstance(entry, dict) or set(entry) != keys
+                    or any(not isinstance(value, str) for value in entry.values())
+                    or not re.fullmatch(r"a:[0-9a-f]{64}", entry["ref"])
+                    or entry["program"] not in allowed_programs
+                    or entry["label_source"] not in {"server_baseline", "model_proposed", "operator", "mixed"}
+                    or len(entry["summary"]) > 600 or len(entry["limitations"]) > 1200):
+                raise Problem("候选程序引用格式不完整或超出显示范围。")
+        result = copy.deepcopy(outcome)
+        result.pop("reading_receipt")
+        result.update(copy.deepcopy(metadata))
+        if len(_dump(result)) > 7000:
+            raise Problem("候选引用超过单次完整观察范围，请减少本次读取对象。")
+        replacement = _digest([self.task_id, self.reading_identity, result, pending["materials"]])
+        result["reading_receipt"] = replacement
+        self.pending_readings.pop(receipt)
+        self.pending_readings[replacement] = {"outcome": copy.deepcopy(result), "materials": copy.deepcopy(pending["materials"])}
+        return result
+
+    def reading_progress(self):
+        self._check()
+        for key, entry in self.coverage.entries.items():
+            snap = entry["snapshot"]
+            try:
+                current = _snapshot(self.world, self.scope, snap["kind"], snap["id"], readable=True)
+            except (Problem, classes.ClassificationError, templates.TemplateError):
+                current = None
+            if current != snap:
+                self.coverage.invalidate(key)
+                self.reads.pop((snap["kind"], snap["id"]), None)
+        objects = [self.coverage.status(key) for key in sorted(self.coverage.entries)]
+        return {"objects": objects, "complete_objects": sum(o["complete"] for o in objects), "total_objects": len(objects)}
+
+    def export_reading_state(self):
+        self.reading_progress()
+        state = {"schema_version": 1, "task_id": self.task_id, "account": self.scope.account_scope_id,
+                 "group": self.scope.group_scope_id, "binding": self.reading_identity,
+                 "entries": copy.deepcopy(self.coverage.entries)}
+        return {**state, "state_digest": _digest(state)}
+
+    def restore_reading_state(self, state, *, allowed_task_ids=()):
+        """Only trusted private checkpoints; never accept state supplied by a model."""
+        self._check()
+        if (not isinstance(state, dict) or state.get("schema_version") != 1
+                or state.get("task_id") not in {self.task_id, *map(str, allowed_task_ids)}
+                or (state.get("account"), state.get("group"), state.get("binding")) != (
+                    self.scope.account_scope_id, self.scope.group_scope_id, self.reading_identity)
+                or state.get("state_digest") != _digest({k: v for k, v in state.items() if k != "state_digest"})
+                or not isinstance(state.get("entries"), dict)):
+            raise Problem("阅读记录不属于已确认的任务和范围。", 403)
+        for key, saved in state["entries"].items():
+            snap = saved.get("snapshot", {}) if isinstance(saved, dict) else {}
+            if key != str(snap.get("kind")) + ":" + str(snap.get("id")):
+                raise Problem("阅读记录格式不可用。", 409)
+            try:
+                material = self._material(snap.get("kind"), snap.get("id"))
+                restored = self.coverage.restore_entry(key, saved, material["snapshot"], material["fields"], material["name"])
+                self.coverage.entries[key]["read_only"] = material["read_only"]
+            except (Problem, classes.ClassificationError, templates.TemplateError):
+                restored = False
+            if restored and self.coverage.status(key)["complete"] and not material["read_only"]:
+                self.reads[(snap["kind"], snap["id"])] = material["snapshot"]
+            else:
+                self.reads.pop((snap.get("kind"), snap.get("id")), None)
+        return self.reading_progress()
+
     def read(self, tool, args):
         self._check()
         if tool not in READ_TOOLS:
             raise Problem("未知只读工具。")
+        if tool == "read_material":
+            return self.read_material(args)
         if not isinstance(args, dict):
             raise Problem("读取参数必须是对象。")
         args = dict(args)
@@ -223,6 +530,16 @@ class Workbench:
             "read_records": ("object", "records", "record_id")}[tool]
         all_rows = result["data"][field]
         result["data"][field] = all_rows[offset:offset + limit]
+        if self.defer_observation:
+            for position, row in enumerate(result["data"][field]):
+                if len(_dump(row)) <= 5000 and activity.public(row) == row:
+                    continue
+                version = row.get("version", row.get("head_version"))
+                name = (row.get("definition") or {}).get("name") or row.get("title") or str(row[key])
+                result["data"][field][position] = {
+                    key: row[key], "version": version, "name": activity.safe_text(name)[:120],
+                    "status": row.get("status"), "incomplete": True,
+                    "continue_reading": {"tool": "read_material", "kind": kind, "id": row[key], "version": version}}
         def paging():
             following = offset + len(result["data"][field])
             result["data"]["pagination"] = {"offset": offset, "returned": len(result["data"][field]),
@@ -234,13 +551,21 @@ class Workbench:
             paging()
         if len(_dump(result)) > 7000 or activity.public(result) != result:
             raise Problem("本条资料无法在当前工具中完整显示，请由管理员核对；目录可用offset翻页。", 409)
-        pending_reads = {}
+        pending_reads, pending_materials = {}, []
         for row in result["data"][field]:
+            if row.get("incomplete"):
+                continue
             snap = _snapshot(self.world, self.scope, kind, row[key])
             pending_reads[(kind, row[key])] = snap
+            if self.defer_observation:
+                material = self._material(kind, row[key])
+                pending_materials.append((material, [{"field": f, "start": 0, "end": v["length"]}
+                                                    for f, v in material["fields"].items()]))
         if _json_value(module.call_tool(self.world, tool, args, scope_set=self.scope)) != original:
             raise Problem("目录在读取时发生变化，请重新读取。", 409)
         self._check()
+        if self.defer_observation:
+            return self._stage(result, pending_materials)
         self.reads.update(pending_reads)
         return result
 

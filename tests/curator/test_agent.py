@@ -311,7 +311,7 @@ def test_steps_json_never_contains_chat_text_or_prompt():
     conn = world["conn"]
     try:
         group = world["group"]
-        secret = "苏晚今天在群里说：云帆其实是地名，不是人名"
+        secret = "SYNTHETIC_苏晚今天在群里说：云帆其实是地名，不是人名"
         _make_message(conn, group, "m1", secret)
         llm = FakeLLM([
             _tool("read_messages", msg_uids=["m1"]),

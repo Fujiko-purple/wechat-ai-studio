@@ -162,7 +162,7 @@ def _cfg(**over) -> dict:
                     "context_window": 100000,
                     "max_output_tokens": 4096,
                     # 故意写一个像真密钥的值：trace 必须把它和它的键名一起丢掉。
-                    "api_key": "sk-live-DEADBEEF123456",
+                    "api_key": "sk-synthetic-live-DEADBEEF123456",
                     "timeout_s": 1,
                 }
             ],
@@ -647,7 +647,7 @@ def test_trace_json_contains_no_secret():
         lowered = blob.lower()
         assert "api_key" not in lowered, "trace 里出现了密钥键名"
         assert "bearer" not in lowered, "trace 里出现了 Bearer"
-        assert "sk-live-deadbeef123456" not in lowered, "trace 里出现了密钥值"
+        assert _cfg()["llm"]["providers"][0]["api_key"].lower() not in lowered, "trace 里出现了密钥值"
         assert "deadbeef" not in lowered
         # 仍然是合法 JSON，仍然能看出「哪一段失败了」
         parsed = json.loads(blob)

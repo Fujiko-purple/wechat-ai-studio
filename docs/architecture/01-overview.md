@@ -4,7 +4,9 @@
 > 权威：逻辑分层、子系统职责边界、单向依赖规则。
 > 来源：母文档 §2；`docs/architecture/00-baseline-v1.2.md`
 
-**待实施扩展**：[ADR-032 分类发布与检索联动](../adr/ADR-032-classification-publication.md)沿用分层。ontology负责分类规则、正式版本与审批，search负责有限目录和证据补查，context负责规划输入，pipeline装配与复核；curator与admin通过同一契约使用它们。三个新world表与proposals扩展尚未实现。运行时不得反向导入curator工作区。具体文件与验证见实施任务。下方已有模块描述仍代表当前代码。
+**当前扩展**：[ADR-032 分类发布与检索联动](../adr/ADR-032-classification-publication.md)已有实现。ontology负责分类规则、正式版本与审批，search负责有限目录和证据补查，context负责规划输入，pipeline装配与复核；curator与admin通过同一契约使用它们。正式分类、模板、record与受支持重组已接入同一治理任务，实际范围见[当前状态](../STATUS.md)。运行时不得反向导入curator工作区。
+
+`curator/reading_coverage.py`负责版本绑定的字段区间与缺段；`task_workbench.py`提供read_material和已读权限；`source_paging.py`负责固定授权来源及长消息分页；`reading_recovery.py`折叠已确认纯读并重验断点。`session.py`只在成功模型请求确实收到完整观察后回调，`investigation.py`据此激活工作稿证据与注册程序输入。`manual.py`提供公开进度，管理台执行时间线按真实事件显示。见[完整阅读契约](../contracts/governance-reading.md)。
 
 `admin/data_public_search.py` 和 `search/public_providers.py` 分别承担搜索管理和三家只读搜索接口。只有授权群的获准查询词能进入外部请求，`context/web_search.py` 只输出公开证据和尝试摘要。
 

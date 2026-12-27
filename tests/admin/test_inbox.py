@@ -6,7 +6,7 @@
 - 详情：头信息 + payload 中文表格（create 字段表 / update 旧值→新值，取 diff_json.changes）
 - 证据：msg_uid / 角色 / excerpt 全文（可折叠）+ 那条消息的时间与发言人（JOIN messages）
 - 冲突提示：base_version 与当前 objects.version 不一致 → .callout-error 说明「无法直接批准」
-- create_object 的 scope 显示作用域名（scope 2 = 专业杀猪屠宰场）
+- create_object 的 scope 显示作用域名（scope 2 = 云帆读书演练群）
 - POST approve/reject 走 ontology.approval（可写连接；本页不自己写 audit、不自己开事务）
 - 批量走 approve_many：一条冲突/失败不影响其它条（逐条结果）
 - 只读页面不写库；CSRF 双提交由中间件强制（缺 CSRF 一律 403）
@@ -42,7 +42,7 @@ NOW = "2026-12-10T00:00:00Z"
 PORT = 8889
 BASE = "http://127.0.0.1:" + str(PORT)
 GROUP_SCOPE_KEY = "90000001@chatroom"
-GROUP_NAME = "专业杀猪屠宰场"
+GROUP_NAME = "云帆读书演练群"
 TZ = ZoneInfo("Asia/Shanghai")
 
 
@@ -443,7 +443,7 @@ def test_detail_create_object_shows_fields_scope_and_rationale():
     assert "新建对象" in body
     assert "提案 #" + str(ids["p_create"]) in body
     assert "work" in body and "作品" in body
-    assert GROUP_NAME in body, "要显示 scope 名字（scope 2 = 专业杀猪屠宰场）"
+    assert GROUP_NAME in body, "要显示 scope 名字（scope 2 = 云帆读书演练群）"
     assert "scope " + str(ids["group_scope"]) in body
     assert "《新提案的书》" in body, "fields 的值要逐项显示"
     assert "提案里写的概览" in body

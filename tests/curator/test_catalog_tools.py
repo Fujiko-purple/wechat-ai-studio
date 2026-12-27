@@ -184,7 +184,7 @@ def test_pending_duplicates_and_direct_sources_are_not_confused():
 
 def test_public_tool_result_does_not_leak_credentials_or_embedded_hidden_fields():
     with fixture() as (world, scope, ids):
-        secret = "sk-not-a-real-credential"
+        secret = "sk-synthetic-not-a-real-credential"
         body = f"仅作演练 {secret} <think>不可显示的私密内容</think> 读书会"
         repo.update_object(world, ids["game"], 1, {"summary": body}, scope_set=scope)
         inv = Inventory(world, scope)

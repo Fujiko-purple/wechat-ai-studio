@@ -154,7 +154,7 @@ def _seed_world(path: Path) -> dict:
     try:
         schema_world.init(conn)
         schema_world.ensure_global_scope(conn)
-        group_id = _add_group_scope(conn, "90000001@chatroom", "专业杀猪屠宰场")
+        group_id = _add_group_scope(conn, "90000001@chatroom", "云帆读书演练群")
 
         entity_id = _add_entity(conn, group_id, "重庆狼队")
         meme_id = _add_meme(conn, group_id, "蚌埠住")

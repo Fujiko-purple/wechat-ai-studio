@@ -1,8 +1,8 @@
 """tests.tools · W10-C2 作品标题清洗。
 
 覆盖：
-- N1 摘下尾部类型词（诗词）（小说）；括号里不是类型词的（代笔文章·主题…）不动
-- N2 整条书名号才脱壳；《天元杂章》· 总览 这种半包的不动
+- N1 摘下尾部类型词（诗词）（小说）；括号里不是类型词的（演练文章·主题…）不动
+- N2 整条书名号才脱壳；《木桥集录》· 总览 这种半包的不动
 - N3 折叠空白、N4 收紧中点号
 - classify 六类问题码各命中一次，且只判定不改
 - plan 纯计算（不写库）
@@ -73,8 +73,8 @@ def _count(conn, sql, params=()):
 
 
 def test_normalize_strips_genre_and_title_marks():
-    assert tool.normalize_title("《幽忧嗟乎漫夜歌》（诗词）") == (
-        "幽忧嗟乎漫夜歌", ["N1", "N2"], "诗词",
+    assert tool.normalize_title("《海岛灯塔迎风曲》（诗词）") == (
+        "海岛灯塔迎风曲", ["N1", "N2"], "诗词",
     )
     # 只有类型词、没有书名号
     assert tool.normalize_title("夏花（诗词）") == ("夏花", ["N1"], "诗词")
@@ -86,15 +86,15 @@ def test_normalize_strips_genre_and_title_marks():
 
 def test_normalize_leaves_non_genre_parens_alone():
     """括号里是来源说明不是类型词 —— 摘了就丢信息，必须原样保留。"""
-    text = "《安君》（代笔文章·主题「诚信」）"
+    text = "《河湾》（演练文章·主题「航行」）"
     assert tool.normalize_title(text) == (text, [], None)
 
 
 def test_normalize_leaves_half_wrapped_titles_alone():
-    """《天元杂章》· 总览 只被包了前半截，脱壳会把后半截切坏；只收中点号空白。"""
-    assert tool.normalize_title("《天元杂章》· 总览") == ("《天元杂章》·总览", ["N4"], None)
+    """《木桥集录》· 总览 只被包了前半截，脱壳会把后半截切坏；只收中点号空白。"""
+    assert tool.normalize_title("《木桥集录》· 总览") == ("《木桥集录》·总览", ["N4"], None)
     # 整条都被包住才脱
-    assert tool.normalize_title("《天元杂章·总览》")[0] == "天元杂章·总览"
+    assert tool.normalize_title("《木桥集录·总览》")[0] == "木桥集录·总览"
 
 
 def test_normalize_collapses_whitespace():
@@ -105,12 +105,12 @@ def test_normalize_collapses_whitespace():
 def test_classify_codes():
     assert tool.classify("", "poem") == ["empty"]
     assert "chapter_like" in tool.classify("下半部分", "novel")
-    assert "chapter_like" in tool.classify("第二章往日众生", "novel")
+    assert "chapter_like" in tool.classify("第二章纸船远航", "novel")
     assert "decorated" in tool.classify("**【某乎/小红书/论坛体】**", "novel")
-    assert "structural" in tool.classify("定死之刻·总览", "other")
-    assert "truncated_quote" in tool.classify("\u201c行，小周，别慌，我先跟", "novel")
+    assert "structural" in tool.classify("远岛信标·总览", "other")
+    assert "truncated_quote" in tool.classify("\u201c好，船长，留意，前面的", "novel")
     assert "body_text" in tool.classify(
-        "与他交手过的人都苦不堪言，他出手时没有其他修士艳丽的法相，只是那样看着平平无奇却", "other",
+        "码头旁的小铺已经关了门，老船长把一盏灯挂在东岸的木桩上，那盏灯在远处看起来仿佛一颗星", "other",
     )
     # 正常标题一个码都不该有
     assert tool.classify("示例作品07", "novel") == []

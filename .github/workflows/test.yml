@@ -21,6 +21,7 @@ jobs:
           node-version: "22"
       - run: python -m pip install -e ".[admin]" playwright
       - run: python -m playwright install chromium
+      - run: python -B tools/check_public_content.py --commit HEAD
       - run: python -B tools/check_layering.py
       - run: python -B tools/check_docs_links.py
       - run: python -B tools/run_all_tests.py

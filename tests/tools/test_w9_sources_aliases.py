@@ -42,10 +42,10 @@ NOW = "2026-12-10T00:00:00Z"
 GROUP_SCOPE = 90
 GROUP_WXID = "g@chatroom"
 
-#: 一条能抽出四元组的正文（真实数据的形状）。
+#: 用于提取四元组的虚构读书会消息。
 CONTENT_GENG = (
-    "- 含义：谐音骂人话，是野狗的谐音\n"
-    "- 出处：2026-09-19 20:22 成员乙：「也够来的」\n"
+    "- 含义：读书会的约定，表示已打开当天的第一篇文章\n"
+    "- 出处：2025-04-07 20:22 成员乙：「书灯亮了」\n"
     "- 出现次数：5 条（已剔除图片路径消息）"
 )
 
@@ -68,7 +68,7 @@ def _world(with_group=True):
         conn.execute(
             "INSERT INTO groups(scope_id, scope_type, wx_group_id, name, enabled, settings_json,"
             " created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-            (GROUP_SCOPE, "group", GROUP_WXID, "专业杀猪屠宰场", 1, "{}", NOW, NOW),
+            (GROUP_SCOPE, "group", GROUP_WXID, "云帆读书演练群", 1, "{}", NOW, NOW),
         )
     return conn, path, gid, GROUP_SCOPE
 
@@ -138,8 +138,8 @@ def test_parse_quote_refs_extracts_four_tuple():
     assert len(refs) == 1, refs
     ref = refs[0]
     assert ref.speaker == "成员乙", ref
-    assert ref.quote == "也够来的", ref
-    expected = int(_at(2026, 9, 19, 20, 22).timestamp() * 1000)
+    assert ref.quote == "书灯亮了", ref
+    expected = int(_at(2025, 4, 7, 20, 22).timestamp() * 1000)
     assert ref.ts_ms == expected, (ref.ts_ms, expected)
 
 
@@ -149,27 +149,27 @@ def test_parse_quote_refs_rejects_bad_input():
     # 不存在的日期（2 月 30 日）不成立 → 不猜，作废
     assert w9a.parse_quote_refs("- 出处：2026-02-30 10:00 甲：「乙」") == []
     # 没有闭合引号 → 作废
-    assert w9a.parse_quote_refs("- 出处：2026-09-19 20:22 成员乙：也够来的") == []
+    assert w9a.parse_quote_refs("- 出处：2025-04-07 20:22 成员乙：书灯亮了") == []
     # 缺日期 → 作废
-    assert w9a.parse_quote_refs("- 出处：20:22 成员乙：「也够来的」") == []
+    assert w9a.parse_quote_refs("- 出处：20:22 成员乙：「书灯亮了」") == []
 
 
 def test_parse_quote_refs_multiple_and_seconds():
     text = (
-        "- 出处：2026-09-19 20:22 成员乙：「甲」\n"
-        "- 出处：2026-09-20 08:03:30 成员甲：「乙」"
+        "- 出处：2025-04-07 20:22 成员乙：「甲」\n"
+        "- 出处：2025-04-08 08:03:30 成员甲：「乙」"
     )
     refs = w9a.parse_quote_refs(text)
     assert [ref.quote for ref in refs] == ["甲", "乙"], refs
-    assert refs[1].ts_ms == int(_at(2026, 9, 20, 8, 3, 30).timestamp() * 1000)
+    assert refs[1].ts_ms == int(_at(2025, 4, 8, 8, 3, 30).timestamp() * 1000)
 
 
 def test_normalize_strips_punct_and_literal_backslash_n():
     # 真实数据里有把换行写成两个字面字符的情况（反斜杠 + n），不能留下一个多余的 n
-    assert w9a.normalize_for_match("那难绷的情节\\n更难绷了") == "那难绷的情节更难绷了"
-    assert w9a.normalize_for_match(" 那难绷的情节 \n 更难绷了") == "那难绷的情节更难绷了"
-    assert w9a.normalize_for_match("也够，来的！") == "也够来的"
-    assert w9a.normalize_for_match("@诺 你是?") == "诺你是"
+    assert w9a.normalize_for_match("窗边的台灯\\n又亮起来了") == "窗边的台灯又亮起来了"
+    assert w9a.normalize_for_match(" 窗边的台灯 \n 又亮起来了") == "窗边的台灯又亮起来了"
+    assert w9a.normalize_for_match("书灯，亮了！") == "书灯亮了"
+    assert w9a.normalize_for_match("@甲 到了?") == "甲到了"
 
 
 def test_is_clean_token():
@@ -222,22 +222,22 @@ def test_alias_first_line_rule():
 def _matched_world():
     """一个含「唯一命中 / 没命中 / 歧义」三种情形的 world + v3。"""
     conn, path, gid, group = _world()
-    target = _object(conn, "meme", group, {"term": "也够"}, "100", "群里的梗")
-    _msg(conn, "m-hit", group, "成员乙", "也够来的", _at(2026, 9, 19, 20, 22, 52))
-    _msg(conn, "m-near", group, "成员乙", "你是?", _at(2026, 9, 19, 20, 18))
-    _msg(conn, "m-far", group, "成员乙", "也够来的", _at(2026, 9, 19, 21, 30))  # 超出 ±10 分钟
+    target = _object(conn, "meme", group, {"term": "书灯"}, "100", "群里的梗")
+    _msg(conn, "m-hit", group, "成员乙", "书灯亮了", _at(2025, 4, 7, 20, 22, 52))
+    _msg(conn, "m-near", group, "成员乙", "到了?", _at(2025, 4, 7, 20, 18))
+    _msg(conn, "m-far", group, "成员乙", "书灯亮了", _at(2025, 4, 7, 21, 30))  # 超出 ±10 分钟
 
     v3 = _v3(path.parent / "v3.db", [
-        (100, "群里的梗", "也够", CONTENT_GENG),
+        (100, "群里的梗", "书灯", CONTENT_GENG),
         (101, "群里的梗", "空", "- 含义：没有任何出处行"),
-        (102, "群里的梗", "没命中", "- 出处：2026-09-19 20:22 成员乙：「没人说过这句」"),
-        (103, "群里的梗", "歧义", "- 出处：2026-09-19 20:22 成员乙：「重复」"),
+        (102, "群里的梗", "没命中", "- 出处：2025-04-07 20:22 成员乙：「没人说过这句」"),
+        (103, "群里的梗", "歧义", "- 出处：2025-04-07 20:22 成员乙：「重复」"),
     ])
     _object(conn, "meme", gid, {"term": "空"}, "101", "群里的梗")
     _object(conn, "meme", group, {"term": "没命中"}, "102", "群里的梗")
     _object(conn, "meme", group, {"term": "歧义"}, "103", "群里的梗")
-    _msg(conn, "m-dup-1", group, "成员乙", "重复", _at(2026, 9, 19, 20, 21))
-    _msg(conn, "m-dup-2", group, "成员乙", "重复", _at(2026, 9, 19, 20, 25))
+    _msg(conn, "m-dup-1", group, "成员乙", "重复", _at(2025, 4, 7, 20, 21))
+    _msg(conn, "m-dup-2", group, "成员乙", "重复", _at(2025, 4, 7, 20, 25))
     return conn, path, gid, group, v3, target
 
 
@@ -315,9 +315,9 @@ def test_apply_writes_group_scope_object():
 
 def test_global_object_gets_no_source_and_is_reported():
     conn, path, gid, group = _world()
-    object_id = _object(conn, "meme", gid, {"term": "也够"}, "200", "群里的梗")
-    _msg(conn, "m-glob", group, "成员乙", "也够来的", _at(2026, 9, 19, 20, 22, 10))
-    v3 = _v3(path.parent / "v3.db", [(200, "群里的梗", "也够", CONTENT_GENG)])
+    object_id = _object(conn, "meme", gid, {"term": "书灯"}, "200", "群里的梗")
+    _msg(conn, "m-glob", group, "成员乙", "书灯亮了", _at(2025, 4, 7, 20, 22, 10))
+    v3 = _v3(path.parent / "v3.db", [(200, "群里的梗", "书灯", CONTENT_GENG)])
     try:
         bundle = w9a.match_candidates(conn, v3)
         report = w9a.apply_sources(conn, bundle)
@@ -409,9 +409,9 @@ def test_aliases_written_with_object_scope_and_conflict_skipped():
 def test_match_cache_survives_rescope_and_apply_only():
     """搬家场景：先存匹配缓存 → 归档旧 Global 对象、新建群内对象、改 migration_map → 只跑落地。"""
     conn, path, gid, group = _world()
-    old = _object(conn, "meme", gid, {"term": "也够"}, "400", "群里的梗")
-    _msg(conn, "m-move", group, "成员乙", "也够来的", _at(2026, 9, 19, 20, 22, 5))
-    v3 = _v3(path.parent / "v3.db", [(400, "群里的梗", "也够", CONTENT_GENG)])
+    old = _object(conn, "meme", gid, {"term": "书灯"}, "400", "群里的梗")
+    _msg(conn, "m-move", group, "成员乙", "书灯亮了", _at(2025, 4, 7, 20, 22, 5))
+    v3 = _v3(path.parent / "v3.db", [(400, "群里的梗", "书灯", CONTENT_GENG)])
     try:
         bundle = w9a.match_candidates(conn, v3)
         assert bundle["rows"][0]["matches"][0]["msg_uid"] == "m-move"
@@ -427,7 +427,7 @@ def test_match_cache_survives_rescope_and_apply_only():
 
     # 模拟 w9_rescope：归档旧对象 + 新建群内对象 + 把 migration_map 指向新对象
     repo.archive_object(conn, old, 1)
-    new = _object(conn, "meme", group, {"term": "也够"}, "400", "群里的梗", migrate=False)
+    new = _object(conn, "meme", group, {"term": "书灯"}, "400", "群里的梗", migrate=False)
     conn.execute(
         "UPDATE migration_map SET target_id = ? WHERE source_pk = ?",
         (str(new), "400"),

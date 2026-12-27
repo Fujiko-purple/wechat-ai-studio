@@ -2,7 +2,7 @@
 (() => {
   "use strict";
 
-  const hiddenKey = /password|passwd|secret|credential|authorization|cookie|api[_-]?key|(?:access|refresh)[_-]?token|^token$|(?:system|raw)[_-]?prompt|^prompt$|thought|thinking|reasoning/i;
+  const hiddenKey = /password|passwd|secret|credential|authorization|cookie|api[_-]?key|(?:access|refresh)[_-]?token|^token$|(?:system|raw)[_-]?prompt|^prompt$|thought|thinking|reasoning|^_reading_state$|^_source_(?:reading_)?state$|^reading_checkpoint$|^catalog_source_grant$/i;
   function visible(text) {
     return String(text ?? "")
       .replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi, "（已隐藏）")
@@ -77,7 +77,7 @@
     const safe = value => esc(visible(value));
     let filter = "all";
     let run, clock, clockTimer = 0, scrolling = false, follow = false, unread = 0;
-    let count = 0, painted = "", frame = 0;
+    let count = 0, painted = "", frame = 0, generation = 0;
     const identity = new Map();
     const badge = state => `<span class="ga-state ga-${esc(state)}">${esc(statuses[state] || "已记录")}</span>`;
     function time(value) {
@@ -100,12 +100,11 @@
     }
 
     host.innerHTML = `<div class="ga-header">
-      <button type="button" class="ga-toggle" aria-controls="gov-steps" aria-expanded="false">
-        ${icon("down")}<b>执行记录</b><span></span>
-      </button>
+      <div class="ga-heading"><b>执行轨迹</b><span class="ga-count"></span></div>
       <button type="button" class="ga-follow" aria-pressed="false"></button>
     </div>
-    <div id="gov-steps" hidden>
+    <div id="gov-steps">
+      <div class="ga-coverage" aria-label="材料阅读进度" hidden></div>
       <div class="ga-plan" hidden></div>
       <div class="ga-controls" role="group" aria-label="筛选执行记录">
         <button type="button" data-filter="all" aria-pressed="true">全部</button>
@@ -118,9 +117,10 @@
       <div class="ga-budget"></div>
     </div>`;
     const one = name => host.querySelector(".ga-"+name);
-    const toggle = one("toggle"), pin = one("follow"), list = one("events");
+    const pin = one("follow"), list = one("events");
     const body = host.querySelector("#gov-steps");
     function reset() {
+      generation++;
       cancelAnimationFrame(frame);
       clearInterval(clockTimer);
       clockTimer = count = unread = 0;
@@ -130,6 +130,9 @@
       follow = scrolling = false;
       painted = "";
       identity.clear();
+      one("coverage").replaceChildren();
+      one("coverage").currentMarkup = "";
+      one("coverage").hidden = true;
       list.replaceChildren();
       host.hidden = true;
     }
@@ -155,10 +158,10 @@
         scrolling = false;
       });
     }
-    function expand(open) {
-      body.hidden = !open;
-      toggle.setAttribute("aria-expanded",open);
-      if (!open) pause();
+    function expand() {
+      // The parent task has the only overall disclosure. Do not nest another
+      // closed "execution record" panel inside it.
+      body.hidden = false;
     }
     function resume() {
       if (filter!=="all") selectFilter("all");
@@ -170,7 +173,6 @@
       tracking();
       bottom();
     }
-    toggle.onclick = () => expand(body.hidden);
     pin.onclick = () => follow ? pause() : resume();
     list.addEventListener("scroll",()=>{
       if (!scrolling && list.scrollHeight-list.scrollTop-list.clientHeight > 30) pause();
@@ -200,6 +202,83 @@
       return [u.input>0 && "输入 "+num(u.input),
         u.output>0 && "输出 "+num(u.output),
         Number.isFinite(u.total) && "合计 "+(u.estimated?"约 ":"")+num(u.total)+" token"].filter(Boolean).join(" · ");
+    }
+    const fieldLabels = {content:"正文",detail:"详情",summary:"摘要",overview:"概览",chapter_summary:"章节摘要",worldview_summary:"世界观",definition:"定义",values:"记录字段",title:"标题",name:"名称",canonical_name:"名称",term:"名称",meaning:"含义",origin_summary:"来历",usage_context:"用法",status:"状态",aliases:"别名"};
+    const materialKinds = {object:"知识",classification:"分类",field_template:"模板",record:"记录"};
+    const knownNumber = value => Number.isFinite(value) && value >= 0;
+    function readingHtml(progress) {
+      const candidates = progress?.objects || progress?.items;
+      const objects = Array.isArray(candidates) ? candidates : [];
+      const invalidated = progress?.valid===false || ["invalidated","stale","revoked"].includes(progress?.status) || objects.some(object=>["invalidated","stale","revoked"].includes(object.status));
+      if (!objects.length && !invalidated) return "";
+      const complete = progress.complete_objects ?? progress.complete;
+      const total = progress.total_objects ?? progress.total;
+      const countText = invalidated ? "有材料失效，需重新核对" : knownNumber(complete) && knownNumber(total)
+        ? `${num(complete)} / ${num(total)} 份已读完` : `${num(objects.length)} 份材料`;
+      return `<details class="ga-reading" data-coverage-key="reading" data-invalid="${invalidated}"><summary>${icon("book")}<b>材料阅读</b><span>${countText}${knownNumber(progress.pending_pages) && progress.pending_pages>0?` · 待接收 ${num(progress.pending_pages)} 页`:""}</span>${icon("next")}</summary>
+        ${invalidated && !objects.length?"<p>材料范围或权限已变化，旧材料和覆盖不能继续使用，请重新核对。</p>":""}
+        ${knownNumber(progress.pending_pages) && progress.pending_pages>0?`<p>待模型接收 ${num(progress.pending_pages)} 页，尚未计入已读。</p>`:""}
+        <p class="ga-reading-note">已读完不等于已整理、核对正确或已发布。</p>
+        <ul>${objects.map(object=>{
+          const invalid = ["invalidated","stale","revoked"].includes(object.status);
+          const complete = object.complete===true && !invalid;
+          const status = invalid ? "已失效，需重读" : complete ? "已读完" : "尚未读完";
+          const title = `${materialKinds[object.kind] || "材料"} #${object.id} · ${object.name || "未命名"}`;
+          const hasSize = knownNumber(object.covered_chars) && knownNumber(object.total_chars);
+          const size = hasSize ? `${num(object.covered_chars)} / ${num(object.total_chars)} 字` : "";
+          const fields = Array.isArray(object.fields) ? object.fields : [];
+          return `<li><div><b>${safe(title)}</b><small>${object.version?`v${num(object.version)} · `:""}${object.read_only?"只读材料 · ":""}${status}</small></div>
+            ${hasSize && object.total_chars>0?`<progress aria-label="${safe(title)}阅读进度" value="${invalid?0:Math.min(object.covered_chars,object.total_chars)}" max="${object.total_chars}"></progress>`:""}
+            ${size?`<small>${size}${invalid?" · 旧覆盖不可继续使用":""}</small>`:""}
+            ${fields.length?`<details class="ga-fields" data-coverage-key="${safe(`fields:${object.kind}:${object.id}`)}"><summary>各字段进度</summary><ul>${fields.map(field=>`<li><span>${safe(fieldLabels[field.field] || field.field)}</span><span>${knownNumber(field.read_chars)?num(field.read_chars):"—"} / ${knownNumber(field.length)?num(field.length):"—"} 字 · ${invalid?"需重读":field.complete===true?"已读完":"待继续"}</span>${!invalid && field.complete!==true && knownNumber(field.next_offset)?`<small>下一段从第 ${num(field.next_offset+1)} 字继续</small>`:""}</li>`).join("")}</ul></details>`:""}</li>`;
+        }).join("")}</ul></details>`;
+    }
+    function sourceHtml(progress) {
+      if (!progress || !knownNumber(progress.discovered)) return "";
+      const read = progress.read ?? progress.read_messages;
+      const partial = progress.partial ?? progress.partial_messages;
+      const invalid = progress.valid===false || ["invalidated","stale","revoked"].includes(progress.status);
+      const readable = progress.readable;
+      const countText = invalid ? "范围已失效，需重新核对" : knownNumber(read) && knownNumber(readable)
+        ? `${num(read)} / ${num(readable)} 条已读完` : `已发现 ${num(progress.discovered)} 条`;
+      const excluded = progress.excluded || {};
+      const exclusions = [["robot","机器人消息"],["empty","空内容"],["redacted","含隐藏内容"]]
+        .filter(([key])=>knownNumber(excluded[key]) && excluded[key]>0)
+        .map(([key,label])=>`${label} ${num(excluded[key])} 条`).join("、");
+      return `<details class="ga-source-progress" data-coverage-key="sources" data-invalid="${invalid}"><summary>${icon("lineage")}<b>关联来源</b><span>${countText}${knownNumber(progress.pending_pages) && progress.pending_pages>0?` · 待接收 ${num(progress.pending_pages)} 页`:""}</span>${icon("next")}</summary>
+        ${knownNumber(progress.pending_pages) && progress.pending_pages>0?`<p>待模型接收 ${num(progress.pending_pages)} 页，尚未计入已读。</p>`:""}
+        <dl><dt>已发现</dt><dd>${num(progress.discovered)} 条</dd>
+          ${knownNumber(read)?`<dt>已完整读取</dt><dd>${num(read)} 条</dd>`:""}
+          ${knownNumber(partial)?`<dt>部分已读</dt><dd>${num(partial)} 条</dd>`:""}
+          ${knownNumber(progress.remaining)?`<dt>尚未读完</dt><dd>${num(progress.remaining)} 条</dd>`:""}
+          ${knownNumber(progress.processed)?`<dt>已作为建议依据</dt><dd>${num(progress.processed)} 条</dd>`:""}
+          ${knownNumber(progress.read_chars) && knownNumber(progress.total_chars)?`<dt>原文字数</dt><dd>${num(progress.read_chars)} / ${num(progress.total_chars)} 字</dd>`:""}
+        </dl>${exclusions?`<p>本次不读取：${safe(exclusions)}。</p>`:""}
+        <p>${invalid?"当前范围或原文有变化，不能沿用旧阅读进度。":progress.more?"在本次已确认范围内继续翻页；未读完的长消息仍计入剩余。":"本次范围没有待续读页；是否形成建议与正式发布另行核对。"}</p></details>`;
+    }
+    function renderCoverage(reading,sources) {
+      const box=one("coverage");
+      const markup=readingHtml(reading)+sourceHtml(sources);
+      box.hidden=!markup;
+      if(box.currentMarkup===markup)return;
+      const opened = new Set([...box.querySelectorAll("details[open]")].map(node=>node.dataset.coverageKey).filter(Boolean));
+      replaceMarkup(box,markup);
+      for(const node of box.querySelectorAll("details")) if(opened.has(node.dataset.coverageKey)) node.open=true;
+    }
+    function sourceFragments(rows) {
+      if(!Array.isArray(rows))return null;
+      const material=rows.filter(row=>typeof row?.text==="string" && knownNumber(row.offset) && knownNumber(row.end));
+      if(!material.length)return null;
+      const section=document.createElement("div");
+      section.className="ga-source-fragments";
+      for(const row of material) {
+        const article=document.createElement("article");
+        const title=document.createElement("b");
+        title.textContent=visible([row.ref || row.uid || "原话片段",row.sender || row.speaker || "",`第 ${num(row.offset+1)}–${num(row.end)} 字`,knownNumber(row.length)?`共 ${num(row.length)} 字`:""].filter(Boolean).join(" · "));
+        const text=document.createElement("p");text.textContent=visible(row.text);
+        article.append(title,text);section.append(article);
+      }
+      return section;
     }
     function contextLines(event,data) {
       const input = data.input || {}, output = data.output || {};
@@ -241,7 +320,13 @@
         if (output.trial?.summary) lines.push(["检索试查",output.trial.summary]);
         if (output.test?.summary) lines.push(["问法检查",output.test.summary]);
         if (output.rule_test?.summary) lines.push(["规则实测",output.rule_test.summary]);
-        if (Number.isFinite(output.start) && output.field) lines.push(["原段位置",output.field+" · 第 "+num(output.start+1)+"–"+num(output.end)+" 字，共 "+num(output.length)+" 字"]);
+        const offset=output.start ?? output.offset;
+        if (Number.isFinite(offset) && output.field) lines.push(["原段位置",(fieldLabels[output.field] || output.field)+" · 第 "+num(offset+1)+"–"+num(output.end)+" 字，共 "+num(output.length)+" 字"]);
+        if (output.material) {
+          lines.push(["阅读材料",[materialKinds[output.material.kind] || "知识", "#"+output.material.id, output.material.name, "v"+output.material.version, output.material.read_only?"只读材料":""].filter(Boolean).join(" · ")]);
+        }
+        if (knownNumber(output.page)) lines.push(["当前页面",`第 ${num(output.page)} 页${knownNumber(output.pages)?` / 共 ${num(output.pages)} 页`:""}${output.more===true?" · 还有后页":""}`]);
+        if (knownNumber(output.next_offset)) lines.push(["续读位置",`从第 ${num(output.next_offset+1)} 字继续；完整度以累计核对为准`]);
         if (output.refused) lines.push(["未执行",output.refused]);
       }
       if (!lines.length) return null;
@@ -276,13 +361,14 @@
             return;
           }
           button.disabled = true;
+          const ticket = generation;
           try {
             const data = await material(id,event.seq,row.ref);
-            if (run?.id!==id || !button.isConnected) return;
+            if (generation!==ticket || run?.id!==id || !button.isConnected) return;
             if (data.ref!==row.ref || typeof data.text!=="string") throw new Error();
             excerpt.textContent = visible(data.text || "（空消息）") + (data.redacted?"\n部分敏感内容已隐藏。":"");
           } catch (err) {
-            if (run?.id!==id || !button.isConnected || onError(err)) return;
+            if (generation!==ticket || run?.id!==id || !button.isConnected || onError(err)) return;
             excerpt.textContent = visible(err.payload?.error || "原话暂时无法核对，请稍后重试。");
           } finally {
             button.disabled = false;
@@ -299,10 +385,12 @@
       const list = document.createElement("ul");
       list.className = "ga-results";
       for (const row of rows) {
-        if (!Number.isSafeInteger(row?.id) || !row.name) continue;
+        const id=row?.id ?? row?.object_id;
+        const name=row?.name || row?.title || row?.definition?.name;
+        if (!Number.isSafeInteger(id) || !name) continue;
         const li = document.createElement("li");
         const title = document.createElement("b");
-        title.textContent = visible("#"+row.id+"  "+row.name);
+        title.textContent = visible("#"+id+"  "+name);
         li.append(title);
         const source = ({missing:"来源待核",indirect:"相关线索",direct:"直接原话"})[row.source] || row.source;
         const fields = [row.domain,row.category,source,row.version && "v"+row.version].filter(Boolean);
@@ -311,9 +399,9 @@
           meta.textContent = visible(fields.join(" · "));
           li.append(meta);
         }
-        if (row.excerpt) {
+        if (row.excerpt || row.summary) {
           const detail = document.createElement("p");
-          detail.textContent = visible(row.excerpt);
+          detail.textContent = visible(row.excerpt || row.summary);
           li.append(detail);
         }
         list.append(li);
@@ -322,17 +410,25 @@
     }
 
     async function detailsFor(button,event,target) {
-      const id = run.id;
+      const id = run.id, ticket = generation;
       button.disabled = true;
       button.textContent = "正在读取…";
       try {
         const data = await load(id,event.seq);
-        if (!button.isConnected || run?.id!==id) return;
+        if (generation!==ticket || !button.isConnected || run?.id!==id) return;
         if (data.event?.seq!==event.seq) throw new Error();
         const facts = contextLines(event,data);
         const pieces = facts ? [facts] : [];
         if (event.has_materials && Array.isArray(data.output?.messages)) {
           pieces.push(materialsFor(id,event,data.output.messages));
+        } else {
+          const fragments=sourceFragments(data.output?.messages);
+          if(fragments)pieces.push(fragments);
+        }
+        const coverage=readingHtml(data.output?.reading_progress)+sourceHtml(data.output?.source_progress);
+        if(coverage) {
+          const view=document.createElement("div");view.className="ga-coverage ga-result-coverage";
+          view.innerHTML=coverage;pieces.push(view);
         }
         if (typeof data.output?.text==="string" && data.output?.field) {
           const paragraph=document.createElement("pre");
@@ -348,11 +444,17 @@
             pieces.push(link);
           }
         }
-        const table = data.output?.found || data.output?.items || data.output?.matched;
+        const resultData = data.output?.data || data.output;
+        const table = resultData?.found || resultData?.items || resultData?.matched || resultData?.records || resultData?.classes || resultData?.templates;
         if (Array.isArray(table)) {
           const result = resultsFor(table);
           if (result) pieces.push(result);
         }
+        const technical = document.createElement("details");
+        technical.className = "ga-technical";
+        const technicalTitle = document.createElement("summary");
+        technicalTitle.textContent = "技术详情 · 参数与原始结果";
+        technical.append(technicalTitle);
         for (const [field,name] of [["input",event.kind==="tool"?"输入参数":"输入"],["output","输出"]]) {
           if (data[field]==null) continue;
           const section = document.createElement("div");
@@ -361,8 +463,14 @@
           label.textContent = name;
           code.textContent = format(data[field]);
           section.append(label,code);
-          pieces.push(section);
+          technical.append(section);
         }
+        if (!pieces.length && event.summary) {
+          const summary = document.createElement("p");
+          summary.textContent = visible(event.summary);
+          pieces.push(summary);
+        }
+        if (technical.childElementCount>1) pieces.push(technical);
         target.replaceChildren(...pieces);
         if (!pieces.length) target.append("未记录输入或输出。");
         if (data.truncated) target.append("内容较长，当前仅显示已保存的部分。");
@@ -371,11 +479,11 @@
         button.setAttribute("aria-expanded","true");
         button.onclick = ()=>{
           target.hidden = !target.hidden;
-          button.textContent = target.hidden ? "查看输入和输出" : "收起详情";
+          button.textContent = target.hidden ? "查看详情" : "收起详情";
           button.setAttribute("aria-expanded",!target.hidden);
         };
       } catch (err) {
-        if (!button.isConnected || run?.id!==id || onError(err)) return;
+        if (generation!==ticket || !button.isConnected || run?.id!==id || onError(err)) return;
         button.textContent = "读取失败，点击重试";
       } finally {
         button.disabled = false;
@@ -389,22 +497,30 @@
         element.dataset.event = event.seq;
         parent.append(element);
       }
+      element.hidden = !matches(event);
+      element.dataset.kind = event.kind || "past";
       const state = statusOf(event,run);
+      element.dataset.status = state;
       const signature = JSON.stringify([event,state]);
       if (identity.get(element)===signature) return;
       identity.set(element,signature);
       const opened = element.querySelector("button[aria-expanded=true]") || element.querySelector("button:disabled");
-      const duration = timer(event);
-      const meta = [time(event.at),duration,usage(event.usage)].filter(Boolean).join(" · ");
+      const title = event.label || labels[event.kind] || "已记录步骤";
+      const subject = event.subject || event.target_label || "";
+      const meta = [time(event.at),timer(event),usage(event.usage)].filter(Boolean).join(" · ");
+      const publicPurpose = event.intent || (event.kind==="model" ? event.summary : "");
+      const summary = event.summary && event.summary!==publicPurpose ? event.summary : "";
       element.innerHTML = `<div class="ga-event-line">
-        ${icon(types[event.kind] || "clock")}<b>${safe(labels[event.kind] || "步骤")} · ${safe(event.label)}</b>
-        ${event.tool?`<code>${safe(event.tool)}</code>`:""}${event.requested_by==="policy"?"<small>按本次设置执行</small>":""}${badge(state)}
+        ${icon(types[event.kind] || "clock")}
+        <span class="ga-event-heading"><b>${safe(event.kind==="model"?"任务进展":title)}</b>${subject?`<span>${safe(subject)}</span>`:""}</span>
+        ${state==="ok" || state==="past"?"":badge(state)}
+        ${event.has_detail?'<button type="button" class="ga-detail-toggle" aria-expanded="false">查看详情</button>':""}
       </div>
-      ${meta?`<small>${meta}</small>`:""}
-      ${event.intent?`<p><b>目的</b> ${safe(event.intent)}</p>`:""}
-      ${event.summary?`<p>${event.kind==="model"?"<b>公开说明</b> ":""}${safe(event.summary)}</p>`:""}
-      ${event.has_detail?'<button type="button" aria-expanded="false">查看输入和输出</button><div class="ga-payload" hidden></div>':""}`;
-      const button = element.querySelector("button");
+      ${publicPurpose?`<p class="ga-intent">${safe(publicPurpose)}</p>`:""}
+      ${summary?`<p class="ga-summary">${safe(summary)}</p>`:""}
+      <div class="ga-event-meta">${event.tool?`<code>${safe(event.tool)}</code>`:""}${event.kind==="model" && event.model?`<span>${safe(event.model)}${event.provider?` · ${safe(event.provider)}`:""}</span>`:""}${event.requested_by==="policy"?"<span>按本次设置执行</span>":""}${meta?`<small>${meta}</small>`:""}</div>
+      ${event.has_detail?'<div class="ga-payload" hidden></div>':""}`;
+      const button = element.querySelector(".ga-detail-toggle");
       if (button) {
         const target = element.querySelector(".ga-payload");
         button.onclick = ()=>detailsFor(button,event,target);
@@ -423,32 +539,42 @@
         const active=parts.find(e=>statusOf(e,run)==="running");
         const known=parts.filter(e=>Number.isFinite(e.elapsed_ms));
         const time=active?timer(active):known.length===parts.length?elapsed(known.reduce((sum,e)=>sum+e.elapsed_ms,0)):"";
-        if (time) values.push((kind==="model"?"模型 ":"工具 ")+time);
+        if (time) values.push((active?"当前 ":"")+(kind==="model"?"模型 ":"工具 ")+time);
       }
       return values.length?values:[timer(main)];
     }
 
     function renderRound(parent,row) {
-      const node = disclosure(parent,"r"+row.seq,"ga-round",false);
-      const events = row.events;
-      node.hidden = !events.some(matches);
+      let node = parent.querySelector(`[data-round="${row.seq}"]`);
+      if (!node) {
+        node=document.createElement("section");
+        node.className="ga-round";
+        node.dataset.round=row.seq;
+        parent.append(node);
+      }
+      node.hidden=!row.events.some(matches);
       if (node.hidden) return;
-      const main = events.findLast(e=>e.status==="error" || e.status==="running") ||
-        events.findLast(e=>e.tool) || events.at(-1);
-      const state = statusOf(main,run);
-      const title = main.label || labels[main.kind];
-      const purpose = state==="running" ? (main.intent || main.summary || "") : (main.summary || main.intent || "");
-      const tokens = events.reduce((sum,e)=>sum+(e.usage?.total || 0),0);
-      const durations = roundDurations(events, main).filter(Boolean);
-      const header = node.firstElementChild;
-      replaceMarkup(header,`<span class="ga-node ga-${esc(state)}">${icon(state==="error"?"warning":types[main.kind] || "clock")}</span>
-        <span class="ga-what">
-          <span>${row.round?`<small>第 ${num(row.round)} 轮</small>`:""}<b>${safe(title)}</b>${main.tool?`<code>${safe(main.tool)}</code>`:""}</span>
-          ${purpose?`<small>${safe(purpose)}</small>`:""}
-        </span>
-        <span class="ga-how">${state==="past"?"":badge(state)}${durations.map(time=>`<small>${time}</small>`).join("")}
-          ${tokens?`<small>${events.some(e=>e.usage?.estimated)?"约 ":""}${num(tokens)} token</small>`:""}</span>${icon("next")}`);
-      for (const event of events) renderEvent(node.lastElementChild,event);
+      // Preserve event order. Only consecutive tool events share a disclosure;
+      // model attempts, recovery and errors never get moved across a tool call.
+      for(let i=0;i<row.events.length;) {
+        const event=row.events[i];
+        if(event.kind!=="tool") {
+          renderEvent(node,event);
+          i++;
+          continue;
+        }
+        const tools=[];
+        while(i<row.events.length && row.events[i].kind==="tool") tools.push(row.events[i++]);
+        const main=tools.findLast(e=>["running","error","stopped"].includes(statusOf(e,run))) || tools.at(-1);
+        const state=statusOf(main,run);
+        const group=disclosure(node,"t"+tools[0].seq,"ga-tool-group",true);
+        group.hidden=!tools.some(matches);
+        const names=[...new Set(tools.map(e=>e.label).filter(Boolean))];
+        const label=names.length===1?names[0]:names.slice(0,2).join("、")+(names.length>2?"等":"");
+        const duration=roundDurations(tools,main).filter(Boolean).join(" · ");
+        replaceMarkup(group.firstElementChild,`${icon("next")}<span class="ga-tool-title">工具调用 <b>×${num(tools.length)}</b></span><span class="ga-tool-purpose">${safe(label)}</span>${["running","error","stopped"].includes(state)?badge(state):""}${duration?`<small>${duration}</small>`:""}`);
+        for(const tool of tools) renderEvent(group.lastElementChild,tool);
+      }
     }
 
     function renderBatch(group,last) {
@@ -483,14 +609,14 @@
       host.hidden = false;
       if (initial) {
         follow = active;
-        expand(active || run.status==="failed");
+        expand();
       }
       if (!fresh && wasRunning && !active && next.status==="completed" && follow && filter==="all" &&
           !host.contains(document.activeElement)) {
         // Leave the results in view without closing a step the operator is reading.
         follow=false;
-        expand(false);
       }
+      renderCoverage(run.reading_progress,run.source_progress);
       const signature = JSON.stringify([events,run.status,filter]);
       if (signature===painted) return;
       painted = signature;
@@ -503,7 +629,7 @@
       const tools = events.filter(e=>e.kind==="tool").length;
       const errors = events.filter(e=>e.status==="error").length;
       const stats = [num(count)+" 步", tools && num(tools)+" 次工具",errors && num(errors)+" 次异常"].filter(Boolean);
-      toggle.querySelector("span").textContent = stats.join(" · ");
+      one("count").textContent = stats.join(" · ");
       const found = events.filter(matches).length;
       one("empty").hidden = found>0;
       one("empty").textContent = filter==="error" ? "目前没有异常或停止的步骤。" : "没有相符的记录。";

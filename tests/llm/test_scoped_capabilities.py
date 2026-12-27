@@ -31,7 +31,7 @@ from wxbot_studio.llm.types import ProviderSpec  # noqa: E402
 
 FIXED = "2026-12-21T01:00:00.000Z"
 LATER = "2026-12-21T01:05:00.000Z"
-API_KEY = "sk-SCOPED-STORAGE-SECRET"
+API_KEY = "sk-synthetic-SCOPED-STORAGE-SECRET"
 RAW_REPLY = "RAW_REPLY_MUST_NOT_BE_PERSISTED"
 
 
