@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from ..context.grounding import resolve_scopes
@@ -185,6 +186,20 @@ def _target_ids(world, changeset_id: int, normalized_plan: dict, scope_set) -> l
 def run_trial(world, index, scope_set, plan, *, questions=None, target_object_ids=None,
               temp_root=None) -> dict:
     """在独立临时副本执行同题试查。输入问题无效抛 TrialInputError；运行失败返回 failed。"""
+    return _run_trial(world, index, scope_set, plan, questions=questions,
+                      target_object_ids=target_object_ids, temp_root=temp_root, task_snapshot=False)
+
+
+def run_task_trial(world, index, scope_set, plan, *, questions):
+    """Use the pending transaction only for the task's isolated draft handoff."""
+    if world is None or not world.in_transaction:
+        return run_trial(world, index, scope_set, plan, questions=questions)
+    return _run_trial(world, index, scope_set, plan, questions=questions, task_snapshot=True)
+
+
+def _run_trial(world, index, scope_set, plan, *, questions, task_snapshot, target_object_ids=None,
+               temp_root=None) -> dict:
+    """Only task handoff may serialize the exact world transaction into its trial copy."""
     qs = normalize_questions(questions)
     explicit_targets: list[int] | None = None
     if target_object_ids is not None:
@@ -204,7 +219,7 @@ def run_trial(world, index, scope_set, plan, *, questions=None, target_object_id
     if world is None or index is None:
         return failed(reason_code="trial_index_unavailable", reason="缺少知识库或检索索引，未评分。", questions=qs)
     # SQLite backup 在外层写事务中可能等待该事务释放而永远不返回；明确拒绝，绝不阻塞请求。
-    if world.in_transaction or index.in_transaction:
+    if index.in_transaction or (world.in_transaction and not task_snapshot):
         return failed(reason_code="trial_transaction_open",
                       reason="试查必须在事务外运行，当前连接有未提交事务，未评分。", questions=qs)
     try:
@@ -217,10 +232,19 @@ def run_trial(world, index, scope_set, plan, *, questions=None, target_object_id
     try:
         with tempfile.TemporaryDirectory(prefix="reorg-trial-", dir=temp_root) as td:
             root = Path(td)
-            wcopy = db.connect(root / "world.db")
-            icopy = db.connect(root / "index.db")
-            try:
-                world.backup(wcopy)
+            world_path = root / "world.db"
+            pending = world.in_transaction
+            if pending:
+                # Never open a second authority connection: it cannot see pending writes.
+                # This file already IS the disposable trial DB. No second backup is needed.
+                try:
+                    world_path.write_bytes(world.serialize())
+                except (sqlite3.Error, OSError, ValueError, AttributeError, MemoryError):
+                    return failed(reason_code="trial_snapshot_unavailable",
+                                  reason="无法建立当前事务的完整试查快照，请重新准备工作稿。", questions=qs)
+            with closing(db.connect(world_path)) as wcopy, closing(db.connect(root / "index.db")) as icopy:
+                if not pending:
+                    world.backup(wcopy)
                 index.backup(icopy)
                 # 在真正用于试应用/评分的副本上重新解析授权，不能沿用可能过期的 ScopeSet。
                 resolved = resolve_scopes(
@@ -255,9 +279,6 @@ def run_trial(world, index, scope_set, plan, *, questions=None, target_object_id
                             + ",".join(str(x) for x in unrelated)
                         )
                     targets = list(explicit_targets)
-            finally:
-                icopy.close()
-                wcopy.close()
     except _TrialUnavailable as exc:
         return failed(reason_code=exc.code, reason=str(exc), questions=qs, targets=explicit_targets)
     except TrialInputError:
@@ -313,5 +334,5 @@ def run_trial(world, index, scope_set, plan, *, questions=None, target_object_id
                  questions=qs, targets=targets, cases=cases)
 
 
-__all__ = ["run_trial", "normalize_questions", "not_scored", "failed", "TrialInputError",
+__all__ = ["run_trial", "run_task_trial", "normalize_questions", "not_scored", "failed", "TrialInputError",
            "METHOD", "MAX_QUESTIONS", "MAX_QUESTION_CHARS", "MAX_TARGETS"]

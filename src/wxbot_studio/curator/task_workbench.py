@@ -673,7 +673,10 @@ class Workbench:
         item["id"] = _digest(item)[:32]
         if kind == "field_template" and len(evidence) > 8:
             raise Problem("模板工作稿最多8条不同的原话依据，请选择后重新准备。")
-        preview = _preview(self.world, self.index, self.scope, item, guard=self.guard)
+        # prepare() already computed a full reorganization preview and checked the
+        # binding again after trial. Human preview, restore and save still rerun it.
+        preview = p["preview"] if kind == "reorganization" else _preview(
+            self.world, self.index, self.scope, item, guard=self.guard)
         item["summary"] = str(preview.get("summary") or "已准备建议，尚未送审或应用。")[:600]
         item["state_digest"] = _digest(item)
         _validate(self.world, self.scope, item)
@@ -693,12 +696,16 @@ def public_item(item):
         "review_required": item["kind"] == "classification" and item["action"] != "retire"}
 
 
+def _fingerprint(item, preview):
+    return _digest([item["state_digest"], _stable(preview)])
+
+
 def preview_item(world, index, scope, item):
     _validate(world, scope, item)
     preview = _preview(world, index, scope, item)
     _validate(world, scope, item)
     return {"item": public_item(item), "preview": preview,
-            "fingerprint": _digest([item["state_digest"], _stable(preview)]),
+            "fingerprint": _fingerprint(item, preview),
             "review_required": public_item(item)["review_required"]}
 
 
@@ -725,21 +732,35 @@ def find_submission(world, scope, item, *, run_id):
     return None
 
 
-def submit_item(world, index, scope, item, *, run_id, actor_id="", review=None):
-    """Human only. Caller owns the transaction and curator_runs association."""
+def submit_item(world, index, scope, item, *, run_id, actor_id="", review=None, confirm=None):
+    """Human only. A caller confirming a preview uses the same live result as the writer."""
     if not world.in_transaction:
         raise Problem("工作稿提交需要人工操作事务。", 409)
     found = find_submission(world, scope, item, run_id=run_id)
     if found:
         return found
-    preview = preview_item(world, index, scope, item)["preview"]
     kind, action, p = item["kind"], item["action"], item["payload"]
     common = {"account_scope_id": scope.account_scope_id, "group_scope_id": scope.group_scope_id}
     write = {"run_id": run_id, "actor_id": actor_id, "rationale": item["rationale"]}
+    if kind != "reorganization":
+        checked = preview_item(world, index, scope, item)
+        preview = checked["preview"]
+        if confirm is not None:
+            confirm(checked["fingerprint"], checked["review_required"])
     if kind == "reorganization":
         from . import task_reorganization
+        _validate(world, scope, item)
+
+        def confirm_handoff(verified):
+            # Recheck all observed objects and direct evidence after trial, including
+            # items outside the merge itself. Never trust a client-supplied preview.
+            _validate(world, scope, item)
+            if confirm is not None:
+                confirm(_fingerprint(item, verified), False)
+
         result = task_reorganization.save_candidate(world, index, scope, p,
-            task_ref=item["task_id"] + ":" + item["id"], task_id=item["task_id"], actor_id=actor_id)
+            task_ref=item["task_id"] + ":" + item["id"], task_id=item["task_id"], actor_id=actor_id,
+            confirm_preview=confirm_handoff)
     elif kind == "record":
         result = getattr(records, "submit_" + action)(world, scope, **common, **p, **write,
             evidence_msg_uids=[e["uid"] for e in item["evidence"]])

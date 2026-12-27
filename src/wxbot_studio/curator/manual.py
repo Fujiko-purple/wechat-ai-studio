@@ -1135,16 +1135,18 @@ class Manual:
                 if payload.get("confirmed") is not True:
                     raise Problem("请确认已核对这份工作稿的变化和原话。", 403)
                 prefix, _ = _confirm(payload.get("token"))
-                preview = task_workbench.preview_item(world, index, scope, item)
-                signature = ["work-item-v1", job, item["task_id"], item["id"], item["state_digest"], preview["fingerprint"]]
-                if not secrets.compare_digest(prefix + "." + _sign(prefix, bucket, signature), payload["token"]):
-                    raise Problem("工作稿或当前影响已变化，请重新预览。", 409)
-                if preview["review_required"]:
-                    from ..ontology.classification_registry import _review_checks
-                    _review_checks(payload.get("review"), required=True)
-                _record_run(world, scope, original)
+
+                def confirm(fingerprint, review_required):
+                    signature = ["work-item-v1", job, item["task_id"], item["id"], item["state_digest"], fingerprint]
+                    if not secrets.compare_digest(prefix + "." + _sign(prefix, bucket, signature), payload["token"]):
+                        raise Problem("工作稿或当前影响已变化，请重新预览。", 409)
+                    if review_required:
+                        from ..ontology.classification_registry import _review_checks
+                        _review_checks(payload.get("review"), required=True)
+                    _record_run(world, scope, original)
+
                 result = task_workbench.submit_item(world, index, scope, item, run_id=item["task_id"],
-                    actor_id="admin", review=payload.get("review"))
+                    actor_id="admin", review=payload.get("review"), confirm=confirm)
         self.log.link_work(bucket, job, item["id"], result)
         with closing(db.connect(self.world_path, readonly=True)) as world:
             authorize(world, scope.account_scope_id, scope.group_scope_id)
