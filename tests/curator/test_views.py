@@ -307,6 +307,30 @@ def test_group_activity_titles_and_aliases_remain_private():
         assert "外群" not in body and "隐藏别名" not in body and "不可见别名" not in body
 
 
+def test_facet_menu_matches_visible_catalogue_without_reading_messages_or_bodies():
+    from collections import Counter
+
+    with fixture() as (w, scope, ids):
+        for archive in (None, "book"):
+            if archive:
+                repo.archive_object(w, ids[archive], 1, scope_set=scope)
+            rows = views._catalogue(w, views._params(w, scope), set()).values()
+            scanned = []
+            w.set_trace_callback(scanned.append)
+            try:
+                choices = views.facet_choices(w, scope)
+            finally:
+                w.set_trace_callback(None)
+            # Authorization has its own queries. The menu should need just one
+            # catalogue query and never read full text or source messages.
+            text = "\n".join(scanned).lower()
+            assert text.count("from objects o") == 1
+            assert not any(word in text for word in ("messages", "content", "transcript", "values_json"))
+            for name, (field, _) in views.FACETS.items():
+                items = Counter(r[field] for r in rows if r[field].strip() and len(r[field]) <= 80)
+                assert list(choices[name].items()) == items.most_common()
+
+
 def test_exact_dimensions_do_not_match_incidental_text_or_foreign_labels():
     with fixture() as (w, scope, ids):
         choices = views.facet_choices(w, scope)

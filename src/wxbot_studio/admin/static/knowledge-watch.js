@@ -20,6 +20,7 @@
     }
     document.addEventListener("visibilitychange",check);
     window.addEventListener("focus",check);
+    window.addEventListener("pageshow",event=>{if(event.persisted)check();});
     window.setInterval(check,20000);
     return remember;
   };

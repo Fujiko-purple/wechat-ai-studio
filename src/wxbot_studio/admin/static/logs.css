@@ -1,0 +1,71 @@
+/* Shared by the process and history views. Usage keeps its own controls. */
+.log-switch{flex-wrap:wrap;gap:6px 16px;margin-bottom:12px;padding-bottom:9px}
+.log-switch nav{gap:20px}
+.log-switch nav a{font-size:14px;line-height:24px;padding:5px 1px 11px;margin-bottom:-10px}
+.log-switch .log-counts{margin-left:auto;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.log-switch .toolbar{margin:0;gap:8px;flex-wrap:nowrap}
+.log-switch .toolbar .btn{display:inline-flex;min-height:32px;border-radius:7px;gap:5px;padding:5px 10px;font-size:13px}
+.log-switch .icon{width:15px;height:15px}
+.log-switch .auto-sync{white-space:nowrap}
+.log-filters select,.log-query,#levels,
+#activity-view[data-mode=logs] :is(#activity-filter select,.activity-query,#order){
+  background:#ebedf1;border:1px solid transparent;border-radius:8px;
+  font-size:13px;height:34px;min-height:34px;color:var(--ink)
+}
+.log-filters select,#activity-view[data-mode=logs] :is(#activity-filter select,#order){padding:4px 8px}
+.log-query:focus-within,#activity-view[data-mode=logs] .activity-query:focus-within{background:var(--paper);border-color:var(--action);box-shadow:none}
+#activity-view[data-mode=logs] #activity-filter{margin-bottom:12px;gap:8px}
+#activity-view[data-mode=logs] #activity-filter select{width:107px;max-width:min(16vw,230px)}
+#activity-view[data-mode=logs] #activity-filter #activity-scope{width:clamp(138px,16vw,250px);max-width:100%}
+#activity-view[data-mode=logs] .log-pending{color:var(--muted);font-size:13px;padding:16px;border-top:1px solid var(--line)}
+#activity-view[data-mode=logs] #records-body{min-height:68px}
+#activity-view[data-mode=logs] .activity-query{margin-left:auto}
+#activity-view[data-mode=logs] #activity-search{background:none;min-height:0}
+#activity-view[data-mode=logs] #activity-filter .text-link{margin-left:3px}
+#activity-view[data-mode=logs] .console-card{border-radius:9px;box-shadow:none}
+#activity-view[data-mode=logs] .metric-line{padding-block:11px}
+#activity-view[data-mode=logs] .activity-metric{padding-inline:16px;gap:0}
+#activity-view[data-mode=logs] .activity-metric .icon{display:none}
+#activity-view[data-mode=logs] .activity-metric strong{font-size:22px}
+#activity-view[data-mode=logs] .metric-note{margin-top:6px}
+#activity-view[data-mode=logs] #activity-list{margin-top:12px}
+#activity-view[data-mode=logs] .list-heading{padding:8px 15px}
+#activity-view[data-mode=logs] h3{font-size:15px}
+#activity-view[data-mode=logs] .event-row{padding:10px 15px;gap:5px 12px;border-color:var(--line)}
+#activity-view[data-mode=logs] .event-row:hover{background:var(--tint)}
+#activity-view[data-mode=logs] .event-main button{overflow-wrap:anywhere}
+#activity-view[data-mode=logs] .console-small{font-size:12px;line-height:18px;padding:1px 6px;border-radius:5px}
+#activity-view[data-mode=logs] .event-icon{background:var(--tint);color:var(--action);border-radius:7px}
+@media(max-width:900px){
+  .log-switch{display:grid;grid-template-columns:auto 1fr;gap:0 10px}
+  .log-switch nav a{margin-bottom:0;padding-bottom:4px}
+  .log-switch .toolbar{justify-self:end;gap:5px}
+  .log-switch .log-counts{grid-column:1/-1;grid-row:2;margin:6px 0 0}
+  #activity-view[data-mode=logs] .metric-line{gap:12px 0}
+  #activity-view[data-mode=logs] #activity-filter select{max-width:210px}
+  #activity-view[data-mode=logs] #activity-filter .activity-query{flex-basis:175px}
+}
+@media(max-width:600px){
+  .log-switch{padding-bottom:6px;margin-bottom:8px}
+  .log-switch nav{gap:10px}
+  .log-switch .toolbar{gap:4px}
+  .log-switch .toolbar .btn{padding:4px 7px;min-height:30px}
+  .log-switch .btn .icon{display:none}
+  .log-switch .log-counts{font-size:11px}
+  #activity-view[data-mode=logs] #activity-filter :is(select,#activity-scope){width:0;max-width:100%}
+  #activity-view[data-mode=logs] #activity-filter .activity-query{max-width:none;flex-basis:70%}
+  #activity-view[data-mode=logs] .activity-metric{padding-inline:11px}
+  #activity-view[data-mode=logs] .event-row{padding-inline:10px;gap:4px}
+  #activity-view[data-mode=logs] .event-row a{white-space:nowrap}
+}
+@media(max-width:420px){
+  .log-switch .auto-sync{font-size:12px;gap:3px}
+  .log-switch .auto-sync input{margin:0}
+  .log-switch .toolbar .btn{font-size:12px;padding-inline:5px}
+  .log-switch nav a{font-size:13px}
+}
+@media(max-width:345px){
+  .log-switch{display:flex}
+  .log-switch .toolbar{order:2}
+  .log-switch .log-counts{order:3;width:100%}
+}

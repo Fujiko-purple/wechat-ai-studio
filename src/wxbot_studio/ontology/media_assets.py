@@ -140,7 +140,9 @@ def listing(world, owner, *, query="", kind="", block="", state="", page=1, sort
         where.append("(instr(lower(name),lower(?))>0 OR instr(lower(tags_json),lower(?))>0 OR instr(lower(description),lower(?))>0)")
         params.extend([query] * 3)
     predicate = " AND ".join(where)
-    total = world.execute("SELECT count(*) FROM media_assets WHERE " + predicate, params).fetchone()[0]
+    total, enabled = world.execute(
+        "SELECT count(*), coalesce(sum(enabled),0) FROM media_assets WHERE " + predicate, params
+    ).fetchone()
     pages = max(1, (total + 23) // 24)
     page = min(page, pages)
     order = {"name": "name,id", "usage": "legacy_count DESC,name,id", "recent": "created_at DESC,id"}[sort]
@@ -148,7 +150,8 @@ def listing(world, owner, *, query="", kind="", block="", state="", page=1, sort
     rows = world.execute("SELECT " + columns + " FROM media_assets WHERE " + predicate + " ORDER BY " + order + " LIMIT 24 OFFSET ?",
         [*params, (page - 1) * 24]).fetchall()
     counts = dict(world.execute("SELECT asset_id,count(*) FROM media_simulations WHERE account_scope_id=? GROUP BY asset_id", (owner,)))
-    return dict(rows=[dict(card(r), simulated=counts.get(r["id"], 0)) for r in rows], total=total, pages=pages, page=page)
+    return dict(rows=[dict(card(r), simulated=counts.get(r["id"], 0)) for r in rows],
+                total=total, enabled=enabled, pages=pages, page=page)
 
 
 def update(world, owner, uid, version, value):

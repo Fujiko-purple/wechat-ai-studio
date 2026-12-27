@@ -96,8 +96,9 @@
       select.appendChild(opt);
     });
     var label = (state.groups || []).filter(function (g) { return Number(g.account) === Number(state.account) && Number(g.room) === Number(state.room); })[0];
-    var note = $("records-scope-note");
-    if (note) note.textContent = label ? (label.owner + " · " + label.name) : (state.account ? ("账号 #" + state.account + " · 群 #" + state.room) : "未选择");
+    var note = $("scope-label");
+    if (note) note.textContent = label ? (label.owner + " · " + label.name) : "未选择";
+    if ($("mobile-group")) $("mobile-group").textContent = label ? label.name : "";
     select.disabled = !(state.groups || []).length;
   }
   function applyCatalog(cat) {
@@ -106,7 +107,8 @@
     state.account = cat.account_scope_id;
     state.room = cat.group_scope_id;
     if (state.account != null) {
-      try { localStorage.setItem("wxbot.records.scope", state.account + "/" + state.room); } catch (e) {}
+      try { localStorage.setItem("studio.scope", state.account + "/" + state.room); } catch (e) {}
+      window.AdminUI.setScope?.(state.account, state.room);
     }
     fillScope();
     renderAll();
@@ -154,23 +156,40 @@
     var tok = issue("catalog");
     try {
       var saved = null;
-      try { saved = localStorage.getItem("wxbot.records.scope"); } catch (e) {}
+      var params = new URLSearchParams(location.search);
+      var initial = $("records-app").dataset.initialRecord || params.get("record_id");
+      var explicit = params.has("account") || params.has("room");
+      function valid(key) {
+        return params.getAll(key).length === 1 && /^[1-9][0-9]*$/.test(params.get(key))
+          && Number.isSafeInteger(Number(params.get(key)));
+      }
+      if ((explicit && (!valid("account") || !valid("room"))) ||
+          (params.has("record_id") && !valid("record_id")) ||
+          (initial && (!Number.isSafeInteger(Number(initial)) || Number(initial) < 1))) {
+        throw new Error("链接中的账号、群或记录无效，请从知识库重新打开。");
+      }
+      try { saved = localStorage.getItem("studio.scope") || localStorage.getItem("wxbot.records.scope"); } catch (e) {}
+      if (explicit) saved = params.get("account") + "/" + params.get("room");
       var cat = null;
       if (saved && saved.indexOf("/") > 0) {
         var parts = saved.split("/");
         try { cat = await post("catalog", { account: Number(parts[0]), room: Number(parts[1]) }, false); }
-        catch (e) { cat = null; }
+        catch (e) { if (explicit || initial) throw e; cat = null; }
         if (!current("catalog", tok)) return;
+        if (explicit && (!cat || cat.account_scope_id !== Number(parts[0]) || cat.group_scope_id !== Number(parts[1])))
+          throw new Error("该群不可用，请核对账号与群的授权。");
       }
       if (!cat) {
         cat = await post("catalog", {}, false);
         if (!current("catalog", tok)) return;
       }
       applyCatalog(cat);
-      var initial = $("records-app").dataset.initialRecord || new URLSearchParams(location.search).get("record_id");
       if (initial) openRecord(Number(initial));
     } catch (err) {
-      if (current("catalog", tok)) flash("error", "<b>页面读取失败</b> " + esc(errorText(err)));
+      if (current("catalog", tok)) {
+        $("record-list").innerHTML = "<div class='records-empty records-wait'><a class='text-link' href='/records'>返回记录列表</a> · <a class='text-link' href='/views'>从知识库重新选择</a></div>";
+        flash("error", "<b>页面读取失败</b> " + esc(errorText(err)));
+      }
     }
   }
   async function refreshCatalogQuiet() {
@@ -355,7 +374,13 @@
     var newBtn = $("record-new");
     if (newBtn) newBtn.disabled = !activeTemplates().length;
     if (!rows.length) {
-      box.innerHTML = "<div class=records-empty><p>" + ((cat.records || []).length ? "没有符合筛选条件的记录。" : "还没有通用记录。") + "</p><p class='muted'>原六类不适合表达的结构化内容，可以新建字段模板并录入通用记录；无需为业务主题写专属页面。</p></div>";
+      if (!(cat.records || []).length && !activeTemplates().length) {
+        box.innerHTML = "<div class='records-empty records-first'><p>还没有通用记录</p>" +
+          "<p>先用模板定义要填写的字段。模板通过审核后，就可以添加记录。</p>" +
+          "<button class='btn btn-primary' type='button' data-first-template>创建字段模板</button></div>";
+      } else {
+        box.innerHTML = "<div class=records-empty><p>" + ((cat.records || []).length ? "没有符合筛选条件的记录。" : "还没有通用记录。") + "</p></div>";
+      }
       return;
     }
     box.innerHTML = rows.map(function (row) {
@@ -442,7 +467,7 @@
       state.currentRecord = info;
       state.createTemplateId = null;
       discardUpgradeDraft();
-      history.replaceState(null, "", "/records?record_id=" + Number(id));
+      history.replaceState(null, "", "/records?account=" + state.account + "&room=" + state.room + "&record_id=" + Number(id));
       renderRecords(); renderRecordDetail(info);
       recordEdited();
     } catch (err) { /* 已按范围/请求/编辑代次决定是否提示 */ }
@@ -1552,7 +1577,7 @@
   }
   function renderAll() {
     var cat = state.catalog || {};
-    $("records-schema-state").textContent = cat.schema_ready ? "字段模板与通用记录结构已就绪" : "世界库待升级（v8）";
+    $("records-schema-state").textContent = cat.schema_ready ? "" : "请检查授权与数据库版本";
     renderRecords(); renderTemplatesList(); renderClasses(false); renderPending();
     renderTemplateBuilder(); updateTemplateRemovalWarning(); renderMergeBuilder(); renderSplitBuilders();
     $("record-new").disabled = !cat.schema_ready || !activeTemplates().length;
@@ -1564,7 +1589,7 @@
     if (!t) return;
     if (t.classList.contains("records-tab")) { switchTab(t.dataset.tab); return; }
     if (t.id === "record-new") { renderRecordCreate(); return; }
-    if (t.id === "template-new") { switchTab("templates"); newTemplate(); return; }
+    if (t.id === "template-new" || t.hasAttribute("data-first-template")) { switchTab("templates"); newTemplate(); return; }
     if (t.id === "template-preview") { previewTemplate(); return; }
     if (t.id === "template-submit") { submitTemplate(); return; }
     if (t.id === "template-retire") { retireTemplate(); return; }
@@ -1608,6 +1633,9 @@
     var t = ev.target;
     if (t.id === "records-scope") {
       var p = t.value.split("/"); state.account = Number(p[0]); state.room = Number(p[1]);
+      history.replaceState(null, "", "/records?account=" + state.account + "&room=" + state.room);
+      window.AdminUI.setScope?.(state.account, state.room);
+      fillScope();
       resetWorkspaceForScope();
       loadCatalogFrom(state.account, state.room);
       return;

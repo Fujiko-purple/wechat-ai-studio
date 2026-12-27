@@ -317,9 +317,10 @@ class AdminSecurityPolicy:
 class SecurityGate:
     """纯 ASGI 中间件：先判后放，再给通过者补安全头与 CSRF Cookie。"""
 
-    def __init__(self, app: Any, policy: AdminSecurityPolicy) -> None:
+    def __init__(self, app: Any, policy: AdminSecurityPolicy, *, asset_version: str = "") -> None:
         self.app = app
         self.policy = policy
+        self.shell_version = ("v=" + asset_version).encode("ascii") if asset_version else None
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
@@ -416,7 +417,14 @@ class SecurityGate:
                 mutable = MutableHeaders(scope=message)
                 for key, value in extra:
                     mutable.append(key, value)
-                mutable.setdefault("cache-control", "no-cache" if path.startswith("/static/") else "no-store")
+                # Only shared public chrome with the exact current build stamp.
+                # Pages, JSON, media and even denials must not inherit this.
+                if (method in ("GET", "HEAD") and message["status"] == 200
+                        and path in ("/static/admin.js", "/static/admin.css", "/static/studio.css", "/static/favicon.svg")
+                        and self.shell_version and scope.get("query_string") == self.shell_version):
+                    mutable.setdefault("cache-control", "private, max-age=3600, immutable")
+                else:
+                    mutable.setdefault("cache-control", "no-cache" if path.startswith("/static/") else "no-store")
             await send(message)
 
         await self.app(scope, receive, send_wrapper)

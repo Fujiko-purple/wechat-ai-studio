@@ -72,15 +72,6 @@ NAV: tuple[tuple[str, str, str, str | None], ...] = (
     ("dashboard", "全库概览", "/", None),
     ("ops", "运行状态", "/ops", "ops"),
 )
-NAV_GROUPS = {
-    "studio": "群工作区", "rooms": "群工作区", "govern": "群工作区",
-    "views": "知识管理", "open_records": "知识管理", "reorganize": "知识管理", "wiki": "知识管理", "originals": "知识管理", "bookshelf": "知识管理", "lineage": "知识管理",
-    "curator_runs": "知识管理", "inbox": "知识管理",
-    "assistant": "机器人设置", "media": "机器人设置",
-    "logs": "运行与分析", "usage": "运行与分析", "traces": "运行与分析",
-    "internal": "运行与分析",
-    "dashboard": "系统", "ops": "系统",
-}
 
 
 def _make_filters(tz: ZoneInfo) -> dict[str, Any]:
@@ -206,6 +197,7 @@ def create_app(
     app.state.policy = policy
     app.state.templates = templates
     app.state.nav_ready = frozenset()
+    hidden_nav = offline.hidden_nav(cfg) if offline_govern else frozenset()
 
     def context(request: Request, **extra: Any) -> dict[str, Any]:
         """每个模板都需要的公共上下文。"""
@@ -218,13 +210,12 @@ def create_app(
                     "label": label,
                     "href": path,
                     "ready": key in app.state.nav_ready,
-                    "group": NAV_GROUPS.get(key, ""),
                     "active": request.url.path == path
                     or (path != "/" and request.url.path.startswith(path + "/"))
                     or (key=="rooms" and request.url.path in ("/rehearsal","/channels")),
                 }
                 for key, label, path, _module in NAV
-                if not offline_govern or key not in offline.HIDDEN_NAV
+                if key not in hidden_nav
             ],
             "offline_govern": offline_govern,
             "archive_sync_enabled": app.state.archive_source is not None,
@@ -330,13 +321,13 @@ def create_app(
 
     app.state.nav_ready = frozenset(_register_routers(app))
     if offline_govern:
-        app.state.nav_ready = app.state.nav_ready - offline.HIDDEN_NAV
+        app.state.nav_ready = app.state.nav_ready - hidden_nav
         app.state.runtime.write("管理台", "离线治理模式，机器人接入、投递和自动任务均已停用。")
         if app.state.archive_source:
             app.state.runtime.write("管理台", "群聊管理已开放按群只读同步，未启动自动接收。")
     app.add_middleware(ExampleAssets, show_examples=examples_enabled(cfg))
     app.add_middleware(Monitor, log=app.state.runtime)
-    app.add_middleware(SecurityGate, policy=policy)
+    app.add_middleware(SecurityGate, policy=policy, asset_version=templates.env.globals["asset_version"])
     app.state.runtime.write("管理台", "Studio 管理台已就绪", metrics={"进程": os.getpid(), "端口": policy.port})
     app.state.runtime.write(
         "管理台", "功能模块装配完成" if not app.state.router_errors else "部分模块加载失败",

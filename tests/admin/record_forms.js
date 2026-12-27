@@ -405,7 +405,7 @@ function pretty(value) { return JSON.stringify(value, null, 2); }
 function jsonAt(scene, id) { return JSON.parse(scene.doc.getElementById(id).value); }
 function recordsSnapshot(scene) {
   const g = id => scene.doc.getElementById(id);
-  return { scope: g("records-scope").value, note: g("records-scope-note").textContent, list: g("record-list").textContent, detail: g("record-detail").textContent.slice(0, 500), flashHidden: g("records-flash").hidden, flash: g("records-flash").textContent, mergeResultHidden: g("merge-result").hidden, mergeSubmitDisabled: g("merge-submit").disabled, splitResultHidden: g("split-result").hidden, splitSubmitDisabled: g("split-submit").disabled };
+  return { scope: g("records-scope").value, note: g("scope-label").textContent, list: g("record-list").textContent, detail: g("record-detail").textContent.slice(0, 500), flashHidden: g("records-flash").hidden, flash: g("records-flash").textContent, mergeResultHidden: g("merge-result").hidden, mergeSubmitDisabled: g("merge-submit").disabled, splitResultHidden: g("split-result").hidden, splitSubmitDisabled: g("split-submit").disabled };
 }
 function snapFlash(scene) { const f = scene.doc.getElementById("records-flash"); return { hidden: f.hidden, text: f.textContent }; }
 function fieldRoot(scene, index) { const roots = scene.doc.getElementById("template-builder-fields").querySelectorAll("[data-template-field]"); return roots[index]; }

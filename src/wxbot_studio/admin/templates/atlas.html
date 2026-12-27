@@ -70,17 +70,19 @@
       <label>账号与群<select id="al-group" disabled></select></label>
       <label>整理范围<select id="al-view" disabled></select></label>
       <div id="al-phases" role="group" aria-label="对照范围"></div>
-      <button id="al-latest" type="button" class="al-link" hidden>查看最近整理结果</button>
-      <a id="al-task" class="al-link" hidden>查看整理任务</a>
-      <button id="al-refresh" type="button" class="al-link">刷新</button>
+      <div class="al-shortcuts">
+        <button id="al-latest" type="button" class="al-link" hidden>查看最近整理结果</button>
+        <a id="al-task" class="al-link" hidden>查看整理任务</a>
+        <button id="al-refresh" type="button" class="al-link">刷新</button>
+      </div>
     </div>
     <p id="al-note" hidden></p>
   </section>
-  <section id="al-coverage" class="al-coverage" aria-label="本群分类草案覆盖" hidden>
-    <div><h2>本群分类草案覆盖</h2><p id="al-coverage-status" role="status"></p>
-      <p class="al-coverage-note">按可试分知识的当前版本统计。来源修补与正式审批另有进度。</p></div>
+  <section id="al-coverage" class="al-coverage" aria-label="本群分类草案覆盖">
+    <div><h2>本群试分进度</h2><p id="al-coverage-status" role="status">正在核对访问范围…</p>
+      <p class="al-coverage-note">仅统计当前版本的试分结果，正式发布需另行审核。</p></div>
     <div class="al-coverage-actions"><a id="al-coverage-govern" class="al-link">查看整理任务</a>
-      <button id="al-coverage-refresh" type="button" class="al-link">更新进度</button></div>
+      <button id="al-coverage-refresh" type="button" class="al-link" disabled>更新进度</button></div>
   </section>
   <div id="al-window" hidden>
     <div><span id="al-range"></span><button id="al-reset" class="al-link" hidden>退出聚焦</button></div>
@@ -90,7 +92,7 @@
       <button id="al-next" disabled aria-label="下一页">{{ icon('arrow') }}</button>
     </div>
   </div>
-  <p id="al-state" role="status">正在读取当前授权范围…</p>
+  <p id="al-state" role="status">正在核对访问范围…</p>
   {% endif %}
   <div id="layout"{% if live %} hidden{% endif %}>
     <section id="stage" aria-label="知识地图">

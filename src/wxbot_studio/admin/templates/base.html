@@ -9,22 +9,56 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ asset_version|default('2') }}">
   <link rel="stylesheet" href="/static/studio.css?v={{ asset_version|default('2') }}">
   <link rel="stylesheet" href="/static/admin.css?v={{ asset_version|default('2') }}">
+  <link rel="expect" href="#navigation-ready" blocking="render">
   {% block styles %}{% endblock %}
 </head>
 {% macro icon(id) -%}<svg class="icon" aria-hidden="true"><use href="#{{ id }}"/></svg>{%- endmacro %}
 {% set console_ready = nav_items | selectattr("key","equalto","assistant") | selectattr("ready") | list | length > 0 %}
 {% set active = nav_items | selectattr('active') | first %}
+{# Route registration stays in the server. Group visible pages by task here. #}
+{% set menu_sections = [
+  ('常用', ['home','rooms','records','logs','usage'] + (['media'] if offline_govern else [])),
+  ('知识管理', ['views','govern','inbox','curator_runs','open_records','reorganize']),
+  ('检索与来源', ['wiki','lab','originals','lineage']),
+  ('机器人设置', [] if offline_govern else ['persona','models','media']),
+  ('系统', ['dashboard','traces','ops','internal'])
+] %}
 {% set symbols = {'rooms':'group','media':'image','govern':'bot','dashboard':'overview','views':'stack','wiki':'search','originals':'book','bookshelf':'book','curator_runs':'clock',
                   'inbox':'inbox','ops':'activity','lineage':'lineage','traces':'trace','logs':'logs','usage':'usage','open_records':'stack','reorganize':'lineage','internal':'spark'} %}
 <body class="{{ 'workspace' if workbench or governance else 'management' }}" data-show-examples="{{ 'true' if show_examples else 'false' }}"{% if offline_govern %} data-offline-govern="true"{% endif %}>
 {% include "_symbols.html" %}
 <a href="#content" id="skip" class="skip">跳到正文</a>
 <button type="button" id="veil" aria-label="收起菜单" hidden></button>
-<aside id="sidebar">
+<aside id="sidebar" aria-label="导航与工作范围">
+  <div class="sidebar-head">
   <a class="brand" href="/studio#home" title="{{ 'WeChat AI Studio' if offline_govern else '示例助手 Studio' }}">
     <svg aria-hidden="true" viewBox="0 0 220 160"><use href="#whale"/></svg>
     <span class="wordmark">{{ 'AI' if offline_govern else '示例助手' }} <em>Studio</em></span>
   </a>
+  <button class="collapse-nav" id="collapse-nav" aria-label="收起侧栏" aria-expanded="true" title="收起侧栏">
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m11 6-6 6 6 6m7-12-6 6 6 6"/></svg>
+  </button>
+  </div>
+  <nav aria-label="主导航" class="app-nav">
+    {% for heading, keys in menu_sections %}
+      {% set ns = namespace(started=false) %}
+      {% for key in keys %}
+        {% set studio_tab = key in ('home', 'records', 'lab') %}
+        {% set profile_tab = key in ('persona', 'models') %}
+        {% set source = 'studio' if studio_tab else 'assistant' if profile_tab else key %}
+        {% set item = nav_items|selectattr('key','equalto',source)|first %}
+        {% if item and item.ready and (key != 'curator_runs' or item.active) %}
+          {% if not ns.started %}<small>{{ heading }}</small>{% set ns.started = true %}{% endif %}
+          {% set name = {'home':'工作台','records':'回复记录','lab':'检索实验室','persona':'人设与提示词','models':'模型与搜索'}.get(key,item.label) %}
+          {% set href = item.href ~ '#' ~ key if studio_tab or profile_tab else item.href %}
+          {% set current = ((workbench and key == 'home') or (context_view and key == 'records')) if studio_tab else (item.active and key == 'persona') if profile_tab else (item.active or (key == 'views' and active and active.key == 'bookshelf')) %}
+          <a class="nav-link{% if current %} is-active{% endif %}" href="{{ href }}"{% if current %} aria-current="page"{% endif %}
+             {% if studio_tab %}data-view="{{ key }}"{% elif profile_tab %}data-profile="{{ key }}"{% endif %}
+             title="{{ name }}" aria-label="{{ name }}">{{ icon(symbols.get(key,key)) }}<span>{{ name }}</span></a>
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+  </nav>
   {% if assistant %}
   <label class="room" title="切换设置所属的账号">{{ icon("bot") }}
     <span><small id="account-scope">当前账号</small><b id="account-label">正在加载…</b></span>{{ icon("down") }}
@@ -34,6 +68,10 @@
   <a class="room library-scope" href="/studio#records" title="返回 Studio 的回复记录">{{ icon("lab") }}
     <span><small>只读示例</small><b>虚构群 · 星桥创作社</b></span>{{ icon("next") }}
   </a>
+  {% elif active and active.key in ('open_records','reorganize') %}
+  <label class="room" for="{{ 'records-scope' if active.key == 'open_records' else 'reorg-scope' }}" title="切换账号与群">{{ icon("group") }}
+    <span><small>当前账号与群</small><b id="scope-label">选择范围</b></span>{{ icon("down") }}
+  </label>
   {% elif workbench or governance or scoped %}
   <label class="room" title="切换账号与群">{{ icon("group") }}
     <span><small id="owner">当前群</small><b id="group-name">加载中…</b></span>{{ icon("down") }}
@@ -44,39 +82,12 @@
     <span><small>管理范围</small><b id="scope-label">所有账号与群</b></span>{{ icon("next") }}
   </a>
   {% endif %}
-  <nav aria-label="主导航" class="app-nav">
-    {% set ns = namespace(group="") %}
-    {% for item in nav_items if item.ready and item.key != 'bookshelf' and (item.key != 'curator_runs' or item.active) %}
-      {% if ns.group != item.group %}
-        {% set ns.group = item.group %}
-        <small>{{ item.group }}</small>
-      {% endif %}
-      {% if item.key == 'studio' %}
-        {% for id, name in [('home','工作台'),('records','回复记录'),('lab','检索实验室')] %}
-        <a class="nav-link{% if (workbench and id == 'home') or (context_view and id == 'records') %} is-active{% endif %}" href="/studio#{{ id }}" data-view="{{ id }}"
-           {% if (workbench and id == 'home') or (context_view and id == 'records') %}aria-current="page"{% endif %} title="{{ name }}" aria-label="{{ name }}">{{ icon(id) }}<span>{{ name }}</span></a>
-        {% endfor %}
-      {% elif item.key == 'assistant' %}
-        {% for id, name in [('persona','人设与提示词'),('models','模型与搜索')] %}
-        <a class="nav-link{% if assistant and item.active and id == 'persona' %} is-active{% endif %}" href="/assistant#{{ id }}" data-profile="{{ id }}"
-           {% if assistant and item.active and id == 'persona' %}aria-current="page"{% endif %} title="{{ name }}" aria-label="{{ name }}">{{ icon(id) }}<span>{{ name }}</span></a>
-        {% endfor %}
-      {% else %}
-        {% set current = item.active or (item.key == 'views' and active and active.key == 'bookshelf') %}
-        <a class="nav-link{% if current %} is-active{% endif %}" href="{{ item.href }}"{% if current %} aria-current="page"{% endif %}
-           title="{{ item.label }}" aria-label="{{ item.label }}">{{ icon(symbols[item.key]) }}<span>{{ item.label }}</span></a>
-      {% endif %}
-    {% endfor %}
-  </nav>
-  <button class="collapse-nav" id="collapse-nav" aria-label="收起侧栏" aria-expanded="true" title="收起侧栏">
-    {{ icon("layers") }}<span>收起侧栏</span>
-  </button>
 </aside>
 <div class="frame">
   <header class="app-header">
     <button class="quiet" id="menu-toggle" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false">{{ icon("menu") }}</button>
     <h1>{{ '上下文示例' if example else '本轮上下文' if context_view else active.label if active else 'AI Studio' if offline_govern else '示例助手 Studio' }}</h1>
-    {% if offline_govern %}<span class="pill active" title="使用本地存档。不会自动回复或发送群消息，不运行后台任务。">离线治理</span>
+    {% if offline_govern %}<span class="mode-label" title="使用本地存档，禁止群消息发送，后台任务已关闭。">离线治理</span>
     {% elif environment == 'practice' %}<span class="pill active" title="独立演练库，虚构资料。所有修改只在这个演练目录生效。">演练库</span>{% endif %}
     <span id="mobile-group">{{ '虚构示例' if example else '' if workbench or governance or assistant or scoped else '所有账号与群' }}</span>
     <div class="header-actions">
@@ -143,6 +154,7 @@
   <small>Ctrl / ⌘ + K 快速查找　·　Esc 关闭浮层或详情</small>
 </dialog>
 <script src="/static/admin.js?v={{ asset_version|default('2') }}"></script>
+<span hidden id="navigation-ready"></span>
 {% block scripts %}{% endblock %}
 </body>
 </html>

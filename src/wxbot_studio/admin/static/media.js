@@ -8,32 +8,71 @@
   const alert=message=>field($("#ma-alert"),message);
   const tags=text=>text.split(/[,，\n]/).map(s=>s.trim()).filter(Boolean);
   const footer=text=>cancel+`<button type="submit" form="ma-form" class="btn-primary">${text}</button>`;
+  const ownerPicker=$("#ma-owner"), more=$("#ma-more"), grid=$("#ma-grid");
+  const readonly=AdminUI.offlineGovern;
+  const controls=readonly?[]:["upload","settings","stickers","legacy","intake"];
+  let block="", loading=false, saving=false, loaded=false;
   function selection(){
-    $("#ma-enable").disabled=$("#ma-disable").disabled=!selected.size;
+    const busy=loading||saving||!loaded;
+    $("#ma-prev").disabled=busy||page<=1;
+    $("#ma-next").disabled=busy||page>=pages;
+    $("#ma-refresh").disabled=loading||saving;
+    grid.inert=busy;
+    if(readonly)return;
+    $("#ma-enable").disabled=$("#ma-disable").disabled=busy||!selected.size;
+    $("#ma-all").disabled=busy||!rows.length;
     $("#ma-all").checked=rows.length>0&&selected.size===rows.length;
     $("#ma-all").indeterminate=selected.size>0&&selected.size<rows.length;
+    $("#ma-bulk").hidden=!selected.size;
+    $("#ma-drop-tip").hidden=!!selected.size;
+    $("#ma-selected").textContent="已选 "+num(selected.size)+" 项";
+  }
+  function syncFilters(){
+    $$("#ma-block button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.block===block)));
+    $("#ma-clear").hidden=!block&&!$("#ma-kind").value&&!$("#ma-state").value&&
+      !$("#ma-query").value&&$("#ma-sort").value==="name";
+  }
+  function card(r){
+    const name=esc(r.name), id=esc(r.id);
+    const toggle=readonly?`<small>${r.enabled?"已启用":"已停用"}</small>`:
+      `<button class="ma-toggle" role="switch" aria-checked="${r.enabled}" aria-label="启用 ${name}" data-toggle="${id}">${r.enabled?"已启用":"已停用"}</button>`;
+    return `<article class="ma-card" data-disabled="${!r.enabled}">
+      <div class="ma-cover"><button type="button" data-edit="${id}" aria-label="${readonly?"查看":"编辑"} ${name}"><img loading="lazy" decoding="async" src="${esc(r.image)}" alt="${name}"></button>
+      ${readonly?"":`<label><input type="checkbox" data-select="${id}" aria-label="选择 ${name}"></label>`}
+      <small>${r.block==="self"?"自设":"群友"} · ${r.kind==="image"?"图片":"表情"}</small></div>
+      <div class="ma-card-body">
+        <button class="ma-title" data-edit="${id}" title="${name}">${name}</button>
+        <div class="ma-tags">${r.tags.map(t=>`<span>${esc(t)}</span>`).join("")}</div>
+        ${r.description?`<p title="${esc(r.description)}">${esc(r.description)}</p>`:""}
+        <small>发送 ${num(r.legacy_count)} 次 · 预演 ${num(r.simulated)} 次</small>
+        <div class="ma-card-actions">${toggle}
+        <button class="text-link" data-edit="${id}">${readonly?"查看":"编辑"}</button></div>
+      </div></article>`;
   }
   async function load(){
     if(!account)return;
     const run=++serial;
-    alert("");selected.clear();selection();
+    alert("");selected.clear();loading=true;selection();syncFilters();
+    grid.setAttribute("aria-busy","true");
     try{
       const result=await api("list",{query:$("#ma-query").value.trim(),kind:$("#ma-kind").value,
-        block:$("#ma-block").value,state:$("#ma-state").value,sort:$("#ma-sort").value,page});
+        block,state:$("#ma-state").value,sort:$("#ma-sort").value,page});
       if(run!==serial)return;
       rows=result.rows;page=result.page;pages=result.pages;
-      $("#ma-count").textContent=`${num(result.total)} 项素材`;
-      $("#ma-grid").innerHTML=rows.map(r=>`<article class="ma-card" data-disabled="${!r.enabled}">
-        <div class="ma-cover"><button type="button" data-edit="${esc(r.id)}" aria-label="编辑 ${esc(r.name)}"><img loading="lazy" src="${esc(r.image)}" alt="${esc(r.name)}"></button>
-        <label><input type="checkbox" data-select="${esc(r.id)}" aria-label="选择 ${esc(r.name)}"></label></div>
-        <div class="ma-card-body"><h3>${esc(r.name)}</h3><small>${r.kind==="image"?"对话图片":"表情"} · ${r.block==="self"?"账号可用":"群友收藏"} · ${r.enabled?"启用":"停用"}</small>
-        <div class="ma-tags">${r.tags.map(t=>`<span>${esc(t)}</span>`).join("")}</div>
-        <small>历史发送 ${num(r.legacy_count)} 次 · 预演 ${num(r.simulated)} 次</small></div></article>`).join("")||
-        '<div class="ma-empty"><h3>这个范围还没有素材</h3><p>可导入本机图片，或预览旧程序的表情库后选择迁入。已有素材可通过上方筛选查找。</p></div>';
+      $("#ma-count").textContent=`共 ${num(result.total)} 项 · ${num(result.enabled)} 项已启用`;
+      grid.innerHTML=rows.map(card).join("")||
+        '<div class="ma-empty"><h3>没有符合条件的素材</h3><p>请切换账号或清空筛选。</p></div>';
       $("#ma-page").textContent=`${page} / ${pages}`;
-      $("#ma-prev").disabled=page===1;$("#ma-next").disabled=page===pages;
-      selection();
-    }catch(e){if(run===serial){alert(e.message);$("#ma-grid").innerHTML='<div class="ma-empty">素材暂不可用，请核对当前账号与数据结构。</div>';}}
+      loaded=true;
+    }catch(e){
+      if(run!==serial)return;
+      alert(e.message+(loaded?" 页面保留上次结果，请刷新后再操作。":""));
+      if(!loaded)grid.innerHTML='<div class="ma-empty">未能读取这个账号的素材。</div>';
+      if([401,403].includes(e.status))grid.replaceChildren();
+      loaded=false;
+    }finally{
+      if(run===serial){loading=false;grid.removeAttribute("aria-busy");selection();}
+    }
   }
   function formFields(r, importing=false){
     return `<label>素材名称<input name="name" maxlength="120" required value="${esc(r.name||"")}"></label>
@@ -63,6 +102,12 @@
   }
   function edit(r){
     editing++;
+    if(readonly){
+      modal.show(r.name,`<img class="ma-preview" src="${esc(r.image)}" alt="${esc(r.name)}">
+        <p class="ma-detail-meta">${r.width} × ${r.height} · ${(r.size/1024).toFixed(0)} KiB · ${r.enabled?"已启用":"已停用"}</p>
+        <p>${esc(r.tags.join(" · "))}</p><p>${esc(r.description)}</p>`);
+      return;
+    }
     modal.show(r.name,`<img class="ma-preview" src="${esc(r.image)}" alt="${esc(r.name)}"><p class="ma-detail-meta">${r.width} × ${r.height} · ${(r.size/1024).toFixed(0)} KiB${r.frames>1?` · ${r.frames} 帧`:""}</p>
       <form id="ma-form" class="ma-form">${formFields(r)}</form>`,
       (r.kind==="sticker"&&r.enabled&&r.block==="self"?'<button class="btn" id="ma-simulate">预演表情</button>':"")+
@@ -86,10 +131,11 @@
       <small>每次最多 20 张，每张最大 8 MiB。PNG、JPEG、GIF、WebP。</small><img id="ma-preview" class="ma-preview" alt="待导入图片预览" hidden>
       ${formFields({enabled:true},true)}</form>`,footer("确认导入"));
     const form=$("#ma-form"),run=editing;
+    form.elements.block.value=block||"self";
+    form.elements.kind.value=$("#ma-kind").value||"sticker";
     form.elements.file.onchange=()=>{
       const files=Array.from(form.elements.file.files);const file=files[0];if(!file)return;
       if(files.length>20||files.some(f=>f.size>8*1024*1024)){field(modal.notice,"请选择最多 20 张图片，每张不超过 8 MiB。");form.elements.file.value="";return;}
-      if(file.size>8*1024*1024){field(modal.notice,"图片超过 8 MiB，请选择较小文件。");form.elements.file.value="";return;}
       form.elements.name.value=file.name.slice(0,120);
       field(modal.notice,files.length>1?`已选 ${files.length} 张，名称沿用各自文件名。标签与说明应用到这批图片。`:"");
       const reader=new FileReader();reader.onload=()=>{if(run===editing){$("#ma-preview").src=reader.result;$("#ma-preview").hidden=false;}};reader.readAsDataURL(file);
@@ -210,28 +256,113 @@
       return {message:`已导入 ${result.imported} 项，重复 ${result.duplicates} 项，未成功 ${result.failed} 项。`};
     });
   }
-  $("#ma-upload").onclick=upload;$("#ma-settings").onclick=imageSettings;$("#ma-legacy").onclick=importLegacy;
-  $("#ma-intake").onclick=intake;$("#ma-stickers").onclick=stickerSettings;
-  $("#ma-grid").onclick=e=>{const b=e.target.closest("[data-edit]");if(b)edit(rows.find(r=>r.id===b.dataset.edit));};
-  $("#ma-grid").onchange=e=>{if(e.target.dataset.select){e.target.checked?selected.add(e.target.dataset.select):selected.delete(e.target.dataset.select);selection();}};
-  $("#ma-all").onchange=e=>{selected=new Set(e.target.checked?rows.map(r=>r.id):[]);$$("#ma-grid input").forEach(b=>b.checked=e.target.checked);selection();};
-  async function bulk(enabled){try{await api("bulk",{selected:rows.filter(r=>selected.has(r.id)).map(r=>({id:r.id,version:r.version})),enabled});await load();}catch(e){alert(e.message);}}
-  $("#ma-enable").onclick=()=>bulk(true);$("#ma-disable").onclick=()=>bulk(false);
-  $("#ma-filter").onsubmit=e=>{e.preventDefault();page=1;load();};
-  for(const id of ["kind","block","state","sort"])$("#ma-"+id).onchange=()=>{page=1;load();};
+  if(!readonly){
+    for(const [id,action] of Object.entries({upload,settings:imageSettings,legacy:importLegacy,
+        intake,stickers:stickerSettings})){
+      $("#ma-"+id).onclick=()=>{more.open=false;action();};
+    }
+    document.addEventListener("click",e=>{if(!more.contains(e.target))more.open=false;});
+    document.addEventListener("keydown",e=>{
+      if(e.key==="Escape"&&more.open){more.open=false;more.querySelector("summary").focus();}
+    });
+  }
+  grid.onclick=e=>{
+    const b=e.target.closest("[data-edit],[data-toggle]");
+    const row=b&&rows.find(r=>r.id===(b.dataset.edit||b.dataset.toggle));
+    if(!row||!loaded||saving||loading)return;
+    if(!readonly&&b.hasAttribute("data-toggle"))bulk(!row.enabled,[row]);
+    else edit(row);
+  };
+  grid.onchange=e=>{if(e.target.dataset.select){e.target.checked?selected.add(e.target.dataset.select):selected.delete(e.target.dataset.select);selection();}};
+  if(!readonly)$("#ma-all").onchange=e=>{selected=new Set(e.target.checked?rows.map(r=>r.id):[]);$$("#ma-grid input").forEach(b=>b.checked=e.target.checked);selection();};
+  async function bulk(enabled,chosen=rows.filter(r=>selected.has(r.id))){
+    if(readonly||saving||loading||!loaded||!chosen.length)return;
+    const scope=account;
+    saving=true;selection();
+    try{
+      await api("bulk",{selected:chosen.map(r=>({id:r.id,version:r.version})),enabled});
+      if(scope===account)await load();
+    }catch(e){if(scope===account)alert(e.message);}
+    finally{saving=false;selection();}
+  }
+  if(!readonly){
+    $("#ma-enable").onclick=()=>bulk(true);
+    $("#ma-disable").onclick=()=>bulk(false);
+  }
+  const filter=()=>{page=1;load();};
+  $("#ma-filter").onsubmit=e=>{e.preventDefault();filter();};
+  $("#ma-block").onclick=e=>{
+    const button=e.target.closest("[data-block]");
+    if(button){block=button.dataset.block;filter();}
+  };
+  function resetFilters(){
+    block="";$("#ma-kind").value=$("#ma-state").value=$("#ma-query").value="";
+    $("#ma-sort").value="name";
+  }
+  $("#ma-query").oninput=syncFilters;
+  $("#ma-clear").onclick=()=>{resetFilters();filter();};
+  for(const id of ["kind","state","sort"])$("#ma-"+id).onchange=filter;
   $("#ma-prev").onclick=()=>{page--;load();};$("#ma-next").onclick=()=>{page++;load();};
   async function change(){
-    editing++;serial++;account=Number(picker.value);modal.element.close();page=1;
-    const chosen=accounts.find(a=>a.id===account);if(!chosen)return;
+    const next=Number(picker.value);
+    const chosen=accounts.find(a=>a.id===next);if(!chosen)return;
+    editing++;serial++;account=next;modal.element.close();page=1;
+    loaded=false;rows=[];grid.replaceChildren();resetFilters();
+    $("#ma-count").textContent="正在读取素材…";
+    $("#ma-page").textContent="";
+    ownerPicker.value=picker.value;
     $("#account-label").textContent=$("#mobile-group").textContent=chosen.name;
-    history.replaceState(null,"","/media?account="+account);AdminUI.setScope(account,null);await load();
+    controls.forEach(id=>$("#ma-"+id).disabled=false);
+    history.replaceState(null,"","/media?account="+account);
+    AdminUI.setScope(account,null);
+    AdminUI.drawer(false);
+    await load();
   }
   picker.onchange=change;
-  request("/api/media/open",{}).then(result=>{
-    accounts=result.accounts;
-    picker.innerHTML=accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join("");
-    const requested=Number(new URLSearchParams(location.search).get("account"));
-    if(accounts.some(a=>a.id===requested))picker.value=String(requested);
-    picker.disabled=accounts.length<2;return change();
-  }).catch(e=>alert(e.message));
+  ownerPicker.onchange=()=>{picker.value=ownerPicker.value;change();};
+  async function open(){
+    try{
+      accounts=(await request("/api/media/open",{})).accounts;
+      for(const input of [picker,ownerPicker]){
+        input.replaceChildren(...accounts.map(a=>new Option(a.name,String(a.id))));
+        input.disabled=accounts.length<2;
+      }
+      if(!accounts.length){
+        $("#account-label").textContent="还没有账号";
+        grid.innerHTML='<div class="ma-empty">请先启用一个账号。</div>';
+        $("#ma-refresh").disabled=false;
+        return;
+      }
+      const requested=Number(new URLSearchParams(location.search).get("account"));
+      if(accounts.some(a=>a.id===requested))picker.value=String(requested);
+      await change();
+      if(requested&&requested!==account)alert("原账号不可用，已切换到可用账号。请核对后再操作。");
+    }catch(e){alert(e.message);$("#ma-refresh").disabled=false;}
+  }
+  $("#ma-refresh").onclick=()=>account?load():open();
+  open();
+  if(readonly)return;
+  // A drop prepares the same form as the import button. It never uploads on its own.
+  const drop=$("#ma-drop");
+  for (const eventName of ["dragenter","dragover"]) {
+    document.addEventListener(eventName, e=>{
+      if(!e.dataTransfer?.types.includes("Files"))return;
+      e.preventDefault();
+      if(account&&!modal.element.open)drop.hidden=false;
+    });
+  }
+  window.addEventListener("dragleave",e=>{if(!e.relatedTarget)drop.hidden=true;});
+  window.addEventListener("dragend",()=>{drop.hidden=true;});
+  window.addEventListener("drop",e=>{
+    if(!e.dataTransfer?.files.length)return;
+    e.preventDefault();drop.hidden=true;
+    if(!account||modal.element.open)return;
+    const files=e.dataTransfer.files;
+    if(Array.from(files).some(f=>!["image/png","image/jpeg","image/webp","image/gif"].includes(f.type))){
+      alert("请拖入 PNG、JPEG、WebP 或 GIF 图片。");return;
+    }
+    upload();
+    const field=$("#ma-form").elements.file;
+    field.files=files;field.onchange();
+  });
 })();

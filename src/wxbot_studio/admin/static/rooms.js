@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const {$,$$,esc,icon,num,date,request,field,dialog} = StudioConsole;
-  const popup=dialog($("#ro-dialog")), origin=$("#ro-origin"), scope=$("#scope"), list=$("#ro-list");
+  const popup=dialog($("#ro-dialog")), origin=$("#ro-origin"), scope=$("#scope"), picker=$("#ro-scope"), list=$("#ro-list");
   const tags={verified:"可核对本人",nickname:"仅昵称",unlinked:"未关联",unknown:"未记录身份",self:"机器人"};
   const badge=r=>`<span class="ro-badge b${parseInt(r.actor?.[0]||"0",16)%5}" aria-hidden="true">${r.tag==="self"?icon("bot"):esc(Array.from(r.name||r.sender||"?")[0])}</span>`;
   const target=()=>({account:group.account,room:group.room});
@@ -10,7 +10,33 @@
   const isMembers=()=>location.hash==="#members";
   const blank=()=>({query:"",actor:"",day:""});
   let group,catalog,roster=[],page=null,active,params=blank(),back=null,run=0,pick=0,reading=0,selected="";
-  const alert=msg=>field($("#room-note"),msg);
+  let groupRun=0, membersPending=false;
+  const alert=(msg,retry)=>{
+    const note=$("#room-note");
+    field(note,msg);
+    if(retry){
+      const button=document.createElement("button");
+      button.className="text-link";button.textContent="重试";button.onclick=retry;
+      note.append(button);
+    }
+  };
+  // The browser can keep the entire live view in its back-forward cache. If it
+  // reloads the document, retain only a scoped cursor, never text or keywords.
+  function remember(){
+    if(!group||!page||isMembers()||!active)return;
+    const scroll=$("#ro-scroll");
+    const marker={...target(),source:origin.value,scroll:scroll.scrollTop};
+    if(active.query){
+      const top=scroll.getBoundingClientRect().top;
+      const first=Array.from(list.children).findIndex(line=>line.getBoundingClientRect().bottom>top);
+      if(!page.rows[first])return;
+      marker.anchor=page.rows[first].ref;marker.direction="around";marker.scroll=null;
+    }else{
+      for(const key of ["anchor","direction","day","actor"])if(active[key])marker[key]=active[key];
+    }
+    try{history.replaceState({...history.state,roomView:marker},"");}catch{}
+  }
+  window.addEventListener("pagehide",remember);
   const empty=s=>`<div class="ro-empty">${esc(s)}</div>`;
   const personLabel=p=>[p.name,tags[p.tag],p.shared?(p.member?"成员 "+p.member:"同名 · "+num(p.count)+" 条"):""].filter(Boolean).join(" · ");
   const excerpt=r=>`${r.start?"…":""}${esc(r.text)}${r.end<r.size?'… <span>展开</span>':""}`;
@@ -30,9 +56,28 @@
     document.title=(isMembers()?"群成员":"群消息")+AdminUI.titleSuffix;
   }
   function invalidate(){
-    run++;pick++;reading++;
+    run++;pick++;reading++;groupRun++;membersPending=false;
     if(popup.element.open)popup.element.close();
     alert("");
+  }
+  function clearView(text){
+    page=active=back=null;roster=[];selected="";params=blank();
+    list.removeAttribute("aria-busy");
+    list.innerHTML=$("#ro-person-info").innerHTML=empty(text);
+    $("#ro-range").textContent=$("#ro-hint").textContent="";
+    $("#ro-people").replaceChildren();
+    $("#ro-who").innerHTML='<option value="">全部发言者</option>';
+    $("#ro-older").disabled=$("#ro-newer").disabled=$("#ro-latest").disabled=true;
+    $("#ro-back").hidden=true;
+    $("#ro-status").value=$("#ro-person").value="";
+    filterOpen(false);assignFilters(params);
+  }
+  function failed(error,retry){
+    if([401,403,404].includes(error.status)){
+      invalidate();clearView("当前资料不可用。");describe();
+      retry=()=>refresh();
+    }
+    alert(error.message+(page&&!isMembers()?" 仍显示上次的结果。":""),retry);
   }
   function assignFilters(values){
     $("#ro-text").value=values.query||"";
@@ -40,43 +85,83 @@
     $("#ro-day").value=values.day||"";
     const extra=Boolean(values.actor||values.day);
     $("#ro-more").innerHTML=icon("filter")+(extra?"已筛选":"筛选");
+    $("#ro-filter [type=reset]").hidden=!extra&&!values.query;
+    $("#ro-filter").classList.toggle("filtered",extra);
   }
   function describe(){
     const count=roster.filter(p=>p.tag==="verified").length;
-    const source=origin.value==="archive"?"Studio 存档":"当前只读消息源";
+    const total=page?.total??roster.reduce((n,p)=>n+p.count,0);
     $("#room-description").textContent=isMembers()?
-      `${source} · ${num(roster.length)} 组发言记录 · ${num(count)} 位可按本人核对。显示名相同的记录分别保留。`:
-      `${source}${page?.latest?" · 最近一条 "+date(page.latest):""}。${origin.value==="archive"?"从群友的原话可以进入检索试查。":"这里只读取消息，不会写回 Studio。"}`;
+      `${num(roster.length)} 组发言 · ${num(count)} 位已核实`:
+      total?`共 ${num(total)} 条`:"";
+    $("#room-description").title=isMembers()?"同名的不同发言者分开保留":
+      (origin.value==="archive"?"本地存档":"当前只读消息源")+(page?.latest?" · 最近发言 "+date(page.latest):"");
   }
   function identityHint(m){
     const person=roster.find(p=>p.actor===m.actor);
     if(!person?.shared)return tags[m.tag];
     return person.member?"同名 · 编号 "+person.member:"同名 · "+tags[m.tag];
   }
+  // The server resolves an existing message binding. Never treat a filename
+  // or a URL appearing in the message body as an image source.
+  function preview(item,index){
+    const src=item.image_url;
+    const match=typeof src==="string"&&src.match(/^\/api\/media\/([1-9]\d*)\/[a-zA-Z0-9_-]{1,80}\/image$/);
+    if(!match||match[1]!==String(group.account))return "";
+    const thumb=index!==undefined;
+    const img=`<img src="${esc(src)}" alt="群消息图片" loading="lazy" decoding="async">`;
+    return thumb?`<button class="ro-thumb" data-read="${index}" aria-label="查看消息图片">${img}</button>`:
+      `<div class="ro-image">${img}</div>`;
+  }
+  function imageFailed(event){
+    const image=event.target;
+    if(!image.matches(".ro-thumb img, .ro-image img"))return;
+    image.parentElement.classList.add("missing");
+    image.parentElement.textContent="预览不可用";
+  }
+  list.addEventListener("error",imageFailed,true);
+  popup.body.addEventListener("error",imageFailed,true);
   function row(m,i,focus){
-    const label=identityHint(m);
+    const label=identityHint(m),time=date(m.at);
+    const title=esc(m.sender+" · "+label);
+    const partial=m.start>0||m.end<m.size;
+    const text=m.kind==="sticker"&&!partial ?
+      m.text.replace(/^(\[表情:[^\]\r\n]+\])\s+[a-f0-9]{32}\.(webp|jpg|jpeg|gif|png)$/i,"$1") : m.text;
     return `<article class="ro-line ${m.tag==="self"?"own":""} ${m.ref===focus?"focused":""}">
-      ${badge(m)}<div class="ro-text"><header>
-      ${m.actor?`<button class="ro-by" data-person="${i}" title="查看发言者">${esc(m.sender)}</button>`:`<b>${esc(m.sender)}</b>`}
-      ${m.tag!=="verified"||label!==tags[m.tag]?`<small class="${label.startsWith("同名")?"ro-shared":""}">${esc(label)}</small>`:""}<time>${date(m.at).slice(11)}</time></header>
-      <button class="ro-message" data-read="${i}">${excerpt(m)}</button></div>
-      <button class="quiet" data-read="${i}" aria-label="查看第 ${i+1} 条消息">${icon("next")}</button>
+      <div class="ro-sender">
+        ${m.actor?`<button class="ro-by" data-person="${i}" title="${title} · 查看发言者">${esc(m.sender)}</button>`:`<span title="${title}">${esc(m.sender)}</span>`}
+        ${m.tag==="self"?'<small title="机器人" aria-label="机器人">'+icon("bot")+'</small>':
+          label.startsWith("同名")?`<small class="ro-shared" title="${title}">同名</small>`:""}
+      </div>
+      <div class="ro-content">
+        ${preview(m,i)}
+        <div class="ro-text">
+          <button class="ro-message" data-read="${i}" title="查看消息详情">${m.start?"…":""}${esc(text)}</button>
+          ${partial?`<button class="ro-fold" data-read="${i}">查看全文 · ${num(m.size)} 字</button>`:
+            '<button class="ro-fold" data-fold aria-expanded="false" hidden>展开</button>'}
+        </div>
+      </div>
+      <time>${time}</time>
     </article>`;
   }
+  function measureText(){
+    const folds=Array.from(list.querySelectorAll("[data-fold][aria-expanded=false]"));
+    const clipped=folds.map(b=>b.previousElementSibling.scrollHeight>b.previousElementSibling.clientHeight+1);
+    folds.forEach((button,i)=>button.hidden=!clipped[i]);
+  }
+  new ResizeObserver(measureText).observe(list);
   function draw(prefer="bottom"){
-    let day="";
-    list.innerHTML=page.rows.map((r,i)=>{
-      const stamp=ordinal(r.at),label=day===stamp?"":`<div class="ro-date">${stamp}</div>`;
-      day=stamp;
-      return label+row(r,i,active.direction==="around"&&active.anchor);
-    }).join("")||empty(AdminUI.offlineGovern?"这个范围内没有消息。可以清除筛选或切换群。":"这个范围内没有消息。可以清除筛选或切换消息来源。");
+    list.innerHTML=page.rows.map((r,i)=>row(r,i,active.direction==="around"&&active.anchor)).join("")||
+      empty(AdminUI.offlineGovern?"这个范围内没有消息。可以清除筛选或切换群。":"这个范围内没有消息。可以清除筛选或切换消息来源。");
+    measureText();
     $("#ro-older").disabled=!page.older||!page.rows.length;
     $("#ro-newer").disabled=!page.newer||!page.rows.length;
+    $("#ro-latest").disabled=false;
     $("#ro-back").hidden=!back;
     $("#ro-range").textContent=page.rows.length?
       `${date(page.rows[0].at).slice(5,16)} – ${date(page.rows.at(-1).at).slice(5,16)}`:"未找到发言";
-    $("#ro-hint").textContent=active.direction==="around"?"已定位原话，前后发言按时间排列":
-      `本页 ${num(page.rows.length)} 条 · ${active.query||active.actor||active.day?"已筛选":"按发言顺序排列"}`;
+    $("#ro-hint").textContent=active.direction==="around"?"已定位原话":
+      `${active.query||active.actor||active.day?"已筛选 · ":""}本页 ${num(page.rows.length)} 条`;
     describe();
     const scroller=$("#ro-scroll"),focus=list.querySelector(".focused");
     scroller.scrollTop=focus?scroller.scrollTop+focus.getBoundingClientRect().top-scroller.getBoundingClientRect().top-(scroller.clientHeight-focus.offsetHeight)/2:
@@ -84,21 +169,25 @@
   }
   async function messages(filter=blank(),prefer,scroll){
     const id=++run;
-    active=filter;
     alert("");
     $("#ro-older").disabled=$("#ro-newer").disabled=true;
-    $("#ro-range").textContent="读取中…";
-    list.replaceChildren();
+    list.setAttribute("aria-busy","true");
+    if(!page)$("#ro-range").textContent="读取中…";
     try{
       const result=await api("messages",filter);
       if(id!==run)return;
-      page=result;
+      page=result;active=filter;
       draw(prefer);
       if(Number.isFinite(scroll))$("#ro-scroll").scrollTop=scroll;
     }catch(e){
       if(id!==run)return;
-      $("#ro-range").textContent="暂不可用";
-      alert(e.message);
+      if(!page){
+        $("#ro-range").textContent="暂不可用";
+        list.innerHTML=empty("未能载入消息。");
+      }
+      failed(e,()=>messages(filter,prefer,scroll));
+    }finally{
+      if(id===run)list.removeAttribute("aria-busy");
     }
   }
   function reset(filter=blank()){
@@ -124,7 +213,7 @@
     const ticket=++reading;
     const valid=()=>ticket===reading&&popup.element.open;
     popup.show("发言详情",`<h3>${esc(item.sender)}</h3><small>${date(item.at)}　${esc(identityHint(item))}</small>
-      <div class="ro-detail"></div><button class="text-link" id="ro-rest" hidden></button>`,
+      ${preview(item)}<div class="ro-detail"></div><button class="text-link" id="ro-rest" hidden></button>`,
       `${item.actor?'<button class="btn" id="ro-only">只看此人</button>':""}
       ${item.discussion?`<a class="btn" href="/studio?${qs()}#lab/history/${esc(item.discussion)}">用原话试查 ${icon("next")}</a>`:""}
       <button id="ro-near" class="btn-primary">看前后发言</button>`);
@@ -150,6 +239,10 @@
     if(item.start||item.end<item.size)await more();else show(item);
   }
   function people(){
+    if(membersPending&&!roster.length){
+      $("#ro-person-info").innerHTML=empty("正在读取本群成员…");
+      return;
+    }
     const match=$("#ro-person").value.trim().toLowerCase(), tag=$("#ro-status").value;
     const rows=roster.filter(p=>(!tag||(tag==="verified"?p.tag==="verified":p.tag!=="verified"&&p.tag!=="self"))
       && [p.name,...p.aliases].some(s=>s.toLowerCase().includes(match)));
@@ -169,7 +262,10 @@
       host.innerHTML=empty("这部分原记录未提供发言者标识，无法归属到具体成员。");
       return;
     }
-    host.innerHTML=empty("正在核对本群记录…");
+    const same=host.querySelector(".ro-person-heading")&&host.dataset.actor===actor;
+    const scroll=same?host.scrollTop:0;
+    if(!same)host.innerHTML=empty("正在核对本群记录…");
+    host.dataset.actor=actor;
     try{
       const res=await api("member",{actor});
       if(id!==pick)return;
@@ -189,42 +285,50 @@
         <h4>最近发言</h4>${res.messages.map((m,i)=>`<button class="ro-quote" data-near="${i}"><time>${date(m.at)}</time>${excerpt(m)}</button>`).join("")||empty("这个来源中还没有发言。")}`;
       $("#person-lines").onclick=()=>byAuthor(actor);
       host.querySelectorAll("[data-near]").forEach(b=>b.onclick=()=>detail(res.messages[Number(b.dataset.near)]));
-      host.scrollTop=0;
+      host.scrollTop=scroll;
       if(go&&$("#room-work").clientWidth<=625)host.scrollIntoView({block:"start"});
-    }catch(e){if(id===pick)host.innerHTML=empty(e.message);}
+    }catch(e){
+      if(id!==pick)return;
+      if(!same)host.innerHTML=empty("未能载入成员资料。");
+      failed(e,()=>{alert("");person(actor,go);});
+    }
   }
   function openPerson(actor){
     selected=actor;
     $("#ro-status").value=$("#ro-person").value="";
-    history.replaceState(null,"","#members");
+    remember();
+    history.pushState(null,"","#members");
     route();describe();people();
     const b=$("#ro-people [aria-pressed=true]");
     if(b)b.scrollIntoView({block:"nearest"});
     if($("#room-work").clientWidth<=625)$("#ro-person-info").scrollIntoView({block:"start"});
   }
-  async function refresh(reuse=false){
+  async function refresh(reuse=false,saved=null){
     invalidate();
-    group=catalog.groups[Number(scope.value)];
+    const next=catalog.groups[Number(scope.value)];
+    const keep=reuse&&group&&next&&next.account===group.account&&next.room===group.room;
+    group=next;
     if(!group)return;
-    const id=run;
+    picker.value=scope.value;
+    picker.title=group.owner+" · "+group.name;
+    const id=groupRun;
     $("#room-title").textContent=$("#group-name").textContent=$("#mobile-group").textContent=group.name;
     $("#owner").textContent=group.owner;
     AdminUI.setScope(group.account,group.room);
     try{localStorage.setItem("studio.scope",group.account+"/"+group.room);}catch{}
-    $("#ro-list").innerHTML=$("#ro-person-info").innerHTML=empty("正在核对群记录…");
-    $("#ro-range").textContent=$("#ro-hint").textContent="";
-    $("#ro-people").replaceChildren();
-    $("#ro-who").innerHTML='<option value="">全部发言者</option>';
-    $("#ro-older").disabled=$("#ro-newer").disabled=true;
-    $("#ro-back").hidden=true;
-    $("#ro-filter").inert=true;
-    page=back=null;
-    roster=[];
-    if(!reuse){
-      selected="";params=blank();
-      $("#ro-status").value=$("#ro-person").value="";
-      assignFilters(params);
+    if(!keep)clearView("正在读取群记录…");
+    const scroller=$("#ro-scroll");
+    let scroll;
+    if(keep&&page&&(active.direction||scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>8))
+      scroll=scroller.scrollTop;
+    if(saved&&saved.account===group.account&&saved.room===group.room&&saved.source===origin.value&&!isMembers()){
+      params={...blank(),actor:saved.actor||"",day:saved.day||""};
+      active=saved.anchor?{...params,anchor:saved.anchor,direction:saved.direction}:params;
+      scroll=saved.scroll;
     }
+    membersPending=true;
+    $("#ro-filter").inert=false;
+    $("#ro-who").disabled=!roster.length;
     route();describe();
     if(!AdminUI.offlineGovern){
       const policyGroup=group;
@@ -233,19 +337,48 @@
         if(group===policyGroup)$("#ro-policy").textContent=result.value.paused?"回复规则 · 已暂停":"回复规则";
       }).catch(()=>{});
     }
+    // Fetch the visible timeline first. A large group's roster can take much
+    // longer. Later searches must not cancel or overwrite that independent load.
+    if(!isMembers()){
+      assignFilters(params);
+      const display=messages(active||params,null,scroll);
+      if(!keep)await display;
+      if(id!==groupRun)return;
+    }
     try{
       const info=await api("members");
-      if(id!==run)return;
+      if(id!==groupRun)return;
+      membersPending=false;
       roster=info.rows;
+      const chosen=$("#ro-who").value||params.actor;
+      $("#ro-who").innerHTML='<option value="">全部发言者</option>';
       for(const p of roster.filter(r=>r.actor)) $("#ro-who").add(new Option(personLabel(p),p.actor));
-      $("#ro-filter").inert=false;
+      $("#ro-who").value=chosen||"";
+      $("#ro-who").disabled=false;
       describe();
       if(isMembers())people();
-      else{assignFilters(params);await messages(params);}
+      else if(page){
+        for(const b of list.querySelectorAll(".ro-by")){
+          const row=page.rows[Number(b.dataset.person)];
+          const hint=identityHint(row);
+          b.title=row.sender+" · "+hint+" · 查看发言者";
+          let shared=b.parentElement.querySelector(".ro-shared");
+          if(row.tag!=="self"&&hint.startsWith("同名")){
+            if(!shared){
+              shared=document.createElement("small");
+              shared.className="ro-shared";
+              shared.textContent="同名";
+              b.after(shared);
+            }
+            shared.title=b.title;
+          }else shared?.remove();
+        }
+      }
     }catch(e){
-      if(id!==run)return;
-      $("#ro-list").innerHTML=$("#ro-person-info").innerHTML=empty("没有读取到成员记录。");
-      alert(e.message);
+      if(id!==groupRun)return;
+      membersPending=false;
+      if(!roster.length)$("#ro-person-info").innerHTML=empty("没有读取到成员记录。");
+      failed(e,()=>refresh(reuse,saved));
     }
   }
   async function compare(){
@@ -332,6 +465,7 @@
   function filterOpen(open){
     $("#ro-filter").classList.toggle("open",open);
     $("#ro-more").setAttribute("aria-expanded",String(open));
+    $("#ro-filter [type=reset]").hidden=!open&&!params.query&&!params.actor&&!params.day;
   }
   $("#ro-more").onclick=()=>filterOpen(!$("#ro-filter").classList.contains("open"));
   $("#ro-filter").onsubmit=e=>{
@@ -340,7 +474,7 @@
     reset({day:$("#ro-day").value,actor:$("#ro-who").value,query:$("#ro-text").value.trim()});
   };
   $("#ro-filter").onreset=e=>{e.preventDefault();filterOpen(false);reset();};
-  $("#ro-latest").onclick=()=>reset();
+  $("#ro-latest").onclick=()=>{filterOpen(false);reset();};
   $("#ro-back").onclick=()=>{
     if(!back)return;
     const saved=back;back=null;
@@ -351,6 +485,14 @@
   list.onclick=e=>{
     const b=e.target.closest("button");
     if(!b||!page)return;
+    if(b.hasAttribute("data-fold")){
+      const expand=b.getAttribute("aria-expanded")==="false";
+      b.previousElementSibling.classList.toggle("full",expand);
+      b.setAttribute("aria-expanded",String(expand));
+      b.textContent=expand?"收起":"展开";
+      if(expand)b.closest(".ro-line").scrollIntoView({block:"nearest"});
+      return;
+    }
     if(b.dataset.person)openPerson(page.rows[Number(b.dataset.person)].actor);
     if(b.dataset.read)detail(page.rows[Number(b.dataset.read)]);
   };
@@ -361,17 +503,33 @@
   $("#ro-person").oninput=people;
   $("#ro-status").onchange=$("#ro-sort").onchange=people;
   scope.onchange=origin.onchange=()=>refresh();
+  picker.onchange=()=>{scope.value=picker.value;refresh();};
   $("#ro-reload").onclick=()=>refresh(true);
-  window.addEventListener("hashchange",()=>{if(group)refresh(true);});
+  window.addEventListener("hashchange",()=>{
+    if(!group)return;
+    const url=new URLSearchParams(location.search);
+    if(Number(url.get("account"))!==group.account||Number(url.get("room"))!==group.room||
+        (url.get("source")||"archive")!==origin.value){
+      invalidate();clearView("正在读取群记录…");
+      loadRooms();
+      return;
+    }
+    if(!page){refresh(true);return;}
+    route();describe();alert("");
+    if(isMembers())people();
+    else assignFilters(params);
+  });
   async function open(update=false){
     catalog=await request("/api/rooms/open",{});
     if(!catalog.groups.length){
+      invalidate();clearView("");
       const panel=$("#archive-sync");
       if(panel)panel.open=true;
       $("#room-work").hidden=true;
       $("#room-loading").hidden=false;
       scope.replaceChildren();
-      scope.disabled=true;
+      picker.replaceChildren();
+      picker.disabled=scope.disabled=true;
       group=null;
       $("#group-name").textContent="暂无群聊";
       $("#room-loading").textContent=panel?"本地还没有存档。请在上方选择一个群同步历史。":"当前没有可用的群。";
@@ -385,18 +543,27 @@
     const at=catalog.groups.findIndex(p=>exact?p.account===Number(query.get("account"))&&p.room===Number(query.get("room")):p.account+"/"+p.room===saved);
     scope.value=String(Math.max(0,at));
     scope.disabled=catalog.groups.length<2;
+    picker.innerHTML=scope.innerHTML;
+    picker.value=scope.value;
+    picker.disabled=scope.disabled;
     // Refresh the picker without closing a detail dialog or resetting a reader's filters.
     if(update&&group&&at>=0)return;
     if(!AdminUI.offlineGovern){
       $("#ro-origin option[value=recent]").disabled=!catalog.recent;
-      if(catalog.recent&&at>=0&&query.get("source")==="recent")origin.value="recent";
+      origin.value=catalog.recent&&at>=0&&query.get("source")==="recent"?"recent":"archive";
     }
     $("#room-loading").hidden=true;
     $("#room-work").hidden=false;
-    await refresh();
+    await refresh(false,update?null:history.state?.roomView);
     if(exact&&at<0)alert("原账号或群不可用，已切回可用群的 Studio 存档。");
   }
-  const opened=open().catch(e=>{$("#room-loading").hidden=true;alert(e.message);});
+  function loadRooms(){
+    return open().catch(e=>{
+      $("#room-loading").hidden=true;
+      alert(e.message,loadRooms);
+    });
+  }
+  const opened=loadRooms();
   if(AdminUI.offlineGovern&&$("#archive-sync")){
     window.mountArchiveSync(async changed=>{
       await opened;

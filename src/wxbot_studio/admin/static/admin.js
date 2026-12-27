@@ -86,7 +86,7 @@
   const input = one("#jump-field");
   const results = one("#jump-results");
   const links = one("#jump-links");
-  const workspace = document.body.classList.contains("workspace") || !!one("#viewer:not([data-example]), #rehearsal, #room-work, #daily-work, #channel-work, #originals-work");
+  const workspace = document.body.classList.contains("workspace") || !!one("#viewer:not([data-example]), #scope, #records-app, #reorg-page");
   const narrow = matchMedia("(max-width: 1080px)");
   const collapse = one("#collapse-nav");
   const frame = one(".frame");
@@ -115,7 +115,19 @@
   }
 
   function setScope(account, room) {
-    scope = {account, room};
+    scope = (Number.isSafeInteger(account) && account > 0 && Number.isSafeInteger(room) && room > 0)
+      ? {account, room} : null;
+    // A different tab can change the last-used room. Keep links attached to
+    // the room the operator actually sees, including links opened in new tabs.
+    const accountKey = Number.isSafeInteger(account) && account > 0 ? "?account=" + account : "";
+    const groupKey = scope ? accountKey + "&room=" + room : "";
+    for (const a of sidebar.querySelectorAll(".nav-link,.brand")) {
+      if (["/studio","/rooms","/views","/records","/reorganize","/govern","/originals"].includes(a.pathname)) {
+        a.setAttribute("href", a.pathname + groupKey + a.hash);
+      } else if (a.pathname === "/media" || a.pathname === "/assistant") {
+        a.setAttribute("href", a.pathname + accountKey + a.hash);
+      }
+    }
     if (jump.open) jump.close();
     clearSearch();
   }
@@ -213,6 +225,41 @@
     input.focus();
   }
 
+  // Set the rail and hash route before first paint. Only geometry is saved,
+  // never a group name, message or search string.
+  function restoreNavigation() {
+    if (!sidebar) return;
+    const nav = sidebar.querySelector(".app-nav");
+    let offset = 0;
+    try {
+      compact(localStorage.getItem("studio.compact") === "1");
+      offset = Number(sessionStorage.getItem("studio.navScroll")) || 0;
+    } catch {}
+    const tab = location.hash.slice(1).split("/")[0];
+    const attr = location.pathname === "/studio" ? "view" :
+      location.pathname === "/assistant" ? "profile" : null;
+    if (attr) {
+      const links = [...nav.querySelectorAll("[data-" + attr + "]")];
+      const current = links.find(a => a.dataset[attr] === tab) || links[0];
+      if (current) {
+        for (const link of links) {
+          link.classList.toggle("is-active", link === current);
+          if (link === current) link.setAttribute("aria-current", "page");
+          else link.removeAttribute("aria-current");
+        }
+        one(".app-header h1").textContent = current.getAttribute("aria-label");
+      }
+    }
+    if (nav.clientHeight) nav.scrollTop = offset;
+    const remember = () => {
+      if (nav.clientHeight) {
+        try { sessionStorage.setItem("studio.navScroll", String(nav.scrollTop)); } catch {}
+      }
+    };
+    window.addEventListener("pagehide", remember);
+    nav.addEventListener("click", remember);
+  }
+
   function prepare() {
     sortableTables(document);
     function revealSection() {
@@ -221,13 +268,14 @@
     revealSection();
     window.addEventListener("hashchange", revealSection);
     if (!sidebar) return;
-    try { compact(localStorage.getItem("studio.compact") === "1"); } catch {}
     const revealActive = () => {
       const nav = sidebar.querySelector(".app-nav");
       const current = nav.querySelector("[aria-current]");
       if (!current || !nav.clientHeight) return;
       const a=current.getBoundingClientRect(), b=nav.getBoundingClientRect();
-      if (a.bottom > b.bottom || a.top < b.top) current.scrollIntoView({block:"nearest"});
+      // Only adjust the menu. scrollIntoView can also move the page being read.
+      if (a.bottom > b.bottom) nav.scrollTop += a.bottom - b.bottom;
+      else if (a.top < b.top) nav.scrollTop += a.top - b.top;
     };
     const revealRoomTab = () => {
       const tabs = one(".room-tabs"), active = tabs?.querySelector('[aria-current="page"]');
@@ -280,5 +328,6 @@
   const offlineGovern = document.body.dataset.offlineGovern === "true";
   const titleSuffix = offlineGovern ? " · 离线治理 · AI Studio" : " · 示例助手 Studio";
   window.AdminUI = {api, csrfToken, sortableTables, drawer, setScope, offlineGovern, titleSuffix};
+  restoreNavigation();
   document.addEventListener("DOMContentLoaded", prepare);
 })();

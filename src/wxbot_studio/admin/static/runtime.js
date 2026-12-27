@@ -7,9 +7,9 @@
   const clock=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai",dateStyle:"short",timeStyle:"medium",hour12:false});
   const detail=StudioConsole.dialog($("#log-detail"));
   const flow=r=>r.run||r.trace||r.operation||"";
-  let only="",selectedRow;
+  let only="",selectedRow,knownScopes,unfilteredPoint;
   const groups=new Map(),accounts=new Map(),cache=new Map();
-  let live=true,follow=true,stream,retry,watch,filterTimer,exclude=0,unread=0,leaving=false;
+  let live=true,follow=true,stream,retry,watch,filterTimer,exclude=0,unread=0,leaving=false,loading=false;
   let level="all",term="",pattern,meta,rows=[],shown=[],lastAt=0,cursor="",startClock=0;
   const groupKey=r=>r.room?String(r.account)+"/"+r.room:r.account?String(r.account):"";
   function groupName(r) {
@@ -77,7 +77,7 @@
     return (prev?.at.slice(0,10)===day?"":`<div class="log-day">${day}</div>`)+`<div class="log-entry ${level}" data-seq="${r.seq}">
       <time title="${r.at} · #${r.seq}">${r.at.slice(11)}</time>
       <span class="log-level">${r.level==="WARNING"?"WARN":r.level}</span>
-      <button class="log-origin" title="筛选来源 · ${esc(r.source)}" data-source="${esc(r.source)}">${mark(r.source)}</button>
+      <button class="log-origin" aria-pressed="${source.value===r.source}" title="筛选来源 · ${esc(r.source)}" data-source="${esc(r.source)}">${mark(r.source)}</button>
       <div class="log-text"><button class="log-message" data-detail title="查看这一步的详情">${group?`<span class="log-group">${mark(group)}</span>`:""}${mark(r.message)}</button>
         ${tags?`<span class="log-metrics">${tags}</span>`:""}</div>
       <div class="line-options">${dest?`<a title="${dest[1]}" aria-label="${dest[1]}" href="${esc(dest[0])}" target="_blank" rel="noopener">${icon("external")}</a>`:""}
@@ -99,6 +99,7 @@
     follow=value;
     if(follow) {
       unread=0;
+      unfilteredPoint=null;
       box.scrollTop=box.scrollHeight;
     }
     followButton.setAttribute("aria-pressed",String(follow));
@@ -106,7 +107,7 @@
     jump.hidden=follow||!shown.length;
   }
   function summary() {
-    $("#counts").textContent="显示 "+num(shown.length)+" 行　·　缓冲 "+num(meta?.count||0)+" / "+num(meta?.capacity||2000);
+    $("#counts").textContent="显示 "+num(shown.length)+" 行 · 缓冲 "+num(meta?.count||0)+" / "+num(meta?.capacity||2000);
     $("#restore-lines").hidden=!exclude;
     $("#earlier").hidden=!!exclude || !meta || rows.length>=meta.count;
     $("#copy-shown").disabled=$("#export-shown").disabled=!shown.length;
@@ -115,14 +116,36 @@
     empty.hidden=!!shown.length;
     const filtered=only||source.value||scope.value||term||level!=="all";
     empty.querySelector("strong").textContent=filtered?"没有符合条件的日志":"等待新日志";
-    empty.querySelector("p").textContent=filtered?"更换来源或关键词，已接收的日志会保留。":exclude?"本页已清屏。可恢复当前缓冲里的记录。":"可以点击上方“运行巡检”，观察四项本地检查。";
+    empty.querySelector("p").textContent=filtered?"可调整来源或关键词。":exclude?"清屏未删除记录，可恢复当前缓冲。":"点击「巡检」查看本机检查过程。";
     $("#show-all").hidden=!filtered;
   }
-  function render() {
+  // Anchor on the first visible sequence, not the scroll height. A refreshed
+  // buffer can prepend earlier messages and evict older ones at the same time.
+  function readingPoint() {
+    if(follow || !shown.length) return null;
+    const top=box.getBoundingClientRect().top;
+    const lines=box.querySelectorAll(".log-entry");
+    let lo=0,hi=lines.length;
+    while(lo<hi) {
+      const m=(lo+hi)>>1;
+      if(lines[m].getBoundingClientRect().bottom<=top) lo=m+1;
+      else hi=m;
+    }
+    return lines[lo] && {seq:shown[lo].seq, offset:lines[lo].getBoundingClientRect().top-top};
+  }
+  function restorePoint(point) {
+    if(!point || !shown.length) return;
+    const row=shown.find(r=>r.seq>=point.seq);
+    if(!row) {box.scrollTop=box.scrollHeight;return;}
+    const line=box.querySelector('[data-seq="'+row.seq+'"]');
+    const offset=row.seq===point.seq ? point.offset : 0;
+    box.scrollTop+=line.getBoundingClientRect().top-box.getBoundingClientRect().top-offset;
+  }
+  function render(point=readingPoint()) {
     shown=rows.filter(matches);
     box.innerHTML=shown.map((r,i)=>lineHtml(r,shown[i-1])).join("");
     unread=0;
-    summary(); setFollow(follow);
+    summary(); restorePoint(point); setFollow(follow);
   }
   function notify(text) {
     $("#stream-note span").textContent=text;
@@ -130,8 +153,9 @@
   }
   function commit(data,replace=false) {
     const reset=data.reset || (meta && meta.instance!==data.instance);
+    if(replace && !reset && cursor===data.cursor && rows.length===data.items.length) return;
     if (reset) {
-      exclude=0;leaveFlow();
+      exclude=0;unfilteredPoint=null;leaveFlow();
       if (detail.element.open) detail.element.close();
       notify("Studio 进程已重新启动，正在显示新进程的记录。");
     } else if(data.missed) notify("早期日志已移出服务端缓冲，缺少 "+num(data.missed)+" 行。");
@@ -147,8 +171,9 @@
       cache.set(item.seq,item);
       rows.push(item);batch.push(item);
     }
-    if (replace||reset) {syncSources();return render();}
+    if (replace||reset) {syncSources();return render(reset ? null : readingPoint());}
     const expired=rows.length-data.capacity;
+    const point=expired>0 ? readingPoint() : null;
     if(expired>0) {
       rows.splice(0,expired).forEach(r=>cache.delete(r.seq));
       while(shown.length && !cache.has(shown[0].seq)) {
@@ -168,13 +193,13 @@
     }
     if(html) box.insertAdjacentHTML("beforeend",html);
     if(!follow) unread+=selected.length;
-    summary(); setFollow(follow);
+    summary(); restorePoint(point); setFollow(follow);
   }
 
   function timeLabel() {
     if(!startClock) return;
     const s=Math.max(0,Math.floor((Date.now()-startClock)/1000));
-    $("#connected-since").textContent="本进程已运行 "+(s>=3600?Math.floor(s/3600)+" 时 ":"")+
+    $("#connected-since").textContent="已运行 "+(s>=3600?Math.floor(s/3600)+" 时 ":"")+
       (s>=60?Math.floor(s/60)%60+" 分 ":"")+s%60+" 秒";
   }
   function status(state,label) {
@@ -189,7 +214,7 @@
   function active() { return live && !leaving && !document.hidden; }
   function connect() {
     stop();
-    if(!active()) return;
+    if(!active()||loading) return;
     if (!window.EventSource) {
       status("offline","浏览器不支持实时推送");
       loadTail(); return;
@@ -217,20 +242,34 @@
     watch=setInterval(()=>{if(Date.now()-lastAt>32000)connect();},5000);
   }
   async function loadTail() {
+    if(loading) return;
+    loading=true;
+    $("#reload-logs").disabled=$("#earlier").disabled=true;
     stop();
+    status("pending","刷新中");
     try {
       const data=await AdminUI.api("/api/logs?limit=2000");
       commit(data,true);
-      if(window.EventSource&&active())connect();
+      if(!live) status("pending","已暂停");
+      else if(!window.EventSource) status("pending","仅手动刷新");
     } catch(err) {
       status("offline","读取失败");
       notify("读取本机日志失败，请检查管理台连接或刷新页面。");
       if(window.EventSource&&active())retry=setTimeout(connect,2500);
+      return;
+    } finally {
+      loading=false;
+      $("#reload-logs").disabled=$("#earlier").disabled=false;
     }
+    if(window.EventSource&&active())connect();
   }
   async function scopeLabels() {
     try {
       const result=await request("/api/studio/groups",{});
+      const options=JSON.stringify(result.groups.map(g=>[groupKey(g),g.owner,g.name]));
+      scope.disabled=false;
+      if(knownScopes===options) return;
+      knownScopes=options;
       accounts.clear();groups.clear();
       const before=scope.value;
       scope.length=1;
@@ -248,7 +287,14 @@
     $$("[data-level]").forEach(v=>v.setAttribute("aria-pressed",String(v.dataset.level===level)));
     term=input.value.trim().toLowerCase();
     pattern=term?new RegExp("("+term.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")","iu"):null;
-    render();
+    const narrowed=only||source.value||scope.value||term||level!=="all";
+    if(narrowed) {
+      unfilteredPoint ??= readingPoint();
+      render();
+    } else {
+      render(unfilteredPoint || readingPoint());
+      unfilteredPoint=null;
+    }
   }
   async function copy(text) {
     try {await navigator.clipboard.writeText(text);toast("已复制日志");}
@@ -277,12 +323,12 @@
     const btn=e.target.closest("button");
     if(btn) { level=btn.dataset.level; filters(); }
   };
-  input.oninput=()=>{clearTimeout(filterTimer);filterTimer=setTimeout(filters,120);};
-  input.onkeydown=e=>{if(e.key==="Enter")filters();};
+  input.oninput=e=>{clearTimeout(filterTimer);if(!e.isComposing)filterTimer=setTimeout(filters,120);};
+  input.onkeydown=e=>{if(!e.isComposing && e.key==="Enter")filters();};
   source.onchange=scope.onchange=filters;
   $("#show-all").onclick=()=>{leaveFlow();source.value=scope.value=input.value="";level="all";filters();};
   $("#dismiss-note").onclick=()=>{$("#stream-note").hidden=true;};
-  $("#earlier").onclick=loadTail;
+  $("#reload-logs").onclick=$("#earlier").onclick=loadTail;
   $("#clear-shown").onclick=()=>{exclude=rows.at(-1)?.seq||0;render();};
   $("#restore-lines").onclick=()=>{exclude=0;render();};
   $("#copy-shown").onclick=()=>copy(shown.map(line).join("\n"));

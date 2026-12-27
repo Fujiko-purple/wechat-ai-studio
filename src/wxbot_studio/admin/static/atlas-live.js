@@ -65,6 +65,8 @@
 
   function clear(message) {
     data = null;
+    pending(false);
+    if (!group) $("coverage").hidden = true;
     paint(null);
     $("window").hidden = by("layout").hidden = true;
     $("latest").hidden = true;
@@ -78,10 +80,18 @@
     by("atlas-flag").textContent = isDraft() ? "草案预览" : "已保存视图";
   }
 
+  function pending(value) {
+    by("layout").inert = value;
+    $("window").inert = value;
+    by("layout").setAttribute("aria-busy",String(value));
+  }
+
   function fail(error) {
     clear(error.status === 403 ? "没有当前范围的访问权限，请重新选择账号与群。" :
       (error.status ? error.message : "页面暂时无法读取数据，请重试。"));
     if ([401,403].includes(error.status)) {
+      ++serial;
+      clearTimeout(timer);
       $("view").replaceChildren();
       $("view").disabled = true;
       $("group").replaceChildren();
@@ -140,6 +150,7 @@
   }
 
   function comparison(snapshot) {
+    $("phases").replaceChildren();
     const notes = [];
     if(snapshot.batch) {
       notes.push("本次试分共 "+snapshot.batch.themes+" 个主题，"+snapshot.batch.overlap+" 条知识有多个归属。标签只表示试分结果，连线只显示原库已有关系。");
@@ -176,8 +187,10 @@
     if (!group) return;
     clearTimeout(timer);
     const id = ++serial;
-    if (!changed) clear("正在读取地图…");
-    else $("phases").replaceChildren();
+    // Filter and page within the same room without tearing down the visual.
+    // Room changes explicitly clear the old snapshot before starting a read.
+    if (!data) clear("正在读取地图…");
+    else pending(true);
     try {
       const scope = {account:group.account, room:group.room};
       if (refresh) {
@@ -236,14 +249,18 @@
         return load(true);
       }
       fail(err);
+    } finally {
+      if (id===serial) pending(false);
     }
   }
 
   async function start() {
     const id = ++serial;
     ++coverageSerial;
-    $("coverage").hidden = true;
     clear("正在核对访问范围…");
+    $("coverage").hidden = false;
+    $("coverage-refresh").disabled = true;
+    $("coverage-status").textContent = "正在核对访问范围…";
     try {
       const result = await read("studio/groups",{});
       if (id !== serial) return;
@@ -266,8 +283,9 @@
   window.atlasLive = {
     start(render) {
       paint = render;
-      window.addEventListener("pageshow",event=>{if(event.persisted) location.reload();});
+      window.addEventListener("pageshow",event=>{if(event.persisted && group) loadCoverage();});
       $("group").onchange = ()=>{
+        clear("正在核对访问范围…");
         group = accounts.find(g=>scopeKey(g)===$("group").value);
         remember(null);
         selection = {key:""};

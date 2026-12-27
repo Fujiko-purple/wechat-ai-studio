@@ -4,13 +4,12 @@
 {% block styles %}<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}"><link rel="stylesheet" href="/static/originals.css?v={{ asset_version }}">{% endblock %}
 {% block content %}
 <div id="originals-work">
-  <div class="page-intro"><div><h2>原始资料</h2><p>保留原库内容，核对来源与现有知识之间的差异。</p></div><div class="or-links"><a class="btn" id="or-views" href="/views">知识库</a><a class="btn" id="or-govern" href="/govern">交给知识管家整理</a></div></div>
-  <p class="or-boundary">这里展示迁入的真实原件对照。保留原分类和原文，不代表已经完成治理或正式发布。</p>
+  <div class="page-intro"><p>核对导入时的原文与分类。正式知识以审核结果为准。</p><div class="or-links"><a class="btn" id="or-views" href="/views">知识库</a><a class="btn" id="or-govern" href="/govern">交给知识管家</a></div></div>
   <div id="or-alert" class="callout callout-error" role="alert" hidden></div>
   <form id="or-search" class="or-filter"><label><span class="sr-only">搜索原始资料</span><input id="or-query" type="search" placeholder="搜索标题或原文" maxlength="200"></label>
     <select id="or-category" aria-label="原库分类"><option value="">全部原分类</option></select><button class="btn" type="submit">查找</button><button class="text-link" type="button" id="or-clear" hidden>清除筛选</button></form>
   <div class="or-summary"><span id="or-total" role="status">正在读取资料…</span><span id="or-report"></span></div>
-  <div id="or-panels" class="or-panels">
+  <div id="or-panels" class="or-panels" hidden>
     <section class="console-card or-list-panel" aria-label="原始资料列表"><div id="or-list"></div><div class="or-pages"><button class="btn" id="or-prev" disabled>上一页</button><span id="or-page"></span><button class="btn" id="or-next" disabled>下一页</button></div></section>
     <section class="console-card or-detail-panel" aria-label="原始资料全文"><button class="text-link or-back" id="or-back">返回资料列表</button><div id="or-detail"><div class="or-empty"><h3>选择一份原始资料</h3><p>可查看完整原文、原分类及已有知识关联。</p></div></div></section>
   </div>

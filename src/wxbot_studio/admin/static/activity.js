@@ -113,7 +113,7 @@
   function totals() {
     const s=data.summary;
     const span=data.first ? data.first + (data.first===data.last?"":" 至 "+data.last) : "暂无记录";
-    $("#activity-since").textContent=span + " · Studio 留存记录 · "+date(Date.now()).slice(11)+" 更新";
+    $("#activity-since").textContent=span + " · "+date(Date.now()).slice(11)+" 更新";
     const tile = (name,number,desc,symbol,tone="")=>`<div class="activity-metric ${tone}">
       <small>${icon(symbol)}${name}</small><strong>${number}</strong><span>${desc}</span></div>`;
     const info = usage ? [
@@ -163,7 +163,7 @@
     const bins=series();
     const calls=measure==="calls", max=Math.max(1,...bins.map(row=>row[measure]));
     $("#chart-heading").textContent=(calls?"调用":"用量")+(bins[0]?.date.length===7?"月度趋势":"趋势");
-    const colors={input:"#6558dc",output:"#46b6aa",unsplit:"#bec0e5",calls:"#6558dc"};
+    const colors={input:"var(--usage-blue)",output:"var(--usage-green)",unsplit:"var(--usage-grey)",calls:"var(--usage-blue)"};
     const bars=bins.map((row,i)=>{
       let end=100;
       const rects=(calls?["calls"]:["input","output","unsplit"]).map(k=>{
@@ -286,6 +286,15 @@
     inflight=true;
     $("#sync").disabled=true;
     const q=query();
+    const sameScope = latest && latest.account===q.account && latest.room===q.room;
+    if (latest && !sameScope) {
+      data=latest=null;
+      $("#numbers").replaceChildren();
+      $("#records-body").replaceChildren();
+      if (usage) $(".usage-distribution").hidden=true;
+      $("#activity-list").hidden=true;
+      $("#activity-since").textContent="正在读取所选范围…";
+    }
     field($("#activity-error"),"");
     try {
       const result=await request("/api/activity",q);
@@ -297,14 +306,20 @@
       rows();
     } catch (error) {
       if (sequence!==version) return;
-      $("#numbers").replaceChildren();
-      if (usage) $(".usage-distribution").hidden=true;
-      $("#activity-list").hidden=true;
-      $("#activity-since").textContent="本次未能更新";
-      field($("#activity-error"),error.message+(auto?" 自动刷新已暂停。":""));
+      const keep = sameScope && data && (!error.status || error.status>=500) &&
+        JSON.stringify(q)===JSON.stringify(latest);
+      if (!keep) {
+        data=latest=null;
+        $("#numbers").replaceChildren();
+        $("#records-body").replaceChildren();
+        if (usage) $(".usage-distribution").hidden=true;
+        $("#activity-list").hidden=true;
+        $("#activity-since").textContent="本次未能更新";
+      }
+      field($("#activity-error"),error.message+(keep?" 仍显示上次结果。":"")+(auto?" 自动刷新已暂停。":""));
       if ($("#auto-sync")) $("#auto-sync").checked=false;
     } finally {
-      if (version===sequence) {$("#sync").disabled=false;inflight=false;}
+      if (version===sequence) {$("#activity-view").removeAttribute("data-initial");$("#sync").disabled=false;inflight=false;}
     }
   }
   $("#records-body").onclick=e=>{
