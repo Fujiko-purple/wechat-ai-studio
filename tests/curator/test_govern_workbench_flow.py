@@ -267,6 +267,31 @@ class GovernWorkbenchFlow(unittest.TestCase):
             with self.assertRaises(manual.Problem):
                 service.request("start", dict(req, token=preview["token"], consent=True))
 
+    def test_reorganization_checks_confirmation_before_audit_and_rolls_back_failed_save(self):
+        with fixture(approved_template=False) as (cfg, world, keep, absorb, _):
+            service = manual.Manual(cfg, llm=scripted(*four_steps(keep, absorb)[-3:]), spawn=lambda fn: fn())
+            job = launch(service)
+            body = dict(SCOPE, id=job["id"], item_id=job["work_items"][0]["id"])
+            token = service.request("work_preview", body)["token"]
+            invalid = token[:-1] + ("1" if token[-1] == "0" else "0")
+
+            def assert_clean():
+                self.assertFalse(world.execute("SELECT 1 FROM curator_runs WHERE run_id=?", (job["id"],)).fetchone())
+                self.assertFalse(world.execute("SELECT 1 FROM reorg_changesets").fetchone())
+                self.assertFalse(world.execute("SELECT 1 FROM proposals").fetchone())
+
+            with self.assertRaises(manual.Problem):
+                service.request("work_submit", dict(body, confirmed=True, token=invalid))
+            assert_clean()
+            with patch.object(reorganization_store, "save_draft", side_effect=OSError("simulated storage error")):
+                with self.assertRaises(OSError):
+                    service.request("work_submit", dict(body, confirmed=True, token=token))
+            assert_clean()
+            receipt = service.request("work_submit", dict(body, confirmed=True, token=token))
+            self.assertEqual(receipt["status"], "draft")
+            self.assertEqual(service.request("work_submit", body), receipt)
+            self.assertEqual(world.execute("SELECT count(*) FROM reorg_changesets").fetchone()[0], 1)
+
     def test_reorganization_receipt_follows_exact_submitted_changeset_and_compensation(self):
         with fixture(approved_template=False) as (cfg, world, keep, absorb, _):
             steps = four_steps(keep, absorb)

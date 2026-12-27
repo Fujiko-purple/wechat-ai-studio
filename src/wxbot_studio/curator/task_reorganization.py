@@ -9,14 +9,10 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Mapping
-from contextlib import closing
-from pathlib import Path
-import sqlite3
-import tempfile
+from contextlib import contextmanager
 from urllib.parse import urlencode
 
 from ..ontology import repo, reorganization as rz
-from ..storage import db
 from . import manifest, reorg_trial, reorganization_store as store
 
 SCHEMA_VERSION = 1
@@ -43,27 +39,21 @@ def _trial_semantics(trial):
             "questions", "target_object_ids", "summary", "cases")}
 
 
-def _current_trial(world, index, scope, plan, questions):
-    """Re-run the real controlled query, including when a human write transaction owns world.
+@contextmanager
+def _stable_index(index, questions):
+    """Compare data_version only on this connection, never persist it as a revision."""
+    if index is None or not questions or index.in_transaction:
+        yield
+        return
+    version = index.execute("PRAGMA data_version").fetchone()[0]
+    yield
+    if index.execute("PRAGMA data_version").fetchone()[0] != version:
+        raise CandidateError("试查期间索引已更新，请重新核对工作稿。", code="candidate_stale")
 
-    SQLite backup cannot read its own uncommitted transaction. A serialized
-    snapshot contains that exact connection's pages, including pending writes;
-    reopen it in a disposable directory before using the existing trial runner.
-    Never substitute a separate authority connection that could miss those writes.
-    """
-    # FTS can retain transaction-local pending terms outside serialized pages.
-    # Refuse an open index transaction using the trial runner's existing guard.
-    if not questions or world is None or index is None or index.in_transaction or not world.in_transaction:
-        return _trial_view(reorg_trial.run_trial(world, index, scope, plan, questions=questions))
-    try:
-        with tempfile.TemporaryDirectory(prefix="task-reorg-recheck-") as td:
-            path = Path(td) / "world.db"
-            path.write_bytes(world.serialize())
-            with closing(db.connect(path)) as snapshot:
-                return _trial_view(reorg_trial.run_trial(snapshot, index, scope, plan, questions=questions))
-    except (sqlite3.Error, OSError, ValueError, AttributeError, MemoryError):
-        return _trial_view(reorg_trial.failed(reason_code="trial_snapshot_unavailable",
-            reason="无法建立当前事务的完整试查快照，请重新准备工作稿。", questions=questions))
+
+def _current_trial(world, index, scope, plan, questions):
+    with _stable_index(index, questions):
+        return _trial_view(reorg_trial.run_task_trial(world, index, scope, plan, questions=questions))
 
 
 class CandidateError(ValueError):
@@ -271,7 +261,8 @@ def revalidate(world, index, scope, item, *, recheck=None):
     return {**preview, "trial": trial}
 
 
-def save_candidate(conn, index, scope, item, *, task_ref, actor_id="", recheck=None, task_id=None):
+def save_candidate(conn, index, scope, item, *, task_ref, actor_id="", recheck=None, task_id=None,
+                   confirm_preview=None):
     """Explicit human handoff; retry returns the same workspace even after editing/submission."""
     if not isinstance(task_ref, str) or not 1 <= len(task_ref) <= 240:
         raise CandidateError("缺少稳定任务工作项引用。")
@@ -296,12 +287,19 @@ def save_candidate(conn, index, scope, item, *, task_ref, actor_id="", recheck=N
                 raise CandidateError("同一工作项的原始候选不一致。", code="candidate_changed")
             if row["account_scope_id"] != scope.account_scope_id or row["group_scope_id"] != scope.group_scope_id:
                 raise CandidateError("工作项范围不符。", code="scope_denied")
+            if confirm_preview is not None:
+                confirm_preview(revalidate(conn, index, scope, item, recheck=recheck))
             return {"created": False, "draft_id": row["id"], "revision": row["revision"],
                     "status": row["status"], "href": href(row["id"])}
-        verified = revalidate(conn, index, scope, item, recheck=recheck)
-        trial = copy.deepcopy(verified["trial"])
-        saved = store.save_draft(conn, scope, item["payload"]["plan"],
-                                 actor_id=creator, actor_type="admin", trial=lambda *_: trial)
-        _guard(conn, scope, recheck)
+        # The world transaction does not lock the separate index. A change detected
+        # after the preview or during the write must roll back the handoff as well.
+        with _stable_index(index, item["payload"]["questions"]):
+            verified = revalidate(conn, index, scope, item, recheck=recheck)
+            if confirm_preview is not None:
+                confirm_preview(verified)
+            trial = copy.deepcopy(verified["trial"])
+            saved = store.save_draft(conn, scope, item["payload"]["plan"],
+                                     actor_id=creator, actor_type="admin", trial=lambda *_: trial)
+            _guard(conn, scope, recheck)
         return {"created": True, "draft_id": saved["draft_id"], "revision": saved["revision"],
                 "status": "draft", "href": href(saved["draft_id"])}

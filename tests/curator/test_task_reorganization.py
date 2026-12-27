@@ -15,6 +15,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tests" / "on
 import test_reorg_workspace as fixture
 from wxbot_studio.curator import task_reorganization as task, reorganization_store as store
 from wxbot_studio.curator import task_workbench, reorg_trial
+from wxbot_studio.curator.workspace import Stopped
 from wxbot_studio.ontology import repo
 from wxbot_studio.search import indexer
 from wxbot_studio.storage import db, schema_index
@@ -307,6 +308,97 @@ class TaskReorganizationTests(unittest.TestCase):
             with self.assertRaises(task.CandidateError) as error:
                 task.revalidate(self.conn, index, self.scope, candidate)
             self.assertEqual(error.exception.code, "candidate_stale")
+
+    def test_stop_during_readonly_trial_forces_fresh_handoff_on_retry(self):
+        with closing(self.indexed()) as index:
+            candidate = self.query_candidate(index)
+            before = self.counts()
+            stopped = False
+            recall = reorg_trial._recall
+
+            def stop_after_recall(*args):
+                nonlocal stopped
+                hits = recall(*args)
+                stopped = True
+                return hits
+
+            def guard():
+                if stopped:
+                    raise Stopped()
+                return True
+
+            with patch.object(reorg_trial, "_recall", side_effect=stop_after_recall):
+                with self.assertRaises(Stopped):
+                    task.save_candidate(self.conn, index, self.scope, candidate,
+                                        task_ref="stopped", recheck=guard)
+            self.assertEqual(self.counts(), before)
+            saved = task.save_candidate(self.conn, index, self.scope, candidate, task_ref="stopped")
+            self.assertTrue(saved["created"])
+            self.assertEqual(self.counts()["reorg_changesets"], 1)
+
+    def test_index_change_after_review_rolls_back_draft(self):
+        with closing(self.indexed()) as index, closing(db.connect(self.tmp / "index.db")) as writer:
+            candidate = self.query_candidate(index)
+            before = self.counts()
+
+            def change_index(_preview):
+                writer.execute("DELETE FROM chunks")
+
+            with self.assertRaises(task.CandidateError) as error:
+                task.save_candidate(self.conn, index, self.scope, candidate, task_ref="post-review-race",
+                                    confirm_preview=change_index)
+            self.assertEqual(error.exception.code, "candidate_stale")
+            self.assertEqual(self.counts(), before)
+
+    def test_concurrent_index_commit_during_trial_cannot_authorize_handoff(self):
+        with closing(self.indexed()) as index, closing(db.connect(self.tmp / "index.db")) as writer:
+            candidate = self.query_candidate(index)
+            before = self.counts()
+            recall = reorg_trial._recall
+            changed = False
+
+            def concurrent_update(*args):
+                nonlocal changed
+                if not changed:
+                    changed = True
+                    indexer.write_object_chunks(writer, object_id=self.keep, scope_id=self.group,
+                        header="工作稿保留", body="旧摘要 新摘要", source_version=1)
+                return recall(*args)
+
+            with patch.object(reorg_trial, "_recall", side_effect=concurrent_update):
+                with self.assertRaises(task.CandidateError) as error:
+                    task.save_candidate(self.conn, index, self.scope, candidate, task_ref="index-race")
+            self.assertTrue(changed)
+            self.assertEqual(error.exception.code, "candidate_stale")
+            self.assertEqual(self.counts(), before)
+            self.assertEqual(self.query_candidate(index)["trial"]["status"], "no_benefit")
+
+    def test_trial_sees_uncommitted_search_hit_without_applying_merge_to_original(self):
+        before = self.counts()
+        with closing(db.connect(self.tmp / "world.db", readonly=True)) as observer:
+            with self.assertRaisesRegex(RuntimeError, "abort pending hit"):
+                with repo.transaction(self.conn):
+                    # The index can nominate this object, but only the writer's current
+                    # world snapshot can confirm it is visible to this group.
+                    pending = self._entity("临时核对条目", "新摘要")
+                    self.assertIsNone(repo.get_object(observer, pending))
+                    with closing(self.indexed()) as index:
+                        candidate = self.query_candidate(index)
+                        saved = task.save_candidate(self.conn, index, self.scope, candidate,
+                                                    task_ref="pending-hit")
+                        trial = store.get_changeset(self.conn, self.scope, saved["draft_id"])["preview"]["trial"]
+                        self.assertEqual(trial["status"], "benefited")
+                        case, = trial["cases"]
+                        self.assertIn(pending, case["before_object_ids"])
+                        self.assertIn(pending, case["after_object_ids"])
+                        self.assertNotIn(self.keep, case["before_object_ids"])
+                        self.assertIn(self.keep, case["after_object_ids"])
+                    self.assertEqual(repo.get_object(self.conn, self.keep)["version"], 1)
+                    self.assertEqual(repo.get_object(self.conn, self.absorb)["status"], "active")
+                    self.assertIsNone(repo.get_object(observer, pending))
+                    raise RuntimeError("abort pending hit")
+            self.assertIsNone(repo.get_object(self.conn, pending))
+            self.assertEqual(self.counts(), before)
 
     def test_trial_recheck_inside_outer_transaction_uses_exact_pending_state_and_rolls_back(self):
         with closing(self.indexed()) as index:
