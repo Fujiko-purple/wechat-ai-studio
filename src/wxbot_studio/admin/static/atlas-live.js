@@ -39,6 +39,29 @@
   const scopeKey = g => g.account + "/" + g.room;
   const isDraft = () => Object.hasOwn(selection,"run") || Object.hasOwn(selection,"batch");
 
+  // A document restored without the back/forward cache must re-read the authorized map.
+  // Keep navigation only, never the query, source text, topic titles or result rows.
+  function savePosition(selected) {
+    if (!group || !data || by("layout").inert) return;
+    const searching=!!search.value.trim();
+    const position = {
+      scope:scopeKey(group), view:JSON.stringify(selection), phase, lens, topic,
+      page:searching ? 1 : page, focus:searching ? null : focus,
+      returnPage:searching ? 1 : returnPage, selected:searching ? null : selected
+    };
+    try { history.replaceState({...history.state,atlas:position},""); } catch {}
+  }
+
+  function restorePosition() {
+    const saved=history.state?.atlas;
+    if (saved?.scope!==scopeKey(group) || saved.view!==JSON.stringify(selection)) return false;
+    if (!Object.hasOwn(lenses,saved.lens) || typeof saved.topic!=="string" || saved.topic.length>200 ||
+        !["current","before","added","removed","kept"].includes(saved.phase) ||
+        ![saved.page,saved.returnPage,saved.focus ?? 1].every(n=>Number.isSafeInteger(n) && n>0)) return false;
+    ({phase,lens,topic,page,focus,returnPage}=saved);
+    return saved;
+  }
+
   const remember = window.watchKnowledge({
     scope:()=>group, read:g=>read("views/revision",{account:g.account, room:g.room}),
     update:()=>load(true,true), fail:err=>{ if ([401,403].includes(err.status)) fail(err); }
@@ -80,7 +103,7 @@
     }
   }
 
-  function clear(message) {
+  function clear(message, loading=false) {
     data = null;
     pending(false);
     if (!group) $("coverage").hidden = true;
@@ -88,8 +111,9 @@
     $("window").hidden = by("layout").hidden = true;
     $("latest").hidden = true;
     $("task").hidden = true;
-    $("switch").hidden = true;
-    $("switch").querySelector("span").textContent = "";
+    $("switch").hidden = !loading;
+    $("switch").disabled = loading;
+    $("switch").querySelector("span").textContent = loading ? "正在读取范围…" : "";
     $("switch").setAttribute("aria-expanded","false");
     $("note").hidden = true;
     $("note").textContent = "";
@@ -99,7 +123,7 @@
     $("state").textContent = message;
     $("state").hidden = false;
     by("stats").replaceChildren();
-    by("atlas-flag").textContent = isDraft() ? "草案预览" : "已保存视图";
+    by("atlas-flag").textContent = loading ? "加载中" : "暂无数据";
   }
 
   function pending(value) {
@@ -157,6 +181,7 @@
     if (!isDraft() && !selection.key && views.length) selection.key = views[0].key;
     $("view").value = value||selection.key||"";
     $("switch").hidden = !options.length;
+    $("switch").disabled = false;
     $("switch").querySelector("span").textContent = $("group").selectedOptions[0].textContent+
       " · "+($("view").selectedOptions[0]?.textContent || "");
     const scope={account:group.account,room:group.room};
@@ -169,6 +194,7 @@
 
   function resetNavigation() {
     page = 1;
+    returnPage = 1;
     phase = "current";
     lens = "all";
     focus = null;
@@ -220,14 +246,15 @@
     $("note").textContent = notes.join(" ");
   }
 
-  async function load(refresh=false,changed=false) {
+  async function load(refresh=false,changed=false,restore=false) {
     if (!group) return;
     clearTimeout(timer);
     const id = ++serial;
     // Filter and page within the same room without tearing down the visual.
     // Room changes explicitly clear the old snapshot before starting a read.
-    if (!data) clear("正在读取地图…");
+    if (!data) clear("正在读取地图…",true);
     else pending(true);
+    let restored;
     try {
       const scope = {account:group.account, room:group.room};
       if (refresh) {
@@ -241,10 +268,12 @@
           resetNavigation();
         }
         chooseView();
+        if (restore) restored=restorePosition();
       }
       const snapshot = await read("views/map",{...scope,...selection,phase,page,query:search.value.trim(),focus,topic,lens});
       if (id !== serial) return;
       if (snapshot.empty) return clear("暂无已启用的视图，请回到知识库新建或恢复一个视图。");
+      by("atlas-flag").textContent = snapshot.draft ? "草案预览" : "已保存视图";
       chooseView();
       comparison(snapshot);
       data = snapshot;
@@ -279,9 +308,13 @@
         [topic.color, topic.tint, topic.icon] = themeColors[slot % themeColors.length];
       });
       data.items[0].focus = true;
-      paint(data,changed);
+      paint(data,changed,restored?.selected);
     } catch (err) {
       if (id!==serial) return;
+      if (restored && [400,404].includes(err.status)) {
+        resetNavigation();
+        return load();
+      }
       if (changed && err.status===404 && (focus || topic)) {
         focus = null; topic = ""; page = 1; lens = "all";
         return load(true);
@@ -295,7 +328,7 @@
   async function start() {
     const id = ++serial;
     ++coverageSerial;
-    clear("正在核对访问范围…");
+    clear("正在核对访问范围…",true);
     $("coverage").hidden = false;
     $("coverage-refresh").disabled = true;
     $("coverage-status").textContent = "正在核对访问范围…";
@@ -314,20 +347,21 @@
       $("group").value = scopeKey(group);
       $("group").disabled = false;
       loadCoverage();
-      await load(true);
+      await load(true,false,true);
     } catch (err) { if (id === serial) fail(err); }
   }
 
   window.atlasLive = {
-    start(render) {
+    start(render, selectedId) {
       paint = render;
       $("switch").onclick=()=>{
         const expanded=$("switch").getAttribute("aria-expanded")==="true";
         $("switch").setAttribute("aria-expanded",String(!expanded));
       };
       window.addEventListener("pageshow",event=>{if(event.persisted && group) loadCoverage();});
+      window.addEventListener("pagehide",()=>savePosition(selectedId()));
       $("group").onchange = ()=>{
-        clear("正在核对访问范围…");
+        clear("正在核对访问范围…",true);
         group = accounts.find(g=>scopeKey(g)===$("group").value);
         remember(null);
         selection = {key:""};

@@ -215,8 +215,8 @@
   });
   compact.addEventListener("change",render);
   if (!live) return render();
-  live.start((data,changed)=>{
-    const keep = changed && selected?.id;
+  live.start((data,changed,restoredId)=>{
+    const keep = changed ? selected?.id : restoredId;
     snapshot=data;
     items=data?.items || [];
     topics=data?.topics || [];
@@ -229,5 +229,5 @@
       for(const id of ["drawing","detail","filters","matches","notice"]) $(id).replaceChildren();
     }
     render();
-  });
+  },()=>selected?.id);
 })();
