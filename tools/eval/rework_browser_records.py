@@ -46,7 +46,7 @@ CREATE_RATIONALE = "浏览器实际表单验收：新建通用记录提案（合
 CREATE_EVIDENCE = "syn-a-msg-1"
 
 BOOT_RECORDS_JS = (
-    "() => { const s=document.getElementById('records-scope'); const n=document.getElementById('records-scope-note');"
+    "() => { const s=document.getElementById('records-scope'); const n=s?.selectedOptions[0];"
     " const l=document.getElementById('record-list'); return !!(s&&!s.disabled&&s.options.length&&n"
     " &&!n.textContent.includes('正在加载')&&l&&!l.textContent.includes('正在加载记录')); }"
 )
@@ -341,8 +341,8 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
         wait_until(lambda: page.evaluate(BOOT_RECORDS_JS), "records page boot", "records.boot.dom_ready")
         require("records.boot.scope_options_present", page.locator("#records-scope option").count() >= 3,
                 "账号与群选择器应列出授权范围", {"options": options_of("#records-scope")[:6]})
-        require("records.boot.group_a_selected", group_names["a"] in page.locator("#records-scope-note").inner_text(),
-                "默认范围应为合成 A 群", page.locator("#records-scope-note").inner_text()[:200])
+        require("records.boot.group_a_selected", group_names["a"] in page.locator("#records-scope option:checked").inner_text(),
+                "默认范围应为合成 A 群", page.locator("#records-scope option:checked").inner_text()[:200])
         require("records.boot.group_a_rows_listed",
                 page.locator(f"button.records-row[data-record-id='{a1}']").count() == 1
                 and page.locator(f"button.records-row[data-record-id='{a2}']").count() == 1
@@ -737,7 +737,7 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
                 chosen_group_b["value"] == f"{int(spec['scope_ids']['account_a'])}/{group_b}"
                 and chosen_group_b["value"] != scope_live_before,
                 "按群名称应选中 A 账号下的 B 群范围", chosen_group_b)
-        wait_until(lambda: group_names["b"] in page.locator("#records-scope-note").inner_text()
+        wait_until(lambda: group_names["b"] in page.locator("#records-scope option:checked").inner_text()
                    and page.locator(f"button.records-row[data-record-id='{b1}']").count() == 1
                    and page.locator(f"button.records-row[data-record-id='{a1}']").count() == 0,
                    "group B catalog rendered", "records.scope.group_b_loaded_wait")
@@ -777,7 +777,7 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
         chosen_group_a = select_by_name("#records-scope", group_names["a"], "records.scope.switch_back_group_a_by_name")
         require("records.scope.group_a_value_restored",
                 chosen_group_a["value"] == f"{int(spec['scope_ids']['account_a'])}/{group_a}", "应可再按名称切回 A 群", chosen_group_a)
-        wait_until(lambda: group_names["a"] in page.locator("#records-scope-note").inner_text()
+        wait_until(lambda: group_names["a"] in page.locator("#records-scope option:checked").inner_text()
                    and page.locator(f"button.records-row[data-record-id='{a1}']").count() == 1
                    and page.locator(f"button.records-row[data-record-id='{a2}']").count() == 1
                    and page.locator(f"button.records-row[data-record-id='{b1}']").count() == 0,

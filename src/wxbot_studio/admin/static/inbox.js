@@ -3,6 +3,10 @@
   "use strict";
 
   const byId = id => document.getElementById(id);
+  // 单条操作用原始十进制 URL。批量回执和恢复协议使用 JSON 数字，必须可精确往返。
+  const validId = value => typeof value === "string" && /^[1-9]\d{0,18}$/.test(value)
+    && BigInt(value) <= 9223372036854775807n;
+  const safeId = value => validId(value) && Number.isSafeInteger(Number(value));
   // 对齐首尾相同的部分，长文先显示改动附近；折叠区始终保留完整正文。
   function compare(panel) {
     const parts = [panel.querySelector(".review-before"), panel.querySelector(".review-after")];
@@ -100,7 +104,7 @@
       event.preventDefault();
       if (direct()) {
         const id = search.value.trim().slice(1);
-        if (BigInt(id) > 9223372036854775807n) {
+        if (!validId(id)) {
           result.textContent = "编号超出范围，请核对后再试。";
           return;
         }
@@ -151,21 +155,25 @@
     const decline = kind === "reject";
     const selected = many ? boxes.filter(b => b.checked && visible(b)) : [button];
     if (!selected.length) return;
-    const ids = selected.map(b => Number(many ? b.value : b.dataset.proposal));
-    const undo=kind==="restore";
+    const ids = selected.map(b => many ? b.value : b.dataset.proposal);
+    const undo = kind === "restore";
+    const target = button.dataset.target, version = button.dataset.version;
+    const blocked = !ids.every(validId) ? "提案编号无效，请刷新后核对。" :
+      many && !ids.every(safeId) ? "所选提案含超出安全整数范围的编号。整批未提交，请打开详情逐条审核。" :
+      undo && ![ids[0], target, version].every(safeId) ? "提案编号、知识编号或版本超出可恢复范围，未提交撤销。" : "";
     const withdrawals=selected.filter(b=>b.dataset.archive==="true").length;
     const archive=withdrawals===ids.length;
     const verb = decline ? "拒绝" : undo?"撤销归档":archive?"批准归档":"批准";
-    note.hidden=undo;
-    byId("review-confirm").querySelector('label[for="review-note"]').hidden=undo;
-    byId("review-question").textContent = "确认" + verb + "这 " + ids.length + " 条提案？";
-    byId("review-impact").textContent = undo ?
+    note.hidden = undo || Boolean(blocked);
+    byId("review-confirm").querySelector('label[for="review-note"]').hidden = note.hidden;
+    byId("review-question").textContent = blocked ? "无法提交" : "确认" + verb + "这 " + ids.length + " 条提案？";
+    byId("review-impact").textContent = blocked || (undo ?
       "恢复原条目并新增一个版本，保留归档和恢复记录。恢复后请核对索引。":
       many && withdrawals ? "其中 "+withdrawals+" 条知识将归档并退出常规检索。保留群聊原话和历史。各项独立生效，请核对以下范围。":
       archive?"本条将退出常规检索。原消息、出处与审计记录保留，可从这里恢复。":decline
       ? "只记录拒绝决定，保留现有知识。"
       : many ? "逐条写入以下范围。某项失败时，其他已批准项仍会生效。"
-        : "将改动写入以下范围。请先核对证据和目标内容。";
+        : "将改动写入以下范围。请先核对证据和目标内容。");
     const items = byId("review-items");
     items.replaceChildren();
     for (const item of selected) {
@@ -176,7 +184,8 @@
     note.value = "";
     status.textContent = "";
     submit.textContent = "确认" + verb;
-    action = {ids, kind};
+    submit.disabled = Boolean(blocked);
+    action = blocked ? null : {ids, kind, target, version};
     dialog.showModal();
   }
 
@@ -222,9 +231,9 @@
     status.textContent = "正在提交…";
     const many = action.kind === "batch";
     const body = action.kind==="restore"?
-      {confirm:true,target:Number(restore.dataset.target),version:Number(restore.dataset.version)}:
+      {confirm:true,target:Number(action.target),version:Number(action.version)}:
       {note: note.value.trim()};
-    if (many) body.proposal_ids = action.ids;
+    if (many) body.proposal_ids = action.ids.map(Number);
     const path = many ? "/inbox/approve" : "/inbox/" + action.ids[0] + "/" + action.kind;
     try {
       const result = await window.AdminUI.api(path, {method:"POST", json:body});

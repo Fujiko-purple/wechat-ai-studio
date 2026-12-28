@@ -124,6 +124,8 @@ class ReviewLineageUI(unittest.TestCase):
                         page.on("pageerror", lambda err: self.errors.append(str(err)))
                         self.review(page)
                         self.lookup(page)
+                        if width == 320:
+                            self.large_ids(page)
                         page.close()
             finally:
                 browser.close()
@@ -172,6 +174,56 @@ class ReviewLineageUI(unittest.TestCase):
         page.locator(".review-feedback").first.wait_for()
         self.assertIn("view=pending", page.url)
         self.assertEqual(self.actions, [("/inbox/" + change + "/approve", {"note": "已核对"})])
+
+    def large_ids(self, page):
+        """Single routes keep decimal text. A mixed batch must never round to the adjacent id."""
+        tmp, _, ids, self.client = test_inbox._fixture()
+        self.addCleanup(self.client.close)
+        path = tmp / "world.db"
+        adjacent, chosen = 2**53, 2**53 + 1
+        db = test_inbox.db.connect(path)
+        try:
+            for pid in (adjacent, chosen):
+                db.execute(
+                    "INSERT INTO proposals(id,run_id,action_type,target_object_id,base_version,"
+                    "idempotency_key,payload_json,diff_json,rationale,created_at)"
+                    " SELECT ?,run_id,action_type,target_object_id,base_version,?,payload_json,"
+                    "diff_json,rationale,created_at FROM proposals WHERE id=?",
+                    (pid, f"synthetic-review-{pid}", ids["p_update"]),
+                )
+                db.execute(
+                    "INSERT INTO proposal_evidence(proposal_id,msg_uid,evidence_role,excerpt,source_order)"
+                    " SELECT ?,msg_uid,evidence_role,excerpt,source_order FROM proposal_evidence"
+                    " WHERE proposal_id=?", (pid, ids["p_update"]),
+                )
+        finally:
+            db.close()
+        self.actions = []
+        self.posts = {f"/inbox/{chosen}/approve"}
+        page.goto(SITE + "/inbox")
+        high = page.locator(f'input[name="proposal"][value="{chosen}"]')
+        high.check()
+        page.locator(f'input[name="proposal"][value="{ids["p_create"]}"]').check()
+        page.locator("#inbox-approve-selected").click()
+        self.assertTrue(page.locator("#review-submit").is_disabled())
+        self.assertIn("整批未提交", page.locator("#review-impact").inner_text())
+        page.locator("#review-cancel").click()
+        high.uncheck()
+        page.locator("#inbox-approve-selected").click()
+        self.assertTrue(page.locator("#review-submit").is_enabled())
+        page.locator("#review-cancel").click()
+        self.assertEqual(self.actions, [])
+
+        page.locator("#inbox-filter").fill("#" + str(chosen))
+        page.locator("#inbox-filter").press("Enter")
+        page.locator("#inbox-approve").click()
+        self.assertIn("#" + str(chosen), page.locator("#review-items").inner_text())
+        page.locator("#review-submit").click()
+        page.locator(".review-feedback").first.wait_for()
+        self.assertEqual(self.actions, [(f"/inbox/{chosen}/approve", {"note": ""})])
+        self.assertEqual(test_inbox._proposal_row(path, chosen)["review_status"], "approved")
+        self.assertEqual(test_inbox._proposal_row(path, adjacent)["review_status"], "pending")
+        self.assertIn("reviewed=" + str(chosen), page.url)
 
     def lookup(self, page):
         tmp, _, ids, self.client = test_lineage._fixture()

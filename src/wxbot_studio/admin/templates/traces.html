@@ -29,6 +29,12 @@
         {% if a.total is not none %}<span>{{ '约 ' if a.estimated }}{{ a.total|num }} Token</span>{% elif a.calls %}<span>用量未知</span>{% endif %}
         {% if a.reason %}<span title="{{ a.reason }}">{{ reasons.get(a.reason, a.reason) }}</span>{% endif %}
       </div>
+      {% if a.diagnostics %}
+        <details class="trace-diagnostics-step">
+          <summary>请求诊断</summary>
+          <dl>{% for label, value in a.diagnostics %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+        </details>
+      {% endif %}
     </div>
   </div>
 {% endmacro %}

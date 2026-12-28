@@ -42,6 +42,12 @@
 .trace-attempt[data-result=failed]{background:#fff3f1}
 .trace-attempt[data-result=failed] .trace-result{color:#a5344a}
 .trace-attempt[data-result=completed] .trace-result{color:#15705b}
+.trace-attempt>div{min-width:0;overflow-wrap:anywhere}
+.trace-diagnostics-step{margin-top:6px;font-size:12px}
+.trace-diagnostics-step summary{color:var(--action);cursor:pointer;width:fit-content}
+.trace-diagnostics-step dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:7px 0}
+.trace-diagnostics-step dt{color:var(--secondary)}
+.trace-diagnostics-step dd{margin:0;font-variant-numeric:tabular-nums}
 .trace-cost{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;font-size:12px;color:var(--secondary);margin-top:2px}
 .traces .inspect-bubble{margin:12px 0;padding:9px 12px;font-size:14px}
 .traces p.inspect-body{font-size:14px;line-height:1.7}

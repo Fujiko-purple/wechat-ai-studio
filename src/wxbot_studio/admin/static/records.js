@@ -91,12 +91,14 @@
     (state.groups || []).forEach(function (g) {
       var opt = document.createElement("option");
       opt.value = g.account + "/" + g.room;
-      opt.textContent = (g.owner || "账号 " + g.account) + " · " + (g.name || "群 " + g.room);
+      opt.textContent = (g.name || "群 " + g.room) + " · " + (g.owner || "账号 " + g.account);
+      opt.title = opt.textContent;
       if (Number(g.account) === Number(state.account) && Number(g.room) === Number(state.room)) opt.selected = true;
       select.appendChild(opt);
     });
     var label = (state.groups || []).filter(function (g) { return Number(g.account) === Number(state.account) && Number(g.room) === Number(state.room); })[0];
     var note = $("scope-label");
+    select.title = label ? (label.name || "群 " + label.room) + " · " + (label.owner || "账号 " + label.account) : "请选择账号与群";
     if (note) {
       note.innerHTML = label ? "<small>" + esc(label.owner || "当前账号") + "</small><b>" + esc(label.name) + "</b>" : "未选择";
       note.title = label ? (label.owner || "当前账号") + " · " + label.name : "请选择账号与群";

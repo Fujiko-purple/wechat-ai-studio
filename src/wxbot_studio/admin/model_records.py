@@ -271,7 +271,7 @@ def combine(rows, ledger):
     return rows + added
 
 
-def turn_calls(trace, keys=(), ledger=()):
+def turn_calls(trace, keys=(), ledger=(), *, attempt_details=None):
     notes, charges, elapsed = (obj(trace.get(k)) for k in ("notes", "usage", "timings"))
     projections = []
     for stage, k in (("router", "l1"), ("reply", "l4")):
@@ -284,6 +284,11 @@ def turn_calls(trace, keys=(), ledger=()):
             r for c in calls for r in items(c.get("attempts"))
         ] or _legacy_attempts(trace, stage)
         rows = [record(stage, r, keys, fallback=section) for r in attempts]
+        # Attach optional presentation fields before merging ledger rows. Neither
+        # a skipped candidate nor a billing-only row should shift diagnostics.
+        if attempt_details is not None:
+            for row, raw_attempt in zip(rows, attempts):
+                row["diagnostics"] = attempt_details(raw_attempt)
         reported = raw and (
             raw.get("reported") is True or usage(raw)["total"] is not None
         )

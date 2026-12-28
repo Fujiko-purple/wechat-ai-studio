@@ -683,11 +683,57 @@ def _group_name(row: dict[str, Any]) -> str:
     return "scope " + str(row.get("group_scope_id"))
 
 
+def _attempt_details(raw):
+    """仅展示已记录的时间、上限和稳定状态，不传递供应商错误正文。"""
+    fields = []
+    kind = raw.get("failure_kind")
+    failures = {
+        "connect_timeout": "连接超时", "first_response_timeout": "首响应超时",
+        "stall_timeout": "流式响应停滞", "total_timeout": "超过总时限",
+        "empty_content": "空回复", "http_error": "服务响应异常",
+        "rate_limited": "限流", "context_window_exceeded": "超出上下文窗口",
+        "stream_stall_timeout": "流式响应停滞", "stream_interrupted": "流式响应中断",
+        "stream_error_payload": "流式响应异常", "cancelled": "已取消",
+        "http_unexpected": "非预期响应", "http_rejected": "请求被拒绝",
+    }
+    if isinstance(kind, str) and kind in failures:
+        fields.append(("失败类型", failures[kind]))
+    timings = _as_dict(raw.get("timings"))
+    timeouts = _as_dict(raw.get("timeouts"))
+    for key, label in (
+        ("connect", "连接"), ("headers", "响应头"), ("first_response", "首个有效响应"),
+        ("first_token", "首个 Token"), ("stall", "停滞"), ("total", "总计"),
+    ):
+        measured = mr.number(raw.get(key + "_ms"))
+        if measured is None:
+            measured = mr.number(timings.get(key + "_ms"))
+        limit = mr.number(timeouts.get(key + "_s")) if key not in ("headers", "first_token") else None
+        parts = []
+        if measured is not None:
+            parts.append(f"{measured:,} ms")
+        if limit is not None:
+            parts.append(f"上限 {limit:g} 秒")
+        if parts:
+            fields.append((label, " · ".join(parts)))
+    for source, key, label in (
+        (timings, "chunks", "响应片段"), (timings, "heartbeats", "心跳"),
+        (raw, "discarded_chars", "丢弃字数"), (raw, "input_chars", "输入字数"),
+        (raw, "window", "上下文窗口"), (raw, "max_output_tokens", "最大输出"),
+    ):
+        count = mr.count(source.get(key))
+        if count is not None:
+            fields.append((label, f"{count:,}"))
+    for key, label in (("partial_usage", "仅部分用量"), ("temporary", "临时输出")):
+        if raw.get(key) is True:
+            fields.append((label, "是"))
+    return fields
+
+
 def _model_summary(data, stages, ledger, keys):
     """与回复记录复用相同的账本去重逻辑，不读取请求正文或按账号猜测模型。"""
     stage_map = {s["key"]: s for s in stages}
     other, attempts = [], []
-    for call in mr.turn_calls(data, keys, ledger):
+    for call in mr.turn_calls(data, keys, ledger, attempt_details=_attempt_details):
         target = stage_map.get({"router": "l1", "reply": "l4"}.get(call["purpose"]))
         for row in call["attempts"]:
             for key in ("provider", "model", "reason"):
@@ -744,7 +790,7 @@ def trace_detail(cfg: Any, trace_id: str) -> dict[str, Any] | None:
         "trace_id": trace_id_text,
         "trace_short": trace_id_text[:TRACE_SHORT_CHARS],
         "status": row.get("status") or "",
-        "trace_status": _show(data.get("status")),
+        "trace_status": _diagnostic_text(_show(data.get("status")), keys),
         "reason_code": redact_contacts(mr.label(data.get("reason_code"), keys)) or "—",
         "started_at": row.get("started_at"),
         "finished_at": row.get("finished_at"),
@@ -765,10 +811,10 @@ def trace_detail(cfg: Any, trace_id: str) -> dict[str, Any] | None:
         "other_attempts": other_attempts,
         "stage_sum_ms": stage_total_ms(data),
         "reply": reply_block(data),
-        "recall": recall_block(data),
-        "packet": packet_block(data),
-        "plan": plan_block(data),
-        "gate": _as_dict(notes.get("gate")),
+        "recall": _diagnostic_text(recall_block(data), keys),
+        "packet": _diagnostic_text(packet_block(data), keys),
+        "plan": _diagnostic_text(plan_block(data), keys),
+        "gate": _diagnostic_text(redact(_as_dict(notes.get("gate"))), keys),
         "send": send,
         "scope": _diagnostic_text(redact(_as_dict(notes.get("scope"))), keys),
         "unrecognized_json": unrecognized_json,

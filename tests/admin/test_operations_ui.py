@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -24,6 +25,9 @@ class OperationsUI(unittest.TestCase):
         data["notes"]["calls"] = [
             dict(purpose="router", attempts=[
                 dict(provider="线路甲", model="规划模型", ok=False, reason_code="timeout",
+                     failure_kind="stream_stall_timeout", stall_ms=512, discarded_chars=30,
+                     timings=dict(first_response_ms=101, connect_ms=0, extra="no-stream-body"),
+                     timeouts=dict(stall_s=0.5, total_s=3, extra="no-stream-key"),
                      latency_ms=700, request="no-model-prompt", headers="no-headers"),
                 dict(provider="线路乙", model="规划模型", ok=True, latency_ms=410),
             ]),
@@ -91,13 +95,34 @@ class OperationsUI(unittest.TestCase):
         self.assertEqual(detail["models"]["failed"], 2)
         self.assertEqual(detail["models"]["total"], 1200)
         body = self.client.get("/traces/" + self.key).text
-        for forbidden in ("private-model", "other-model", "no-ledger-prompt", "no-model-prompt",
+        for forbidden in ("no-stream-body", "no-stream-key", "private-model", "other-model", "no-ledger-prompt", "no-model-prompt",
                           "no-headers", "no-local-config", "no-service-config", "no-raw-request", "wxid_hidden",
                           "hidden@example.invalid", "wxid_not_for_export"):
             self.assertNotIn(forbidden, body)
         for field in ("未调用", "文案模型", "规划模型", "查看", 'href="#phase-l1"', "滚动备忘"):
             self.assertIn(field, body)
         self.assertEqual(ops._sha(self.world), before)
+
+    def test_legacy_diagnostics_are_scoped_and_redacted(self):
+        old = json.loads(traces._trace_payload(0))
+        old["notes"].pop("calls", None)
+        old["attempts"] = [dict(stage="reply", ok=False, failure_kind="stall_timeout",
+                                stall_ms=1100, discarded_chars=30, timeouts=dict(connect_s=-3),
+                                timings=dict(first_token_ms="no-leak"), request="no-leak")]
+        old["recall"] = {"error": "example_credential_value"}
+        with closing(traces.db.connect(self.world)) as conn:
+            conn.execute("UPDATE turn_traces SET trace_json=? WHERE trace_id=?",
+                         (json.dumps(old), traces._trace_id(1)))
+            conn.commit()
+        with patch.object(traces.data_traces, "credentials", return_value=("example_credential_value",)):
+            page = self.client.get("/traces/" + traces._trace_id(1))
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn("example_credential_value", page.text)
+        self.assertNotIn("no-leak", page.text)
+        self.assertNotIn("上限 -3", page.text)
+        self.assertIn("流式响应停滞", page.text)
+        self.assertIn("1,100 ms", page.text)
+        self.assertIn("丢弃字数", page.text)
 
     def test_history_without_ledger_or_well_formed_trace(self):
         with closing(traces.db.connect(self.world)) as conn:
@@ -209,8 +234,14 @@ class OperationsUI(unittest.TestCase):
         self.assertTrue(page.url.endswith("#phase-l4"))
         page.locator('.trace-recap a[href="#phase-l1"]').click()
         self.assertTrue(page.url.endswith("#phase-l1"))
-        page.locator("#phase-l1 summary").click()
-        page.locator("#phase-l1 details[open]").wait_for()
+        page.locator("#phase-l1 summary.inspect-between").click()
+        page.locator("#phase-l1 details[open] summary.inspect-between").wait_for()
+        diag = page.locator("#phase-l1 .trace-diagnostics-step")
+        diag.locator("summary").click()
+        self.assertIn("512 ms · 上限 0.5 秒", diag.inner_text())
+        self.assertIn("丢弃字数", diag.inner_text())
+        self.assertIn("0 ms", diag.inner_text())
+        self.fits(page, "attempt-details")
         page.locator(".back-link").click()
         page.locator('.inspect-trace').wait_for()
         self.assertEqual(page.locator("select[name=group]").input_value(), "2")

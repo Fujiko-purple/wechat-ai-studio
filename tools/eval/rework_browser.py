@@ -723,7 +723,7 @@ class ScenarioContext:
         if current == "/records":
             self.wait_until(
                 lambda: self.page.evaluate(
-                    "() => { const s=document.getElementById('records-scope'); const n=document.getElementById('records-scope-note');"
+                    "() => { const s=document.getElementById('records-scope'); const n=s?.selectedOptions[0];"
                     " const l=document.getElementById('record-list'); return !!(s&&!s.disabled&&s.options.length&&n&&!n.textContent.includes('正在加载')"
                     " &&l&&!l.textContent.includes('正在加载记录')); }"
                 ),
