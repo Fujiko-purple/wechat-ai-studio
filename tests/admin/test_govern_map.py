@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT / name) for name in ("src", "tests/curator", "tools/eva
 
 from fastapi.testclient import TestClient
 from test_discovery import SCOPE, run_guided, sample, seed
+from test_manual import DONE, MODEL, launch, service
 from wxbot_studio.admin.app import AdminSecurityPolicy, create_app
 from wxbot_studio.storage.schema_world import utc_now_iso
 
@@ -87,6 +88,9 @@ class TaskMap(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
     def test_receipts_map_sources_and_return(self):
+        self.browse(self.exercise)
+
+    def browse(self, exercise):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True, args=[
@@ -97,16 +101,76 @@ class TaskMap(unittest.TestCase):
                 page.set_default_timeout(6500)
                 page.route("**/*", self.serve)
                 page.on("pageerror", lambda err: self.errors.append(str(err)))
-                self.exercise(page)
+                exercise(page)
                 self.assertFalse(self.errors)
             finally:
                 browser.close()
         self.assertEqual(self.version, self.world.execute("PRAGMA data_version").fetchone()[0])
 
+    @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
+    def test_conversation_preserves_notes_and_loads_only_requested_round(self):
+        worker = service(self.client.app.state.cfg, DONE, DONE)
+        req = dict(SCOPE, model=MODEL, mode="catalog")
+        first = launch(worker, dict(req, task="查找观测台的记录 <旧版本>"))
+        second = launch(worker, dict(req, parent=first["id"], task="再核对重名条目"))
+        self.assertEqual(second["status"], "completed")
+
+        def check(page):
+            page.set_viewport_size(dict(width=1280, height=720))
+            page.goto("https://studio.invalid/govern?" + urlencode(dict(SCOPE, run=second["id"])))
+            page.locator("#gov-previous .gov-load-round").wait_for()
+            self.assertEqual(self.actions["/api/govern/detail"], 1)
+            self.assertTrue(page.locator("#gov-presets").is_hidden())
+            page.locator("#gov-toggle-history").click()
+            self.assertTrue(page.locator("#gov-history").is_hidden())
+            page.locator("#gov-toggle-history").click()
+            page.locator("[data-run-filter=live]").click()
+            page.locator(".gov-filter-empty").wait_for()
+            self.assertEqual(page.locator("#gov-runs a:visible").count(), 0)
+            page.locator("[data-run-filter=all]").click()
+            self.assertEqual(page.locator("#gov-runs a:visible").count(), 3)
+            task = page.locator("#gov-task")
+            task.fill("保留未提交的说明")
+            page.locator(".gov-load-round").click()
+            page.locator(".gov-prior").wait_for()
+            self.assertIn(first["task"], page.locator(".gov-prior").inner_text())
+            self.assertEqual(self.actions["/api/govern/detail"], 2)
+            self.assertIn(second["task"], page.locator("#gov-request").inner_text())
+            self.assertEqual(page.locator("#gov-model").input_value(), "local")
+            self.assertIn("备注", page.locator("#gov-composer-title").inner_text())
+            page.set_viewport_size(dict(width=375, height=812))
+            for key in ("activity", "results", "chat"):
+                button = page.locator("#gov-panes [data-pane=" + key + "]")
+                button.click()
+                self.assertEqual(button.get_attribute("aria-pressed"), "true")
+                self.assertEqual(task.is_visible(), key == "chat")
+                self.assertEqual(page.locator("#gov-execution").evaluate("el=>el.open"), key == "activity")
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            page.locator("#gov-back").click()
+            page.locator("#gov-follow #gov-continue").click()
+            self.assertEqual(task.input_value(), "保留未提交的说明")
+            self.assertEqual(page.locator("#gov-continue").count(), 0)
+            page.locator("#gov-previous a").click()
+            page.locator("#gov-previous").wait_for(state="hidden")
+            page.locator("#gov-editor").wait_for()
+            self.assertEqual(task.input_value(), "")
+            self.assertEqual(page.locator(".gov-prior").count(), 0)
+            page.locator("#gov-reset").click()
+            page.locator("#gov-presets").wait_for()
+            self.assertTrue(page.locator("#gov-panes").is_hidden())
+            self.assertEqual(page.locator("#gov-window").input_value(), "catalog")
+            self.assertEqual(page.locator("#gov-presets button").count(), 4)
+        self.browse(check)
+
     def exercise(self, page):
         task = "https://studio.invalid/govern?" + urlencode(dict(SCOPE, run=self.job["id"]))
         page.goto(task)
         page.locator(".gov-topic-summary").wait_for()
+        page.locator("#gov-panes [data-pane=results]").click()
+        self.assertTrue(page.locator("#gov-request").is_hidden())
+        self.assertEqual(page.locator("#gov-result-count").inner_text(), "2")
+        self.assertTrue(page.locator(".gov-topic-actions").is_visible())
+        page.locator("#gov-panes [data-pane=chat]").click()
         self.assertIn("1 条暂未归类", page.locator(".gov-topic-summary").inner_text())
         self.assertEqual(page.locator(".gov-unresolved li").count(), 1)
         self.assertIn("黄昏", page.locator(".gov-unresolved li").inner_text())

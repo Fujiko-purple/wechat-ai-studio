@@ -33,7 +33,7 @@
   const message = err => typeof err.payload?.error === "string" ? err.payload.error : "暂时无法连接管家，请刷新核对任务状态。";
   const dateRange = r => r.from_date === r.to_date ? r.from_date : r.from_date + " 至 " + r.to_date;
   let options, group, job, reference, poll, stamp = 0, historyTicket = 0, modalTicket = 0, detailSeq = 0;
-  let executionViewKey = "";
+  let executionViewKey = "", composerFolded=false;
   // 程序回执只附属于当前活动任务详情。游标加载的响应只合并回执，不替换 job。
   let programReceiptState = null, programReceiptRun = null, programReceiptSeq = 0;
   let resuming = false, recovering = false;
@@ -46,6 +46,7 @@
     host:$("activity"), esc, icon, num, timezone:()=>options.timezone,
     load:(id,seq)=>api("event",{id,seq}), material:(id,seq,ref)=>api("material",{id,seq,ref}), onError:revoked
   });
+  const conversation=window.createGovernConversation?.({root,api,esc,icon,num,link,revoked,states});
   const archive=window.createGovernArchive({api,env:()=>({options,group}),dialog,closeDialog,navigate,esc,num,icon,revoked,message,prepareSearch:prepareArchiveSearch,date,valid:t=>t===modalTicket});
   for(const b of [$("archive"),$("archive-small")]) b.onclick=()=>archive.open();
   const memberDay=window.createMemberDay({api,dialog,closeDialog,navigate,esc,num,date,revoked,message,batchPlan,valid:t=>modalTicket===t});
@@ -260,6 +261,15 @@
   function hint() {
     const incremental = $("window").value === "incremental";
     const local = $("model").value === "local";
+    if (!recovering && !resuming) {
+      $("task").placeholder = local ? "输入体检备注，本机仅盘点来源和重复线索…" :
+        job ? "继续提问，或补充整理要求…" : "输入整理目标，或从下方选择任务…";
+      const replyLabel = $("composer-title").querySelector("label");
+      if (replyLabel) {
+        replyLabel.textContent = local ? "本机体检" : "补充指令";
+        replyLabel.nextElementSibling.textContent = local ? "输入仅作备注，不调用模型" : "沿用上轮摘要，范围需重新确认";
+      }
+    }
     $("depth-field").hidden = local;
     $("probe-field").hidden = local || Boolean(reference?.compare_ids) || $("window").value!=="catalog" || (!reference && !$("probe").checked);
     $("semantic-field").hidden = $("probe-field").hidden || !$("probe").checked;
@@ -272,7 +282,7 @@
     $("boundary").querySelector("span").textContent = operatorSamples.length ? "分类样本 · "+num(operatorSamples.length) : "指定分类样本";
     if ($("catalog-sources-field")) {
       $("catalog-sources-field").hidden = local || $("window").value!=="catalog" || Boolean(reference?.compare_ids || reference?.source_refs) || $("probe").checked;
-      $("options-summary").textContent = [local?"本地体检":$("depth").value==="extended"?"扩展预算":"标准预算", $("window").value!=="catalog"?$("batches").value+" 批":"", !$("catalog-sources-field").hidden && $("catalog-sources").checked?"核对关联原话":"", !$("check-field").hidden && $("verify").checked?"逐份核验":""].filter(Boolean).join(" · ");
+      $("options-summary").textContent = [local?"":$("depth").value==="extended"?"扩展预算":"标准预算", $("window").value!=="catalog"?$("batches").value+" 批":"", !$("catalog-sources-field").hidden && $("catalog-sources").checked?"核对关联原话":"", !$("check-field").hidden && $("verify").checked?"逐份核验":""].filter(Boolean).join(" · ");
     }
     if (recovering) {
       $("hint").textContent = "沿用原任务、模型、范围与批次数，仅可调整本次预算。";
@@ -290,12 +300,13 @@
       $("hint").textContent = "将逐项核对选中的知识和共同来源，仅记录建议。移除名单可更换范围。";
       return;
     }
-    const bits = [local ? "本地体检仅盘点来源与重复线索，说明作为备注。不调用模型，不推进增量。" : "确认后才发送材料。草案需单独送审。"];
-    if ($("window").value==="catalog") bits.push($("catalog-sources")?.checked && !$("catalog-sources-field")?.hidden ? "预览确认固定的关联原话范围，Agent可按需续页核对，再提出分类、模板和记录建议。" : "仅读取可见知识，不使用群聊原消息。");
+    const bits = [local ? "本机体检不调用模型，输入内容仅作备注。" : "预览后再确认，草案需另行送审。"];
+    if ($("window").value==="catalog") bits.push($("catalog-sources")?.checked && !$("catalog-sources-field")?.hidden ? "可按需核对已授权的关联原话。" : "只读已有知识。");
     if (!$("probe-field").hidden && $("probe").checked && !reference) bits.push("请引用要核对的词条、群梗、作品或章节。");
     else if (reference && $("window").value !== "catalog") bits.push("专项核对不占用增量，移除引用可选增量。");
     if (incremental) bits.push(group.since ? "按已完成批次排除已处理消息。" : "请先指定首次增量起点。", "引用知识请切换日期范围。");
     if (options.models.length === 1) bits.push("AI 模型未配置。");
+    else if (local) bits.push("要按指令整理，请切换模型。");
     if ($("model").value==="account") bits.push("按账号设置分阶段调用，下一步核对每个模型和备用顺序。");
     $("hint").textContent = bits.join(" ");
   }
@@ -323,7 +334,7 @@
         catalogSources:$("catalog-sources")?.checked || false, range:$("window").value, from:$("from").value, to:$("to").value, batches:$("batches").value});
     }
   }
-  function editor(r, {retry = false, recover = false, object = null} = {}) {
+  function editor(r, {retry = false, recover = false, object = null, quiet = false} = {}) {
     const previous = object || retry || recover ? null : unsent.get(formKey());
     if ((recover || retry) && !options.models.some(m=>m.id===r.model)) {
       return alert("原任务使用的模型当前不可用，请检查模型配置。");
@@ -336,14 +347,21 @@
     $("task").readOnly = false;
     modified = !!previous;
     $("editor").hidden = false;
+    $("editor").classList.toggle("gov-reply-editor",quiet);
+    $("options").open=false;
     $("follow").hidden = true;
+    update("follow","");
     $("back").hidden = !r;
     $("composer-title").hidden = !r;
     if (r) $("composer-title").textContent = recovering ? "从第 "+num(r.recovery.batch)+" 批断点继续" :
       resuming ? "补跑未完成部分" : retry ? "重新整理" : "在本次整理的基础上继续";
+    if (quiet) {
+      $("composer-title").innerHTML='<label id="gov-continue" for="gov-task">补充指令</label><small>沿用上轮摘要，范围需重新确认</small>';
+    }
     $("task").value = previous?.task ?? (retry || recover ? r.task : "");
-    $("task").placeholder = r ? "补充需要核对的细节，将基于本次任务继续…" : "告诉管家要核对什么，或选择上面的任务填入示例…";
-    const model = previous?.model || r?.model || (group.model_stages?.includes("curator")?"account":"local");
+    const defaultModel=group.model_stages?.includes("curator") ? "account" :
+      options.models.find(m=>m.id!=="local" && m.id!=="account")?.id || "local";
+    const model = previous?.model || r?.model || defaultModel;
     $("model").value = options.models.some(m=>m.id===model) ? model : "local";
     $("depth").value = previous?.depth || r?.depth || "standard";
     $("verify").checked = previous?.verify ?? r?.verify_drafts ?? false;
@@ -373,7 +391,7 @@
       range("range",r.from_date,r.to_date);
       for (const field of ["window","from","to","add","remove"]) if ($(field)) $(field).disabled=true;
     } else {
-      range(previous?.range || r?.mode || "today", previous?.from || r?.from_date, previous?.to || r?.to_date);
+      range(previous?.range || r?.mode || "catalog", previous?.from || r?.from_date, previous?.to || r?.to_date);
     }
     if (locked) {
       $("task").readOnly = true;
@@ -383,7 +401,10 @@
     }
     $("preview").innerHTML = (recovering ? "预览恢复" : resuming ? "预览补跑" : "预览范围") + " " + icon("arrow");
     $("preview").disabled = false;
-    if (r) $(locked ? "depth" : "task").focus({preventScroll:true});
+    if (r && !quiet) {
+      $("options").open = locked;
+      $(locked ? "depth" : "task").focus({preventScroll:true});
+    }
   }
 
   function batchPlan(p) {
@@ -1160,8 +1181,9 @@
     const day = r.mode==="member_day";
     const name = r.archive_ids ? "归档知识" : r.probe_topics ? "分类试问" : r.sequence ? "核对目录缺项" : r.discover ? "按内容试分" : r.audit_view ? "分类抽查" : day ? "成员近况" : r.source_refs?.length ? "核对来源" : r.compare_ids?.length ? "知识比对" : r.recover ? "断点恢复" : r.parent ? "跟进任务" : "整理任务";
     $("result").hidden = false;
+    conversation?.render(r);
     $("name").textContent = name;
-    update("request",`${esc(r.task)}<small>${esc(parts.filter(Boolean).join(" · "))}</small>${r.parent?`<a href="${esc(link(r.parent))}" data-run="${esc(r.parent)}">查看上次任务 ${icon("next")}</a>`:""}`);
+    update("request",`${esc(r.task)}<small>${esc(parts.filter(Boolean).join(" · "))}</small>`);
     update("outcome",`<h3>${day?"单日试算":r.archive_ids?local?"本机申请":"管家评估":local?"本地体检":"知识管家"}</h3>${status(r)}<small>${esc(date(r.created_at))}</small>${r.account_rule?`<small>${esc(r.account_rule.title)} · v${num(r.account_rule.revision)}</small>`:""}`);
     update("meter",`${r.mode==="catalog" && r.catalog_source_paging===true?catalogReadingMeter(r):r.source_refs?.length?`<span>核对进度 <b>${num(r.processed_parts)} / ${num(r.selected_parts)}</b> 段</span>`:r.mode==="catalog"?`<span>可见知识 <b>${num(r.knowledge)}</b> 条</span>`:`<span>范围内 <b>${num(r.total)}</b> 条</span>
        <span>选中 <b>${num(r.selected)}</b> 条</span><span>${local?"本地盘点":"完整检查"} <b>${num(r.processed)}</b> 条</span>${count}${batches}
@@ -1181,9 +1203,11 @@
     }
     const unsupported = r.test_target && !live && (r.findings || []).some(f=>f.experiment?.status==="unavailable");
     const summary = live ? latest?.label || "正在准备本次任务…" : r.summary || "没有保存任务摘要";
-    const sent=r.drafts.filter(d=>Number.isSafeInteger(d.proposal_id)).length;
+    const submitted=r.drafts.filter(d=>Number.isSafeInteger(d.proposal_id) && d.proposal_id>0);
+    const sent=submitted.length;
+    const reviewLink=sent===1?`<a class="text-link" href="/inbox/${submitted[0].proposal_id}" target="_blank" rel="noopener">查看提案 #${submitted[0].proposal_id} ${icon("arrow")}</a>`:"";
     const reviewState=!live && r.drafts.length
-      ? `<div class="gov-review-state">本次生成 ${num(r.drafts.length)} 份草案 · ${sent?"已送审 "+num(sent)+" 份":"尚未送审"}${sent?" · 审批结果见提案":""}</div>`:"";
+      ? `<div class="gov-review-state">本次生成 ${num(r.drafts.length)} 份草案 · ${sent?"已送审 "+num(sent)+" 份":"尚未送审"} ${reviewLink || (sent?"· 在各草案中查看提案":"")}</div>`:"";
     const headline=topicSummary(r) || `<p class="${live?"gov-working":r.status==="failed"?"gov-failure":""}">${esc(summary)}</p>`;
     update("conclusion",`${reviewState}${headline}
       ${r.sequence?`<p class="gov-tip${r.source_stale?" caution":""}">${r.source_stale?"原帖或相邻目录发生了变化，需重新对齐。":"仅核对选中原帖与相邻两段。作者和版本需人工确认，不记入增量。"}</p>`:""}
@@ -1225,6 +1249,7 @@
       const canResume=!ok&&!r.continued_by&&r.events?.some(e=>["checkpoint","model"].includes(e.kind)&&e.status==="ok")&&options.models.some(m=>m.id===r.model);
       update("follow",`<small>${ok?"复核分歧尚未纳入，不改动原知识。":r.continued_by?"已有完成的续跑任务。":"试分未完成，可重新选择范围。"}</small>
         ${canResume?'<button class="btn" id="gov-resume-trial">继续试分</button>':""}
+        ${ok && r.status==="completed"?'<button class="btn" id="gov-continue">补充指令</button>':""}
         <a class="btn btn-primary" href="${ok?resultPath+"&compare=1":"/views?ideas=1"}">${ok?"逐条核对分组":"回到管家试分"} ${icon("arrow")}</a>`);
     } else if (r.audit_view) {
       const differs=r.findings.some(x=>x.view_audit?.rows.some(i=>["missing","extra"].includes(i.outcome)));
@@ -1244,6 +1269,10 @@
         ${handoff?`<button class="btn btn-primary" id="gov-continue">${icon("bot")} 交给管家复查</button>`:""}`);
     } else {
       const retry = !local && !r.continued_by && (r.remaining || ["failed","cancelled"].includes(r.status));
+      if (conversation && !composerFolded && r.status==="completed" && !r.continued_by && !r.recovery && !retry) {
+        editor(r,{quiet:true});
+        return;
+      }
       const continueText = unsent.has(formKey()) ? "继续编辑" : "补充指令";
       update("follow",`<small>${r.recovery?"恢复会重新核对已保存的断点。":"继续核对需重新确认范围。"}</small>
         ${retry ? `<button class="btn" id="gov-again">${r.remaining?"补跑未完成部分":"重新整理"}</button>` : ""}
@@ -1420,9 +1449,10 @@
       if (key !== historyTicket) return;
       const id = new URLSearchParams(location.search).get("run");
       const scroll = list.scrollTop;
-      update("runs", runs.map(row=>`<a href="${esc(link(row.id))}" data-run="${esc(row.id)}" ${row.id===id?'aria-current="page"':""}>
+      update("runs", runs.map(row=>`<a data-state="${esc(row.status)}" href="${esc(link(row.id))}" data-run="${esc(row.id)}" ${row.id===id?'aria-current="page"':""}>
         <b>${esc(row.task)}</b><small>${status(row)} ${esc(date(row.created_at))}</small></a>`).join("") ||
         "<small>还没有任务。开始整理后可在这里查看进度。</small>");
+      conversation?.filterRecent();
       list.scrollTop = scroll;
     } catch (err) {
       if (key === historyTicket && !revoked(err)) {
@@ -1446,6 +1476,8 @@
     stamp++;
     detailSeq++; resetProgramReceiptsState();
     workbench?.reset();
+    conversation?.reset();
+    composerFolded=false;
     clearTimeout(poll);
     closeDialog();
     closeInspector();
@@ -1459,6 +1491,7 @@
     $("stream").scrollTop = 0;
     $("live").textContent = "";
     $("task").value = "";
+    $("composer-title").replaceChildren();
     updateReference(null);
     alert();
     const params = new URLSearchParams(location.search);
@@ -1554,6 +1587,7 @@
     $("model").replaceChildren(...options.models.map(m=>new Option(m.label,m.id)));
     $("runs").replaceChildren();
     $("runs").markup = "";
+    conversation?.filterRecent("all");
     el("scope").value = String(i);
     el("owner").textContent = group.owner || "当前账号";
     el("group-name").textContent = el("mobile-group").textContent = $("room").textContent = group.name;
@@ -1707,10 +1741,13 @@
       case "gov-again":
       case "gov-recover":
         closeInspector();
+        conversation?.showPane("chat");
         editor(job, {retry:b.id==="gov-again", recover:b.id==="gov-recover"});
         break;
       case "gov-back":
         memo();
+        composerFolded=true;
+        $("composer-title").replaceChildren();
         $("editor").hidden = true;
         renderResult();
         break;
