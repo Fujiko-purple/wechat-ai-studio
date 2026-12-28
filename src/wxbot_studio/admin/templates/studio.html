@@ -2,6 +2,7 @@
 {% set workbench = true %}
 {% block title %}工作台 · 示例助手 Studio{% endblock %}
 {% block styles %}
+<link rel="stylesheet" href="/static/reply-records.css?v={{ asset_version|default('2') }}">
 {% if show_examples %}<link rel="stylesheet" href="/static/reply-layout.css?v={{ asset_version }}">{% endif %}
 {% if case_support %}
 <link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">

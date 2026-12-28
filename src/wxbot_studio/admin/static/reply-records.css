@@ -1,0 +1,27 @@
+.split:has(.records){margin-top:0}
+.records .record-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+.records .record-filters :is(select,input){width:100%}
+.records .record{position:relative;border-radius:6px;margin:0;border-bottom:1px solid var(--line)}
+.records .record p{line-height:1.55;margin:5px 0}
+.records .record-info{margin-top:5px}
+.records .record.active{box-shadow:inset 3px 0 var(--action)}
+.split .badge.record-failed{color:#ac374a;background:#ffe6e9}
+.split .record-time{gap:10px;color:var(--secondary);font-size:13px}
+.split .record-time>span:first-child{min-width:0;overflow-wrap:anywhere}
+.split .record-time .badge{flex:none}
+.split .detail>.heading:first-child{margin-bottom:12px;padding-bottom:12px}
+.split .detail>.context-entry{margin:10px 0;padding:10px 12px;gap:8px;background:#fafbfe;border-color:var(--line);border-radius:8px}
+.split .context-entry>span{flex:1 1 205px;color:var(--secondary)}
+.split .context-entry .toolbar{flex-wrap:wrap;gap:6px 12px}
+.split .context-entry .btn{border-color:var(--line)}
+.split .detail h3{margin-top:18px}
+@media(min-width:851px){
+  .split .records{top:calc(var(--header-height) + var(--page-gap))}
+  .split #rows{max-height:calc(100dvh - 340px)}
+}
+@media(max-width:680px){
+  .split .record{padding:9px}
+  .split .record-time{font-size:12px}
+  .split .context-entry .toolbar{width:100%;justify-content:space-between}
+  .split .context-entry .btn{min-height:40px}
+}

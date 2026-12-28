@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}调用追踪 · 示例助手 Studio{% endblock %}
-{% block styles %}<link rel="stylesheet" href="/static/inspect.css?v={{ asset_version|default('2') }}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/inspect.css?v={{ asset_version|default('2') }}">
+<link rel="stylesheet" href="/static/traces.css?v={{ asset_version|default('2') }}">{% endblock %}
 
 {% set statuses = {'started':'进行中', 'completed':'已完成', 'failed':'失败', 'cancelled':'已取消'} %}
 {% set phases = {'gate':'回复判断', 'l0':'读取语境', 'l1':'规划检索', 'l2':'查找材料', 'l3':'编排上下文', 'l4':'生成回复', 'post':'整理回复'} %}
@@ -9,13 +10,42 @@
 {% macro duration(value) %}{% if value is not none %}{{ '%.1f' | format(value) }} s{% else %}<span class="dim">—</span>{% endif %}{% endmacro %}
 {% macro pair(label, value) %}<dt>{{ label }}</dt><dd>{{ value if value is not none and value != '' else '—' }}</dd>{% endmacro %}
 
+{% set reasons = {
+  'timeout':'请求超时', 'reply_timeout':'主回复超时', 'context_limit':'上下文过长',
+  'context_window_exceeded':'超出模型窗口', 'provider_unavailable':'服务不可用',
+  'no_provider_available':'所有服务均未成功', 'provider_bad_response':'响应格式异常',
+  'chain_unavailable':'服务链不可用', 'reply_empty':'回复为空', 'breaker_open':'服务暂时停用',
+  'auth':'认证失败', 'rate':'服务限流', 'http_error':'服务响应异常', 'missing_key':'缺少密钥'
+} %}
+{% macro attempt(a, index, outside=false) %}
+  <div class="trace-attempt" data-result="{{ a.status }}">
+    <span class="trace-result">{{ {'failed':'失败', 'skipped':'未调用', 'completed':'成功', 'unknown':'结果未知'}[a.status] }}</span>
+    <div>
+      {% if outside %}<small>{{ a.purpose_label }} · </small>{% endif %}
+      <b>{{ a.model or '未记录模型' }}</b>{% if a.provider %}<span> · {{ a.provider }}</span>{% endif %}
+      <div class="trace-cost">
+        <span>顺序 {{ index }}</span>
+        {% if a.elapsed is not none %}<span>{{ a.duration }}</span>{% endif %}
+        {% if a.total is not none %}<span>{{ '约 ' if a.estimated }}{{ a.total|num }} Token</span>{% elif a.calls %}<span>用量未知</span>{% endif %}
+        {% if a.reason %}<span title="{{ a.reason }}">{{ reasons.get(a.reason, a.reason) }}</span>{% endif %}
+      </div>
+    </div>
+  </div>
+{% endmacro %}
+
 {% block content %}
-<div class="inspect stack">
+<div class="inspect stack traces">
 {% if error %}
   <div class="callout callout-error" role="alert"><b>读取失败</b> {{ error }}</div>
 {% elif mode == 'list' %}
-  <div class="page-intro">
-    <div><h2>按消息查找调用</h2><p>查看每轮的检索、模型耗时和异常原因。</p></div>
+  <div class="inspect-between trace-navigation">
+    <nav aria-label="按状态筛选">
+      {% for k,v in [('', '全部'), ('failed','失败'), ('started','进行中'), ('completed','已完成'), ('cancelled','已取消')] %}
+      <a href="/traces?status={{ k }}&amp;group={{ group|urlencode }}&amp;sort={{ sort|urlencode }}"{% if status == k %} aria-current="page"{% endif %}>
+        {{ v }} <span>{{ (listing.status_counts.get(k, 0) if k else listing.status_counts.values()|sum)|num }}</span>
+      </a>
+      {% endfor %}
+    </nav>
     <a class="btn" href="/studio#records">{{ icon('records') }} 回复记录</a>
   </div>
   <section class="panel inspect-traces">
@@ -24,10 +54,7 @@
         <option value="">全部群聊</option>
         {% for g in listing.groups %}<option value="{{ g.id }}"{% if group == g.id|string %} selected{% endif %}>{{ g.name }}</option>{% endfor %}
       </select>
-      <select aria-label="按状态筛选" name="status">
-        <option value="">全部状态</option>
-        {% for k,v in statuses.items() %}<option value="{{ k }}"{% if status == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
-      </select>
+      <input type="hidden" name="status" value="{{ status }}">
       <select aria-label="调用排序" name="sort">
         <option value="">最新优先</option>
         <option value="oldest"{% if sort == 'oldest' %} selected{% endif %}>最早优先</option>
@@ -38,7 +65,7 @@
       <small>共 {{ listing.total | num }} 条</small>
     </form>
     {% if listing.rows %}
-      <div class="inspect-trace-head" aria-hidden="true"><span>发言人和提问</span><span>群聊</span><span>状态</span><span>耗时</span><span>开始时间</span></div>
+      <div class="inspect-trace-head" aria-hidden="true"><span>发言人和提问</span><span>群聊</span><span>最慢阶段</span><span>状态</span><span>耗时</span><span>开始时间</span></div>
       {% for r in listing.rows %}
         <a class="inspect-trace" href="/traces/{{ r.trace_id|urlencode }}{% if group or status or sort or listing.page > 1 %}?group={{ group|urlencode }}&amp;status={{ status|urlencode }}&amp;page={{ listing.page }}{% if sort %}&amp;sort={{ sort|urlencode }}{% endif %}{% endif %}" title="{{ r.trace_id }}">
           <div class="inspect-question">
@@ -48,11 +75,13 @@
             </div>
           </div>
           <div class="inspect-group"><span>{{ r.group_name }}</span><small title="scope {{ r.group_scope_id }}">群编号 {{ r.group_scope_id }}</small></div>
+          <small class="inspect-stage-note" title="{{ r.stage_summary }}">
+            {% if r.slowest_stage %}{{ phases.get(r.slowest_stage, r.slowest_stage|upper) }} <span>{{ r.slowest_duration }}</span>{% else %}—{% endif %}
+          </small>
           {{ badge(r.status) }}
           <span class="inspect-time">{{ duration(r.duration_s) }}</span>
           <time title="{{ r.started_at }}">{{ r.started_at | ts }}</time>
           {{ icon('next') }}
-          {% if r.stage_summary %}<small class="inspect-stage-note">{{ r.stage_summary }}</small>{% endif %}
         </a>
       {% endfor %}
       <div class="pagination">
@@ -72,20 +101,72 @@
 {% elif detail %}
   {% set d = detail %}
   {% set ref = request.query_params %}
-  <div class="inspect-between">
+  <div class="inspect-between trace-toolbar">
     <a class="back-link" href="/traces{% if ref.get('page') %}?page={{ ref.get('page')|urlencode }}&amp;group={{ ref.get('group','')|urlencode }}&amp;status={{ ref.get('status','')|urlencode }}{% if ref.get('sort') %}&amp;sort={{ ref.get('sort')|urlencode }}{% endif %}{% endif %}">{{ icon('back') }} 返回调用列表</a>
-    <div class="inspect-inline"><time>{{ d.started_at | ts }} · {{ tz_name }}</time>
+    <time>{{ d.started_at | ts }} · {{ tz_name }}</time>
+    <div class="inspect-inline">
       <a class="btn" href="/studio?account={{ d.account_scope_id }}&amp;room={{ d.group_scope_id }}#records/{{ d.trace_id|urlencode }}">回复记录</a>
       {% if console_ready %}<a class="btn-primary" href="/context/{{ d.trace_id|urlencode }}?account={{ d.account_scope_id }}&amp;room={{ d.group_scope_id }}">查看本轮上下文 {{ icon('arrow') }}</a>{% endif %}
     </div>
   </div>
   {% if d.parse_error %}<div class="callout callout-error" role="alert"><strong>无法解析记录</strong> {{ d.parse_error }}</div>{% endif %}
+  {% set issues = d.stages|selectattr('issue')|list %}
+  <div class="trace-recap" aria-label="本轮概况">
+    {{ badge(d.status) }}
+    <strong{% if d.duration_s is not none %} title="墙钟 {{ '%.1f' | format(d.duration_s) }} s"{% endif %}>总耗时 {{ duration(d.duration_s) }}</strong>
+    {% if d.models.calls or d.models.skipped %}
+      <span>调用 {{ d.models.calls }} 次</span>
+      {% if d.models.measured %}<span>已上报 {{ d.models.total|num }} Token</span>{% endif %}
+      {% if d.models.estimated %}<span>估算 {{ d.models.estimated|num }} Token</span>{% endif %}
+      {% if d.models.unknown %}<span>{{ d.models.unknown }} 次用量未知</span>{% endif %}
+      {% if d.models.skipped %}<span>跳过 {{ d.models.skipped }} 次</span>{% endif %}
+    {% else %}<span>未记录模型调用明细</span>{% endif %}
+    {% if d.status == 'failed' and d.reason_code != '—' %}<b title="{{ d.reason_code }}">{{ reasons.get(d.reason_code,d.reason_code) }}</b>{% endif %}
+    {% if issues or d.models.failed %}
+      <div class="trace-jump">异常
+        {% for item in issues %}<a href="#phase-{{ item.key }}">{{ phases.get(item.key, item.label) }} ↓</a>{% endfor %}
+        {% if d.other_attempts|selectattr('status','equalto','failed')|list %}<a href="#other-attempts">其他调用 ↓</a>{% endif %}
+      </div>
+    {% endif %}
+  </div>
   <div class="inspect-columns">
     <div class="stack">
       <section class="panel">
+        <div class="inspect-between"><h2>处理过程</h2><small>阶段合计 {{ d.stage_sum_ms | num }} ms</small></div>
+        {% if d.stages %}
+          <ol class="inspect-phases">
+          {% for s in d.stages %}
+            <li id="phase-{{ s.key }}"{% if s.issue %} class="trace-problem"{% endif %}>
+              {% set has_facts = s.facts and s.facts != '—' %}
+              {% if has_facts %}<details><summary class="inspect-between" title="阶段记录">{% else %}<div class="inspect-between">{% endif %}
+                <div><b>{{ phases.get(s.key,'其他阶段') }}</b> <small>{{ s.label }}</small></div>
+                {% if s.ms is number and s.ms >= 0 and d.stage_sum_ms > 0 %}
+                  <progress value="{{ s.ms }}" max="{{ d.stage_sum_ms }}" aria-label="{{ s.label }} 占阶段合计耗时"></progress>
+                {% endif %}
+                <strong>{{ s.duration }}</strong>
+              {% if has_facts %}{{ icon('down') }}</summary><p>{{ s.facts }}</p></details>{% else %}</div>{% endif %}
+              {% if s.degraded and s.degraded != '—' %}<p class="inspect-issue">降级 · {{ s.degraded }}</p>{% endif %}
+              {% if s.candidates != '—' or s.tokens != '—' %}
+              <div class="inspect-inline">
+                {% if s.candidates != '—' %}<small>候选 <b>{{ s.candidates }}</b> 条</small>{% endif %}
+                {% if s.tokens != '—' %}<small>Token {{ s.tokens }}</small>{% endif %}
+              </div>
+              {% endif %}
+              {% for a in s.attempts|default([]) %}{{ attempt(a, loop.index) }}{% endfor %}
+            </li>
+          {% endfor %}
+          </ol>
+        {% else %}<p class="muted">这次调用没有记录各阶段的耗时。</p>{% endif %}
+        {% if d.other_attempts %}
+          <h3 id="other-attempts">其他已记录的调用</h3>
+          {% for a in d.other_attempts %}{{ attempt(a, loop.index, true) }}{% endfor %}
+        {% endif %}
+      </section>
+    </div>
+    <div class="stack trace-diagnostics">
+      <section class="panel trace-message">
         <div class="inspect-between">
           <div class="inspect-question"><span class="avatar">{{ (d.trigger_sender or '？')[:1] }}</span><div><b>{{ d.trigger_sender or '未记录发言人' }}</b><small>{{ d.group_name }} · {{ d.account_name or '账号未记录' }}</small></div></div>
-          {{ badge(d.status) }}
         </div>
         <div class="inspect-bubble">{{ d.trigger_preview or '当时未记录触发消息' }}</div>
         <h2>正文回复</h2>
@@ -104,34 +185,6 @@
           </details>
         {% endif %}
       </section>
-      <section class="panel">
-        <div class="inspect-between"><h2>处理过程</h2><small>墙钟 {{ duration(d.duration_s) }}</small></div>
-        {% if d.stages %}
-          <ol class="inspect-phases">
-          {% for s in d.stages %}
-            <li>
-              <div class="inspect-between"><div><b>{{ phases.get(s.key,'其他阶段') }}</b> <small>{{ s.label }}</small></div>
-                {% if s.ms is number and s.ms >= 0 and d.stage_sum_ms > 0 %}
-                  <progress value="{{ s.ms }}" max="{{ d.stage_sum_ms }}" aria-label="{{ s.label }} 占阶段合计耗时"></progress>
-                {% endif %}
-                <strong>{{ s.duration }}</strong>
-              </div>
-              {% if s.degraded and s.degraded != '—' %}<p class="inspect-issue">降级 · {{ s.degraded }}</p>{% endif %}
-              {% if s.candidates != '—' or s.tokens != '—' %}
-              <div class="inspect-inline">
-                {% if s.candidates != '—' %}<small>候选 <b>{{ s.candidates }}</b> 条</small>{% endif %}
-                {% if s.tokens != '—' %}<small>Token {{ s.tokens }}</small>{% endif %}
-              </div>
-              {% endif %}
-              {% if s.facts and s.facts != '—' %}<details><summary>阶段记录</summary><p>{{ s.facts }}</p></details>{% endif %}
-            </li>
-          {% endfor %}
-          </ol>
-          <p class="muted">阶段合计 {{ d.stage_sum_ms | num }} ms</p>
-        {% else %}<p class="muted">这次调用没有记录各阶段的耗时。</p>{% endif %}
-      </section>
-    </div>
-    <div class="stack">
       <section class="panel">
         <h2>检索与上下文</h2>
         <div class="inspect-metrics">

@@ -6,27 +6,28 @@
 - 列表：分页读 turn_traces，一次查询就把「群名 / 触发消息摘要 / 耗时 / 阶段耗时概览」拼好
   （group_scope_id → groups.name、trigger_msg_uid → messages.content 都在同一条 SQL 里 JOIN，
   阶段耗用 json_extract 只取 timings，循环里不再查库、也不搬整份 trace_json）
-- 详情：一次查询 + 一次 JSON 解析，按 trace_json.timings 里**真实出现的阶段键**出行；
+- 详情：先读本轮追踪，再取同一编号的模型用量，按 trace_json.timings 里**真实出现的阶段键**出行；
   另给回复、检索召回、上下文包、路由计划、发送闸几块；未识别的顶层键折成脱敏 JSON
 - 脱敏：任何键名（小写后）含 key/token/secret/password/authorization 的值一律渲染成 ***
 
 不做：
 - 不写库（只读连接）、不写 audit_logs（只读页面没有审计义务）、不发消息
-- 不猜字段：trace_json 里没有的阶段不补、没有的键不造；解析不了就如实报错并给原文
+- 不猜字段：trace_json 里没有的阶段不补、没有的键不造；解析不了就如实报错并隐藏原文
 - 不在本模块做权限或审批判断（admin.security 已全局把关）
 
 契约：母文档 §14.1「透明追踪」；docs/adr/ADR-006-admin-zero-build.md；docs/STATE.md §7
 """
 from __future__ import annotations
 
-from ..core.message_text import visible as message_view
-
 import json
 import re
 from datetime import datetime, timezone
 from typing import Any
 
-from .data import AdminDataError, _count, _rows, db_path, open_readonly
+from ..core.logging import credentials, public_text, redact_contacts
+from ..core.message_text import visible as message_view
+from . import model_records as mr
+from .data import AdminDataError, _rows, db_path, open_readonly
 
 #: 列表每页条数（§14.1：分页要显示总数与页号）
 PER_PAGE = 20
@@ -43,12 +44,6 @@ REDACTED = "***"
 UNRECOGNIZED_MAX_CHARS = 24000
 
 _STAGE_KEY = re.compile(r"^(?:gate|post|l\d+)$")
-#: 非法 JSON 兜底：按「键名 + 字符串值」形态就地打码（不解析也要守住脱敏红线）
-_SECRET_IN_TEXT = re.compile(
-    r'("[^"]*(?:key|token|secret|password|authorization)[^"]*"\s*:\s*)"(?:[^"\\]|\\.)*"',
-    re.IGNORECASE,
-)
-
 #: 已经结构化渲染过的顶层键；不在其中的折进 <details>（未识别 = 不丢，只是折起来）
 STRUCTURED_KEYS = frozenset({
     "trace_id",
@@ -61,6 +56,7 @@ STRUCTURED_KEYS = frozenset({
     "msg_uid",
     "timings",
     "usage",
+    "attempts",
     "notes",
     "reply",
     "recall",
@@ -162,7 +158,10 @@ def fmt_ms(value: Any) -> str:
 def is_secret_key(name: Any) -> bool:
     """键名是否命中脱敏红线（key/token/secret/password/authorization）。"""
     lowered = str(name).lower()
-    return any(marker in lowered for marker in SECRET_MARKERS)
+    return any(marker in lowered for marker in SECRET_MARKERS) or lowered in {
+        "messages", "request", "response", "raw_request", "raw_response", "prompt",
+        "reasoning", "reasoning_content", "headers", "cookie", "base_url",
+    }
 
 
 def redact(value: Any) -> Any:
@@ -210,10 +209,11 @@ def _load_object(text: Any) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def summarize_timings(timings: Any) -> str:
-    """列表页的「阶段耗时概览」：只列真正有耗时的阶段，如「L1 2.9 s · L2 6.4 s · L4 1.5 s」。"""
+def _timing_preview(timings: Any) -> dict[str, str]:
+    """列表突出最慢的已计时环节，保留所有有效阶段供悬停查看。"""
     data = _as_dict(timings)
     parts: list[str] = []
+    slowest, duration = "", 0.0
     for key in sorted(data, key=_stage_sort_key):
         if not is_stage_key(key):
             continue
@@ -223,8 +223,19 @@ def summarize_timings(timings: Any) -> str:
             continue
         if millis <= 0:
             continue
-        parts.append(str(key).strip().upper() + " " + fmt_ms(millis))
-    return _facts(parts)
+        name = str(key).strip().lower()
+        parts.append(name.upper() + " " + fmt_ms(millis))
+        if millis > duration:
+            slowest, duration = name, millis
+    return {
+        "stage_summary": _facts(parts),
+        "slowest_stage": slowest,
+        "slowest_duration": fmt_ms(duration) if slowest else "",
+    }
+
+
+def summarize_timings(timings: Any) -> str:
+    return _timing_preview(timings)["stage_summary"]
 
 
 def stage_total_ms(data: dict[str, Any]) -> int | float:
@@ -239,7 +250,7 @@ def stage_total_ms(data: dict[str, Any]) -> int | float:
 
 
 def parse_trace_json(raw: Any) -> tuple[dict[str, Any], str]:
-    """解析 trace_json：返回 (dict, 错误文本)。错误不抛，页面照常打开并给原文。"""
+    """解析 trace_json：返回 (dict, 错误文本)。异常时保留诊断信息，页面不展示原文。"""
     if isinstance(raw, dict):
         return raw, ""
     text = "" if raw is None else str(raw)
@@ -382,7 +393,7 @@ def _l4_stage(note: dict[str, Any], usage: dict[str, Any]) -> tuple[str, str, st
             _show(note.get("messages")) + " 条消息",
             "图片 " + _show(note.get("images")),
             "tools " + _show(note.get("tools")),
-            "模型 " + _show(note.get("model_id")),
+            "模型 " + _show(mr.label(note.get("model_id"))),
             "调用延时 " + fmt_ms(usage.get("latency_ms")) if usage else "",
         ]
     )
@@ -563,13 +574,34 @@ def plan_block(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def unrecognized_payload(data: dict[str, Any]) -> tuple[str, list[str]]:
+def _masked_config(value: Any) -> Any:
+    """保留配置键名定位问题，私有配置值不进入页面。"""
+    if isinstance(value, dict):
+        return {k: _masked_config(v) for k, v in value.items()}
+    return REDACTED
+
+
+def _diagnostic_text(value: Any, keys) -> Any:
+    if isinstance(value, dict):
+        return {_diagnostic_text(k, keys): _diagnostic_text(v, keys) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_diagnostic_text(v, keys) for v in value]
+    if isinstance(value, str):
+        return redact_contacts(public_text(value, keys))
+    return value
+
+
+def unrecognized_payload(data: dict[str, Any], secrets=()) -> tuple[str, list[str]]:
     """未识别的顶层键 → (脱敏后的 JSON 文本, 键名列表)；空的时候返回空串。"""
     extra = {key: value for key, value in data.items() if key not in STRUCTURED_KEYS}
     if not extra:
         return "", []
-    keys = sorted(str(key) for key in extra)
-    body = json.dumps(redact(extra), ensure_ascii=False, indent=2, sort_keys=True)
+    for name in ("config", "config_snapshot"):
+        if name in extra:
+            extra[name] = _masked_config(extra[name])
+    safe = _diagnostic_text(redact(extra), secrets)
+    keys = sorted(safe)
+    body = json.dumps(safe, ensure_ascii=False, indent=2, sort_keys=True)
     if len(body) > UNRECOGNIZED_MAX_CHARS:
         body = body[:UNRECOGNIZED_MAX_CHARS] + "\n…（已截断，原始 " + format(len(body), ",") + " 字符）"
     return body, keys
@@ -590,12 +622,19 @@ def list_traces(cfg: Any, *, page: int = 1, per_page: int = PER_PAGE,
         if group:
             conditions.append("t.group_scope_id = ?")
             params.append(group)
+        scope_filter = " WHERE " + " AND ".join(conditions) if conditions else ""
+        counts = {
+            item["status"]: item["n"]
+            for item in _rows(
+                conn, "SELECT t.status, COUNT(*) AS n FROM turn_traces t"
+                + scope_filter + " GROUP BY t.status", tuple(params)
+            )
+        }
         if status:
             conditions.append("t.status = ?")
             params.append(status)
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
-        total = _count(conn, "SELECT COUNT(*) FROM turn_traces t" + where, tuple(params))
-        total = int(total or 0)
+        total = counts.get(status, 0) if status else sum(counts.values())
         pages = max(1, (total + size - 1) // size)
         current = max(1, min(int(page or 1), pages))
         order = {
@@ -619,12 +658,13 @@ def list_traces(cfg: Any, *, page: int = 1, per_page: int = PER_PAGE,
                 "group_name": _group_name(row),
                 "sender": row.get("trigger_sender") or "",
                 "trigger_preview": preview_text(message_view(row.get("trigger_content")).text),
-                "stage_summary": summarize_timings(_load_object(row.get("timings_json"))),
+                **_timing_preview(_load_object(row.get("timings_json"))),
             }
         )
     return {
         "rows": out_rows,
         "groups": groups,
+        "status_counts": counts,
         "total": total,
         "page": current,
         "pages": pages,
@@ -643,31 +683,69 @@ def _group_name(row: dict[str, Any]) -> str:
     return "scope " + str(row.get("group_scope_id"))
 
 
+def _model_summary(data, stages, ledger, keys):
+    """与回复记录复用相同的账本去重逻辑，不读取请求正文或按账号猜测模型。"""
+    stage_map = {s["key"]: s for s in stages}
+    other, attempts = [], []
+    for call in mr.turn_calls(data, keys, ledger):
+        target = stage_map.get({"router": "l1", "reply": "l4"}.get(call["purpose"]))
+        for row in call["attempts"]:
+            for key in ("provider", "model", "reason"):
+                row[key] = redact_contacts(row[key])
+            row["duration"] = fmt_ms(row["elapsed"])
+            row["purpose_label"] = mr.PURPOSES[row["purpose"]]
+            attempts.append(row)
+            if target is not None:
+                target.setdefault("attempts", []).append(row)
+            else:
+                other.append(row)
+    for stage in stages:
+        stage["facts"] = redact_contacts(public_text(stage["facts"], keys))
+        stage["degraded"] = redact_contacts(public_text(stage["degraded"], keys))
+        stage["issue"] = (
+            stage["degraded"] not in ("", "—")
+            or any(a["status"] == "failed" for a in stage.get("attempts", []))
+        )
+    return mr.metrics(attempts), other
+
+
 def trace_detail(cfg: Any, trace_id: str) -> dict[str, Any] | None:
-    """详情：一次查询 + 一次 JSON 解析；trace_id 不存在返回 None（路由据此 404）。"""
+    """详情：只读本轮追踪与账本，trace_id 不存在返回 None（路由据此 404）。"""
     path = db_path(cfg, "paths.world_db")
     with open_readonly(path) as conn:
         rows = _rows(conn, DETAIL_SQL, (str(trace_id),))
-    if not rows:
-        return None
+        if not rows:
+            return None
+        keys = credentials(cfg)
+        usage_rows = _rows(
+            conn,
+            "SELECT stage, provider, model, latency_ms, usage_json, input_tokens, output_tokens"
+            " FROM usage_logs WHERE trace_id = ? AND curator_run_id IS NULL ORDER BY id",
+            (rows[0]["trace_id"],),
+        )
+        ledger = [mr.ledger_row(r, keys) for r in usage_rows]
     row = rows[0]
     raw = row.pop("trace_json", "") or "{}"
     data, parse_error = parse_trace_json(raw)
     notes = _as_dict(data.get("notes"))
-    unrecognized_json, unrecognized_keys = unrecognized_payload(data)
-    raw_text = ""
-    if parse_error:
-        # 解析失败也要能看原文：就地按红线打码，再交给 <details> 折起来
-        raw_text = _SECRET_IN_TEXT.sub(r'\1"' + REDACTED + r'"', str(raw))
-        if len(raw_text) > UNRECOGNIZED_MAX_CHARS:
-            raw_text = raw_text[:UNRECOGNIZED_MAX_CHARS] + "\n…（已截断）"
+    send = _diagnostic_text(redact(_as_dict(notes.get("send"))), keys)
+    if "config" in send:
+        send["config"] = {
+            key: value for key, value in _as_dict(send["config"]).items()
+            if key in ("shadow_mode", "send_enabled") and isinstance(value, bool)
+        }
+    unrecognized_json, unrecognized_keys = unrecognized_payload({} if parse_error else data, keys)
+    # 残缺 JSON 无法可靠地分离请求、身份和配置，保留错误类型与长度即可。
+    raw_text = "记录损坏，已隐藏原文。" if parse_error else ""
+    stages = stage_rows(data)
+    model_summary, other_attempts = _model_summary(data, stages, ledger, keys)
     trace_id_text = str(row.get("trace_id") or "")
     return {
         "trace_id": trace_id_text,
         "trace_short": trace_id_text[:TRACE_SHORT_CHARS],
         "status": row.get("status") or "",
         "trace_status": _show(data.get("status")),
-        "reason_code": _show(data.get("reason_code")),
+        "reason_code": redact_contacts(mr.label(data.get("reason_code"), keys)) or "—",
         "started_at": row.get("started_at"),
         "finished_at": row.get("finished_at"),
         "duration_s": duration_seconds(row.get("started_at"), row.get("finished_at")),
@@ -682,15 +760,17 @@ def trace_detail(cfg: Any, trace_id: str) -> dict[str, Any] | None:
         "trace_json_chars": len(str(raw)),
         "parse_error": parse_error,
         "raw_text": raw_text,
-        "stages": stage_rows(data),
+        "stages": stages,
+        "models": model_summary,
+        "other_attempts": other_attempts,
         "stage_sum_ms": stage_total_ms(data),
         "reply": reply_block(data),
         "recall": recall_block(data),
         "packet": packet_block(data),
         "plan": plan_block(data),
         "gate": _as_dict(notes.get("gate")),
-        "send": redact(_as_dict(notes.get("send"))),
-        "scope": redact(_as_dict(notes.get("scope"))),
+        "send": send,
+        "scope": _diagnostic_text(redact(_as_dict(notes.get("scope"))), keys),
         "unrecognized_json": unrecognized_json,
         "unrecognized_keys": unrecognized_keys,
     }

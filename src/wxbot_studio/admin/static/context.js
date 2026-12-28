@@ -18,6 +18,7 @@
     limit:"达到次数限制",incomplete:"部分查询未完成",invalid_config:"配置无效",no_public_query:"没有可执行的公开查询",
     completed:"已完成",failed:"失败",cancelled:"已取消",started:"进行中",skipped:"未发送",unknown:"未记录",
     ontology:"知识对象",fts:"全文检索",vector:"语义检索",trie:"名称匹配",episode:"历史情景",object:"知识对象",message:"群消息",
+    reply_timeout:"主回复超时",context_limit:"上下文过长",
     provider_unavailable:"服务不可用",no_provider_available:"所有服务均未成功",context_window_exceeded:"超出模型窗口",
     provider_bad_response:"响应格式异常",chain_unavailable:"服务链不可用",reply_empty:"回复为空",breaker_open:"服务暂时停用"
   };
@@ -212,6 +213,9 @@
 
   function showPiece(index) {
     current=panel[index];
+    $("#piece-picker").selectedIndex=index;
+    hits=[]; hit=-1;
+    $("#matches").textContent="";
     $$("[data-piece]").forEach(b=>b.setAttribute("aria-pressed", String(Number(b.dataset.piece)===index)));
     $("#piece-title").textContent=current.title;
     $("#piece").scrollTop=0;
@@ -249,6 +253,9 @@
       stage==="packet"?"按当时编排结果":"";
     $("#stage-items").innerHTML=options.map((v,i)=>`<button data-piece="${i}">
       ${icon(v.symbol||"file")}<span><b>${esc(v.title)}</b><small>${esc(v.detail)}</small></span>${icon("next")}</button>`).join("");
+    $("#piece-picker").replaceChildren(...options.map((v,i)=>
+      new Option((i+1)+" / "+options.length+"　"+v.title, String(i))));
+    $("#piece-switch").hidden=options.length<2;
     $("#stage-items").scrollTop=0;
     $("#stage-items").scrollLeft=0;
     showPiece(0);
@@ -271,7 +278,7 @@
       $("#trace-link").href="/traces/"+encodeURIComponent(id);
       $("#trace-link").hidden=false;
       if (!AdminUI.offlineGovern) {
-        $("#retention-link").href="/assistant?account="+d.account+"#persona";
+        $("#retention-link").href="/assistant?account="+d.account+"#persona/retention";
         $("#retention-link").hidden=false;
       }
       $("#scope-label").textContent=$("#mobile-group").textContent=d.group||"本轮所属群";
@@ -285,19 +292,26 @@
     $("#turn-question").textContent=d.question ? d.question+(d.question_truncated?"…":"") : "本轮未关联可读的群消息";
     $("#expand-question").hidden=$("#turn-question").scrollHeight<=$("#turn-question").clientHeight+2;
     const s=d.totals;
-    const figures=[["模型请求",s.calls||d.status==="cancelled"||s.skipped?num(s.calls)+" 次":"—"],["工具执行",d.web.calls!=null?num(d.web.calls)+" 次":"—"],["已报告 token",s.measured?num(s.total):"—"],["整轮耗时",ms(d.elapsed)]];
+    const figures=[["模型请求",s.calls||d.status==="cancelled"||s.skipped?num(s.calls)+" 次":"—"],["工具执行",d.web.calls!=null?num(d.web.calls)+" 次":"—"],["已报告 token",s.measured?num(s.total):"—"],[Object.values(t).some(v=>v>0)?"阶段合计":"整轮耗时",ms(d.elapsed)]];
     $("#turn-figures").innerHTML=figures.map(([title,value])=>`<div><small>${title}</small><strong>${value}</strong></div>`).join("");
     if (s.measured) {
-      const note = s.unsplit ? "其中 "+num(s.unsplit)+" token 未拆分" : "";
-      $("#turn-figures").insertAdjacentHTML("beforeend",`<small class="turn-split">累计输入 ${num(s.input)}　输出 ${num(s.output)} ${note}</small>`);
+      const parts=[];
+      if (s.input || s.output || !s.unsplit) parts.push("输入 "+num(s.input), "输出 "+num(s.output));
+      if (s.unsplit) parts.push(num(s.unsplit)+" Token 未拆分");
+      $("#turn-figures").insertAdjacentHTML("beforeend",`<small class="turn-split">${parts.join("　")}</small>`);
     }
     const steps=[];
     const add=(key,elapsed,detail,tone="")=>steps.push({key,elapsed,detail,tone});
     const call=k=>{
       const c=findCall(k);
-      const failed=c?.attempts?.length && !c.attempts.some(r=>r.status==="completed");
+      const totals=c?.totals;
+      const failed=totals?.failed || 0;
+      const recovered=failed && c?.attempts?.at(-1)?.status==="completed";
+      const detail=[totals?.calls?num(totals.calls)+" 次请求":"",
+        failed?num(failed)+" 次失败"+(recovered?"后成功":""):"",
+        totals?.measured?num(totals.total)+" Token":""].filter(Boolean).join(" · ");
       add(k,t[k==="router"?"l1":"l4"]||c?.elapsed,
-        stats(c?.totals)||"未记录请求",failed?"attention":"");
+        detail||stats(totals)||"未记录请求",recovered?"recovered":failed?"attention":"");
     };
     if (findCall("router")) call("router");
     if (d.retrieval.count!=null||d.web.calls!=null||t.l2) {
@@ -329,7 +343,7 @@
       $("#turn-foot").textContent="演练记录 · 2026-12-13 · 展示当时的输入和公开输出，不含服务凭据。";
       return;
     }
-    $("#turn-foot").innerHTML=`<button class="text-link" id="copy-id" title="复制记录编号">${esc(d.id)} ${icon("copy")}</button>　·　顶部提问来自关联群消息。整轮耗时还包含回复判断、读取语境和回复整理。`;
+    $("#turn-foot").innerHTML=`<button class="text-link" id="copy-id" title="复制记录编号">${esc(d.id)} ${icon("copy")}</button>　·　顶部提问来自关联群消息。阶段合计只包含已计时环节，整轮起止时间可在技术追踪中核对。`;
     $("#copy-id").onclick=async()=>{
       try {await navigator.clipboard.writeText(d.id);toast("已复制记录编号");}
       catch {window.getSelection().selectAllChildren($("#copy-id"));toast("请使用系统快捷键复制编号");}
@@ -358,12 +372,10 @@
     const button=e.target.closest("[data-phase]");
     if (button) draw(button.dataset.phase);
   };
+  $("#piece-picker").onchange=e=>showPiece(Number(e.target.value));
   $("#stage-items").onclick=e=>{
     const button=e.target.closest("[data-piece]");
-    if (button) {
-      showPiece(Number(button.dataset.piece));
-      if (matchMedia("(max-width:680px)").matches) button.scrollIntoView({block:"nearest",inline:"center"});
-    }
+    if (button) showPiece(Number(button.dataset.piece));
   };
   $("#expand-question").onclick=e=>{
     e.target.textContent=$("#turn-question").classList.toggle("expanded")?"收起提问":"展开提问";

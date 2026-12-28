@@ -20,7 +20,7 @@ const colors = ["#3475ea","#20a791","#eca34e","#83b5fa","#d67c9f","#9685d7","#61
 const empty = text => `<p class="empty">${esc(text)}</p>`;
 const statusBadge = status => {
   const label = {completed:"已生成",failed:"失败",running:"进行中",started:"进行中",cancelled:"已跳过",skipped:"已跳过",blocked:"已拦截"}[status];
-  return `<span class="badge ${status==="completed" ? "positive" : ""}">${esc(label || status)}</span>`;
+  return `<span class="badge ${status==="completed" ? "positive" : status==="failed" ? "record-failed" : ""}">${esc(label || status)}</span>`;
 };
 const traceHref = id => "#records/" + encodeURIComponent(id);
 const initial = row => `<span class="avatar">${esc(Array.from(row.sender)[0])}</span>`;
@@ -112,19 +112,28 @@ function home(o) {
 function historyPanel(row) {
   const exposed = !row.expires || row.expires * 1000 > Date.now();
   const usage = row.summary;
-  const summary = usage?.calls ? num(usage.calls)+" 次模型请求"+(usage.measured?" · "+num(usage.total)+" token":"") : "核对模型请求、材料组成与失败切换";
+  const summary = usage?.calls || usage?.skipped ? [
+    num(usage.calls)+" 次模型请求",
+    usage.measured ? "已上报 "+num(usage.total)+" Token" : "",
+    usage.estimated ? "估算 "+num(usage.estimated)+" Token" : "",
+    usage.unknown ? num(usage.unknown)+" 次用量未知" : "",
+    usage.skipped ? "跳过 "+num(usage.skipped)+" 次" : ""
+  ].filter(Boolean).join(" · ") : "未记录模型调用明细";
   const sections = {persona:"人设与约束", background:"相关背景", episodes:"历史情景", outside_quote:"窗口外直接引用", recent_timeline:"近期消息", ontology_assets:"知识与历史消息", web_evidence:"网页材料", turn_info:"本轮消息信息"};
-  return `<div class="heading"><h2>当时记录</h2>${statusBadge(row.status)}</div>
-    <p class="muted">${esc(row.sender)}　${when(row.date)}${row.seconds!=null?"　·　"+row.seconds.toFixed(1)+" 秒":""}</p>
+  return `<div class="heading record-time">
+      ${current==="records"?"":"<h2>当时记录</h2>"}
+      <span>${esc(row.sender)}　${when(row.date)}${row.seconds!=null?"　·　"+row.seconds.toFixed(1)+" 秒":""}</span>
+      ${statusBadge(row.status)}
+    </div>
+    ${consoleReady?`<div class="context-entry"><span>${summary}</span>
+      <div class="toolbar">${window.StudioCases && row.question ? `<button class="text-link" data-check-trace="${esc(row.id)}">标记复测</button>` : ""}
+      <a class="btn" href="/context/${encodeURIComponent(row.id)}?account=${group.account}&amp;room=${group.room}">查看本轮上下文 ${icon("arrow")}</a></div></div>`:""}
     <div class="prompt">${esc(row.question || "当时未记录提问")}</div>
     <h3>回复正文</h3>
     ${row.reply && exposed ? `<div class="prose" data-expires="${row.expires || 0}">${esc(row.reply)}</div>` : "<p class='muted'>当前没有可查看的回复正文</p>"}
     <h3>检索摘要</h3>
     ${row.invalid ? "<p>原记录无法解析</p>" : `<p>候选 ${num(row.count)} 条　 ·　上下文 ${num(row.items)} 项，${num(row.size)} 字</p>
-    <div class="tags">${Object.entries(row.sections).map(([k,v])=>`<span>${esc(sections[k] || k)} ${num(v)} 字</span>`).join("")}</div>`}
-    ${consoleReady?`<div class="context-entry"><span>${summary}</span>
-      <div class="toolbar">${window.StudioCases && row.question ? `<button class="text-link" data-check-trace="${esc(row.id)}">标记复测</button>` : ""}
-      <a class="btn" href="/context/${encodeURIComponent(row.id)}?account=${group.account}&amp;room=${group.room}">查看本轮上下文 ${icon("arrow")}</a></div></div>`:""}`;
+    <div class="tags">${Object.entries(row.sections).map(([k,v])=>`<span>${esc(sections[k] || k)} ${num(v)} 字</span>`).join("")}</div>`}`;
 }
 function detail(row) {
   const unavailable = row.sources.filter(s=>!s).length;
@@ -150,7 +159,7 @@ function records(data, row) {
       </div>
       ${query||recordDay||recordStatus?'<button class="text-link record-reset" id="record-reset">清除筛选</button>':""}
       ${showExamples?`<div class="record-demo"><a class="text-link" href="/examples/context#packet">${icon("lab")} 开发示例</a><small>虚构群 · 只读</small></div>`:""}`:""}
-      <div id="rows">${data.records.map(r=>`<a class="record ${r.id===row?.id?"active":""}" href="${traceHref(r.id)}">
+      <div id="rows">${data.records.map(r=>`<a class="record ${r.id===row?.id?"active":""}" href="${traceHref(r.id)}"${r.id===row?.id?' aria-current="true"':""}>
         <div>${initial(r)}<b>${esc(r.sender)}</b><time>${when(r.date)}</time></div><p>${esc(r.question || "未记录提问")}</p>
         <span class="record-info">${statusBadge(r.status)}<small>${r.captured?"有诊断正文":"上下文摘要"}${r.seconds!=null?" · "+r.seconds.toFixed(1)+" 秒":""}</small></span></a>`).join("") || empty("没有匹配记录")}</div>
       ${data.total>20 ? `<div class="pages"><button data-page="-1" ${page===1?"disabled":""}>上一页</button>${page} / ${Math.ceil(data.total/20)}<button data-page="1" ${page*20>=data.total?"disabled":""}>下一页</button></div>`:""}

@@ -1,0 +1,77 @@
+/* One filter state in the URL. The timeline stays in reading order on small screens. */
+.traces .trace-navigation nav{display:flex;flex-wrap:wrap;gap:3px;background:#eceef3;border-radius:9px;padding:3px}
+.trace-navigation nav a{display:flex;align-items:center;gap:6px;color:var(--secondary);font-size:13px;border-radius:7px;padding:7px 12px}
+.trace-navigation nav a:hover{color:var(--action);background:white}
+.trace-navigation nav a[aria-current]{background:var(--action);color:white;font-weight:600}
+.trace-navigation nav span{font-size:12px}
+.traces .inspect-filter{margin:0 0 12px;gap:8px}
+.traces .inspect-trace{padding-block:11px}
+.traces .inspect-stage-note{grid-column:auto;margin:0}
+.traces .inspect-stage-note span{display:block;white-space:nowrap;color:var(--ink)}
+.traces .trace-toolbar time{font-size:12px;margin-left:auto}
+.traces .inspect-time{font-weight:600}
+.traces .inspect-trace:has(.inspect-chip.bad){background:#fff9f8}
+.traces .inspect-trace:hover{background:var(--tint)}
+.traces .inspect-trace .mono{font-size:11px}
+.traces .inspect-trace time{font-size:12px}
+.traces .trace-recap{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding:13px 16px;background:white;border-radius:10px;border:1px solid var(--line);font-size:13px;color:var(--secondary)}
+.trace-recap strong{color:var(--ink)}
+.trace-recap b,.trace-recap a{color:#ab3145}
+.trace-jump{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin-left:auto}
+.trace-recap a{font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.traces .inspect-columns{gap:14px}
+.traces .inspect-phases{counter-reset:phase}
+.traces .inspect-phases li{padding:11px 0 11px 31px;counter-increment:phase}
+.traces .inspect-phases li:before{content:counter(phase);display:grid;place-items:center;width:21px;height:21px;left:0;top:12px;background:var(--tint);box-shadow:none;font-size:12px;font-weight:600;color:var(--action)}
+.traces .inspect-phases li.trace-problem:before{color:#a5344a;background:#ffedf1}
+.traces [id]{scroll-margin-top:calc(var(--header-height) + 16px)}
+.traces .inspect-phases li:target{outline:2px solid #edbd7d;border-radius:6px;outline-offset:5px}
+.traces .inspect-phases progress{height:5px}
+.traces .inspect-phases summary.inspect-between{padding:0;font-size:14px;color:var(--ink);list-style:none}
+.traces .inspect-phases summary.inspect-between:hover{color:var(--action)}
+.traces .inspect-phases summary>.icon{width:15px;color:var(--muted)}
+.traces .inspect-phases details[open] summary>.icon{transform:rotate(180deg)}
+.traces .inspect-phases details[open]>p{margin:8px 0}
+.traces .inspect-phases .inspect-inline{margin-top:4px}
+.traces .inspect-phases .inspect-between>div{min-width:105px}
+.traces .inspect-phases progress::-webkit-progress-value{background:var(--action)}
+.traces .inspect-phases progress::-moz-progress-bar{background:var(--action)}
+.traces .inspect-phases .inspect-issue{padding:6px 9px;margin:6px 0;border-radius:6px}
+.trace-attempt{display:flex;align-items:baseline;gap:10px;padding:9px 12px;border-radius:7px;background:#f5f7fa;margin-top:6px;font-size:13px}
+.trace-attempt .trace-result{flex:none;font-weight:600;color:var(--secondary)}
+.trace-attempt[data-result=failed]{background:#fff3f1}
+.trace-attempt[data-result=failed] .trace-result{color:#a5344a}
+.trace-attempt[data-result=completed] .trace-result{color:#15705b}
+.trace-cost{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;font-size:12px;color:var(--secondary);margin-top:2px}
+.traces .inspect-bubble{margin:12px 0;padding:9px 12px;font-size:14px}
+.traces p.inspect-body{font-size:14px;line-height:1.7}
+.traces .trace-message .inspect-question small{display:block;margin:2px 0 0}
+.traces .inspect-metrics{margin:12px 0}
+@media(min-width:681px){
+  .traces :is(.inspect-trace-head,.inspect-trace){grid-template-columns:minmax(0,2fr) minmax(0,1fr) 84px 62px 60px 106px 16px}
+}
+@media(min-width:681px) and (max-width:1110px){
+  .traces :is(.inspect-trace-head,.inspect-trace){column-gap:7px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 66px 55px 48px 79px 14px}
+  .traces .inspect-trace .avatar{display:none}
+}
+@media(max-width:680px){
+  .traces .trace-navigation nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%}
+  .trace-navigation nav a{display:grid;justify-items:center;gap:1px;padding:5px 0;font-size:12px}
+  .traces .trace-navigation>.btn{margin-left:auto}
+  .traces .inspect-filter select[name=sort]{min-width:0;flex:auto}
+  .traces .inspect-filter small{flex:1;white-space:nowrap;text-align:right}
+  .traces .inspect-phases li{padding-left:26px}
+  .traces .trace-recap{gap:7px 12px}
+  .traces .trace-toolbar .inspect-inline{width:100%;justify-content:flex-end}
+  .traces .trace-toolbar .btn-primary{min-height:42px}
+  .traces .trace-jump{margin-left:0}
+  .traces .inspect-phases .inspect-between>div{min-width:0}
+  .traces .inspect-phases strong{min-width:45px;font-size:13px}
+  .traces .inspect-phases li:before{top:13px}
+  .traces .inspect-trace time{grid-row:3;grid-column:1}
+  .traces .inspect-trace .inspect-stage-note{grid-row:3;grid-column:2/4;justify-self:end}
+  .traces .inspect-stage-note span{display:inline}
+  .traces .inspect-stage-note::before{content:"最慢 "}
+  .traces .inspect-trace .inspect-question{grid-column:1/3}
+  .traces .inspect-trace .inspect-question .avatar{display:none}
+}
