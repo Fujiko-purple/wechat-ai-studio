@@ -52,16 +52,16 @@ window.PublicSearch=function(context) {
     return `<section class="settings-panel public-search">
       <header><h3>${icon("search")}联网搜索 <span class="console-small ${state.value.enabled?"good":""}">${state.value.enabled?"已启用":"已关闭"}</span></h3>
         <div class="public-actions">${action("refresh","重新读取")}<button class="btn-primary" id="public-save" data-search="save" ${changed?"":"disabled"}>检查并保存</button></div></header>
-      <p>搜索设置 v${state.version} · 独立保存。群聊由规划模型决定何时查，主回复只读结果。试聊和群聊预演不联网。</p>
+      <p>搜索设置 v${state.version} · 独立保存。由规划模型决定是否查询，主回复只读结果。试聊和群聊预演不联网。</p>
       <label class="public-enable"><input type="checkbox" data-search-field="enabled" ${value.enabled?"checked":""}>允许为已授权群查询公开资料 <small id="public-pending">${changed?"尚未保存":""}</small></label>
       <h4>搜索顺序</h4>
       ${chain()}
-      <div class="public-actions">${value.chain.length<state.vendors.length?action("add","＋ 添加供应商"):""}<small>超时、限流或没有可用资料才换下一家。全部失败就保留缺口。</small></div>
+      <div class="public-actions">${value.chain.length<state.vendors.length?action("add","＋ 添加供应商"):""}<small>超时、限流或无资料时，依次尝试备用供应商。</small></div>
       <p><a href="#persona/search_guidance" class="text-link">编辑公开搜索提示词 →</a></p>
     </section>
     <section class="settings-panel public-search">
       <h3>${icon("shield")}供应商密钥</h3>
-      <p>每家密钥只发往对应的固定 API。替换、清除单独生效。页面不会显示密钥内容。</p>
+      <p>密钥仅发往对应接口，页面不回显。替换和清除单独生效。</p>
       ${state.vendors.map(s=>`<div class="public-key" data-key="${s.id}"><div><b>${s.title}</b><code>${esc(s.address)}</code></div>
         <span class="console-small ${s.auth?"good":"warn"}">${s.auth?"已配置":"未配置"}</span>
         <div class="model-tools">${action("key",s.auth?"替换":"配置",!state.can_save_keys,s.title+" "+(s.auth?"替换密钥":"配置密钥"))}

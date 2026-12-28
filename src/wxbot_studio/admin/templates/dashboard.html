@@ -22,42 +22,23 @@
 {% if not w.get('ok') %}<div class="callout callout-error" role="alert">知识库不可用，{{ w.get('error') }}</div>{% endif %}
 {% if not idx.get('ok') %}<div class="callout callout-error" role="alert">索引不可用，{{ idx.get('error') }}</div>{% endif %}
 <div class="overview stack">
-  <section class="overview-cover">
-    <div class="overview-counts">
-      <div><span>群聊消息</span><strong>{{ w.get('messages') | num }}</strong>
-        <a href="#groups">{{ w.groups|length if w.ok else '—' }} 个群 {{ icon('down') }}</a>
-      </div>
-      <div><span>全部知识</span><strong>{{ total | num }}</strong>
-        <a href="/wiki?status=active">使用中 {{ entries|selectattr('status','equalto','active')|sum(attribute='n')|num if w.ok else '—' }} 条 {{ icon("next") }}</a>
-      </div>
-      <div><span>已关联原消息</span><strong>{{ covered|num }}</strong>
-        <a href="/lineage?evidence=with#knowledge">查看来源 {{ icon("next") }}</a>
-      </div>
-    </div>
-    <svg aria-hidden="true" class="archive-art" viewBox="0 0 330 170">
-      <ellipse cx="190" cy="158" rx="125" ry="11" fill="#dbd6fb"/>
-      <circle cx="192" cy="140" r="136" fill="#ddd8ff"/>
-      <circle cx="192" cy="140" r="112" fill="#d2cbff"/>
-      <path d="M66 61q0-9 9-9h49l14 13h121q9 0 9 10v76H79q-6 0-6-9Z" fill="#5448c3"/>
-      <g transform="rotate(-8 148 91)">
-        <rect x="100" y="21" width="103" height="114" rx="8" fill="#9188f2"/>
-        <path d="M119 39h55m-55 12h38" stroke="#c6c1ff" stroke-width="6" stroke-linecap="round"/>
-      </g>
-      <g transform="rotate(8 177 75)">
-        <rect x="128" y="36" width="113" height="98" rx="8" fill="#fff"/>
-        <rect x="142" y="50" width="25" height="25" rx="7" fill="#bde9e6"/>
-        <path d="m148 62 5 5 9-10" stroke="#459489" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" fill="none"/>
-        <path d="M179 56h46m-46 12h34m-70 18h83" stroke="#d8d5fa" stroke-width="6" stroke-linecap="round"/>
-      </g>
-      <path d="M79 146 92 95q2-9 12-9h163q10 0 7 11l-13 51q-2 9-13 9H85q-12 0-13-9Z" fill="#7468e7"/>
-      <path d="M92 95q2-9 12-9h163q10 0 7 11l-1 6H90Z" fill="#8a80f5"/>
-      <path d="M149 121h48" stroke="white" stroke-width="7" stroke-linecap="round"/>
-      <path d="m69 17 4 11 11 4-11 4-4 11-4-11-11-4 11-4Zm208 10 4 10 10 4-10 4-4 10-4-10-10-4 10-4Z" fill="#fff"/>
-      <circle cx="44" cy="97" r="6" fill="none" stroke="#aba1f7" stroke-width="3"/>
-    </svg>
-  </section>
+  {% set traces = w.get('traces', {}) %}
+  {% set failed = traces.get('by_status', [])|selectattr('status','equalto','failed')|sum(attribute='n') if traces else none %}
+  <nav class="panel overview-counts" aria-label="全库统计">
+    <a href="#groups"><span>群聊消息</span><strong>{{ w.get('messages')|num }}</strong>
+      <small>{{ w.groups|length if w.ok else '—' }} 个群 {{ icon('down') }}</small>
+    </a>
+    <a href="/wiki?status=active"><span>全部知识</span><strong>{{ total|num }}</strong>
+      <small>使用中 {{ entries|selectattr('status','equalto','active')|sum(attribute='n')|num if w.ok else '—' }} 条 {{ icon("next") }}</small>
+    </a>
+    <a href="/lineage?evidence=with#knowledge"><span>已关联原消息</span><strong>{{ covered|num }}</strong>
+      <small>查看来源 {{ icon("next") }}</small>
+    </a>
+    <a href="/traces?status=failed"{% if failed %} class="has-failure"{% endif %}><span>失败轮次</span><strong>{{ failed|num }}</strong>
+      <small>共 {{ traces.get('total')|num }} 轮 {{ icon("next") }}</small>
+    </a>
+  </nav>
   <div class="overview-layout">
-    <div class="stack">
       <section class="panel">
         <div class="heading"><h2>知识构成</h2><a class="link" href="/wiki">打开知识库 {{ icon("arrow") }}</a></div>
         <div class="overview-key"><span>使用中</span><span>已归档</span></div>
@@ -84,8 +65,17 @@
         {% endfor %}
         {% if not entries %}<p class="empty">暂无知识条目</p>{% endif %}
       </section>
+      <section class="panel">
+        <div class="heading"><h2>需要关注</h2><a class="link" href="/ops">运行状态 {{ icon('arrow') }}</a></div>
+        {{ task('/inbox?view=pending','inbox','待审核建议',p.get('proposals_pending'),'') }}
+        {{ task('/inbox?view=conflict','warning','有冲突的建议',p.get('proposals_conflict'),'apricot') }}
+        {{ task('/lineage?evidence=without#knowledge','lineage','未关联原消息（含归档）',total-covered if total is not none and covered is not none else none,'teal') }}
+        {{ task('/ops#sync','activity','待同步变更',lag.get('lag'),'sky') }}
+        {% if p.get('dead_letters') %}{{ task('/ops#sync','warning','同步异常',p.dead_letters,'apricot') }}{% endif %}
+        {% if p.get('jobs_failed') %}{{ task('/ops#workers','warning','失败任务',p.jobs_failed,'apricot') }}{% endif %}
+      </section>
       <section class="panel" id="groups">
-        <div class="heading"><h2>群聊归档</h2><small>按消息量排列</small></div>
+        <div class="heading"><h2>群聊归档</h2><small>按消息量排列 · 选择群聊查看调用</small></div>
         {% for g in w.get('groups',[]) %}
           <a class="overview-group" href="/traces?group={{ g.scope_id }}" title="查看这个群的调用追踪">
             <span class="overview-icon">{{ icon("group") }}</span>
@@ -94,25 +84,15 @@
           </a>
         {% else %}<p class="empty">暂无群聊归档</p>{% endfor %}
       </section>
-    </div>
-    <div class="stack">
-      <section class="panel">
-        <div class="heading"><h2>需要关注</h2><a class="link" href="/ops">运行状态 {{ icon('arrow') }}</a></div>
-        {{ task('/inbox?view=pending','inbox','待审核建议',p.get('proposals_pending'),'') }}
-        {{ task('/inbox?view=conflict','warning','有冲突的建议',p.get('proposals_conflict'),'apricot') }}
-        {{ task('/lineage?evidence=without#knowledge','lineage','未关联原消息（含归档）',total-covered if total is not none and covered is not none else none,'teal') }}
-        {{ task('/ops#sync','activity','待同步变更',lag.get('lag'),'sky') }}
-      </section>
       <section class="panel">
         <div class="heading"><h2>最近调用</h2><a class="link" href="/traces">查看全部 {{ icon('arrow') }}</a></div>
         {% for t in w.get('traces',{}).get('latest',[]) %}
           <a class="overview-trace" href="/traces/{{ t.trace_id|urlencode }}">
             <span>{{ t.group_name or '未记录群名' }}</span><small>{{ t.started_at|ts }}</small>
-            <span class="badge {{ 'positive' if t.status == 'completed' else '' }}">{{ states.get(t.status,t.status) }}</span>
+            <span class="badge {{ 'positive' if t.status == 'completed' else 'has-failure' if t.status == 'failed' else '' }}">{{ states.get(t.status,t.status) }}</span>
           </a>
         {% else %}<p class="empty">暂无调用记录</p>{% endfor %}
       </section>
-    </div>
   </div>
   <section class="panel overview-more">
     <details>

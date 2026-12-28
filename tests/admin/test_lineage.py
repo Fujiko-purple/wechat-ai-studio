@@ -434,7 +434,9 @@ def test_page_is_csp_safe_and_nav_links_the_page():
         body = client.get(path).text
         assert 'style="' not in body, path + " 出现了内联 style（CSP 会拦掉）"
         assert " onclick=" not in body and " onload=" not in body, path + " 出现了内联事件"
-        assert body.count("<script") == 1, path + " 只应有 base.html 那一个 admin.js 脚本标签"
+        assert body.count("<script") == (2 if path == "/lineage" else 1)
+        assert body.count('<script src="/static/lineage.js?v=') == int(path == "/lineage")
+        assert body.count('<script src="/static/admin.js?v=') == 1
         assert '<a class="nav-link is-active" href="/lineage" aria-current="page"' in body, path + " 导航未激活"
 
 

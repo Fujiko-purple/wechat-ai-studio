@@ -1,0 +1,41 @@
+.ops [id]{scroll-margin-top:calc(var(--header-height) + 14px)}
+.ops :is(.panel,.inspect-check):target{outline:2px solid var(--action);outline-offset:3px}
+.ops .inspect-health{background:white;border-color:var(--line);flex-wrap:wrap;gap:12px}
+.ops .inspect-health.trouble{border-color:#edc2c5}
+.ops .inspect-health-mark{width:36px;height:36px}
+.ops .inspect-health-mark .icon{width:21px;height:21px}
+.ops .inspect-health-copy h2{font-size:17px}
+.ops .inspect-health-copy p{margin-top:3px;font-size:12px}
+.ops .ops-actions{display:flex;flex-wrap:wrap;gap:7px;margin-left:auto}
+.ops .inspect-signals{grid-template-columns:repeat(5,minmax(0,1fr));gap:0;padding:10px}
+.ops .inspect-signals a{display:block;min-width:0;padding:4px 14px}
+.ops .inspect-signals a .icon{display:none}
+.ops .inspect-signals strong{font-size:clamp(18px,1.55vw,23px);margin:2px 0}
+.ops .inspect-signals .inspect-risk,.ops .ops-failed{color:#a5344a}
+.ops .inspect-columns{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:14px}
+.ops .inspect-check{padding:11px 0}
+.ops .inspect-check .inspect-between{gap:5px}
+.ops .inspect-check p,.ops #sync p{font-size:13px;color:var(--secondary);margin:8px 0}
+.ops .inspect-check .inspect-issue p,.ops #sync .inspect-issue p{color:inherit}
+.ops .inspect-dl{font-size:13px;gap:7px 12px}
+.ops .inspect-sync{margin-top:10px}
+.ops .inspect-sync b{font-size:20px}
+.ops .inspect-metrics{margin:12px 0;padding:10px}
+.ops .inspect-metrics strong{font-size:18px}
+.ops .table-wrap{max-width:100%;overflow-x:auto}
+@media(max-width:1020px){
+  .ops .inspect-signals{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 0}
+  .ops .inspect-signals a:nth-child(2n){border-right:1px solid var(--line)}
+  .ops .inspect-signals a:nth-child(3){border-right:none}
+}
+@media(max-width:850px){.ops .inspect-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:680px){
+  .ops .inspect-signals{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ops .inspect-signals a{padding:4px 8px}
+  .ops .inspect-signals a:nth-child(3){border-right:1px solid var(--line)}
+  .ops .inspect-signals a:nth-child(2n){border-right:none}
+  .ops .inspect-signals a:last-child{grid-column:1/-1;border-top:1px solid var(--line);padding-top:10px}
+  .ops .inspect-signals a:last-child div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+  .ops .ops-actions{width:100%}
+  .ops .ops-actions :is(a,button){width:auto;flex:auto;min-height:40px}
+}

@@ -56,7 +56,7 @@ OFFICIAL_TABLES = (
 )
 
 BOOT_JS = (
-    "() => { const s=document.getElementById('records-scope'); const n=document.getElementById('records-scope-note');"
+    "() => { const s=document.getElementById('records-scope'); const n=s?.selectedOptions[0];"
     " const l=document.getElementById('record-list'); return !!(s&&!s.disabled&&s.options.length&&n"
     " &&!n.textContent.includes('正在加载')&&l&&!l.textContent.includes('正在加载记录')); }"
 )
@@ -363,7 +363,7 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
         require("classification.boot.http_200", resp is not None and int(resp.status) == 200, "字段与记录页应返回 HTTP 200")
         wait_until(lambda: page.evaluate(BOOT_JS), "records page boot", "classification.boot.dom_ready")
         require("classification.boot.default_scope_group_a",
-                GROUP_A_NAME in page.locator("#records-scope-note").inner_text()
+                GROUP_A_NAME in page.locator("#records-scope option:checked").inner_text()
                 and len(options_of("#records-scope")) >= 3,
                 "默认范围应为合成 A 群并列出授权范围")
         rl_text = page.locator("#record-list").inner_text()
@@ -577,7 +577,7 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
                 and page.locator("#merge-controls-name").input_value() == CLASS_A1_NAME,
                 "切群前当前合并建议稿应在页面中")
         select_by_name("#records-scope", GROUP_B_NAME, "classification.scope.switch_to_b_by_name")
-        wait_until(lambda: GROUP_B_NAME in page.locator("#records-scope-note").inner_text()
+        wait_until(lambda: GROUP_B_NAME in page.locator("#records-scope option:checked").inner_text()
                    and RECORD_B1_TITLE in (page.locator("#record-list").text_content() or "")
                    and TEMPLATE_B_NAME in (page.locator("#template-list").text_content() or "")
                    and any(CLASS_B1_NAME in o["text"] for o in options_of("#merge-target")),
@@ -619,7 +619,7 @@ def run_viewport_scenario(acc: Any, *, viewport_name: str, viewport: tuple[int, 
 
         step = "scope_switch_b_to_a"
         select_by_name("#records-scope", GROUP_A_NAME, "classification.scope.switch_back_to_a_by_name")
-        wait_until(lambda: GROUP_A_NAME in page.locator("#records-scope-note").inner_text()
+        wait_until(lambda: GROUP_A_NAME in page.locator("#records-scope option:checked").inner_text()
                    and RECORD_A1_TITLE in (page.locator("#record-list").text_content() or "")
                    and TEMPLATE_A_NAME in (page.locator("#template-list").text_content() or "")
                    and len(options_of("#merge-target")) == 2,

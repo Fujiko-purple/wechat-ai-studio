@@ -24,18 +24,22 @@
 .context-steps>button:hover{border-color:#cbc7f5}
 .context-steps>button>span+span{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
 .context-steps>button strong{font-size:15px}
-.context-steps>button[aria-pressed=true]{border-color:#7266e6;background:#f5f4ff;box-shadow:inset 0 0 0 1px #7266e6}
+.context-steps>button[aria-pressed=true]{border-color:var(--action);background:var(--tint);box-shadow:inset 0 0 0 1px var(--action)}
 .context-steps>button[aria-pressed=true] strong{color:var(--action)}
 .context-steps>button time{font-variant-numeric:tabular-nums;position:absolute;right:14px;top:18px;font-size:12px}
 .context-steps>button small{font-size:12px}
 .context-steps>.icon{width:16px;height:16px;color:#a0a4b4;flex:none}
 .phase-icon{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:10px;background:#f3f3fa;color:var(--secondary)}
 .phase-icon .icon{width:18px}
-.context-steps [aria-pressed=true] .phase-icon{background:#6356dc;color:white}
+.context-steps [aria-pressed=true] .phase-icon{background:var(--action);color:white}
+.context-steps .recovered small{color:#8a500e}
+.context-steps .attention small{color:#a5344a}
 .context-steps .attention .phase-icon{background:#ffebed;color:#b52640}
 .record-notice{font-size:13px;color:var(--muted);padding:13px 2px;gap:7px}
 .record-notice .icon{width:16px;height:16px}
+#piece-switch{display:none}
 .stage-panel{overflow:hidden}
+#piece-title,.turn-figures strong,#turn-question{overflow-wrap:anywhere}
 .stage-head{padding:15px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .stage-head h3{margin:0;gap:9px;font-size:16px}
 .stage-head h3 .icon{color:var(--action);width:18px}
@@ -79,8 +83,8 @@
 .section-bar span{text-align:right;font-variant-numeric:tabular-nums}
 .section-bar progress{appearance:none;border:0;width:100%;height:8px;border-radius:6px;overflow:hidden;background:#f2f3fb}
 .section-bar progress::-webkit-progress-bar{background:#f2f3fb}
-.section-bar progress::-webkit-progress-value{background:#7a71e4;border-radius:6px}
-.section-bar progress::-moz-progress-bar{background:#7a71e4}
+.section-bar progress::-webkit-progress-value{background:var(--action);border-radius:6px}
+.section-bar progress::-moz-progress-bar{background:var(--action)}
 #turn-foot{font-size:12px;margin:10px 0}
 @media(min-width:881px) and (max-height:820px){
   body:has(#viewer) main{margin:14px auto 18px}
@@ -119,10 +123,10 @@
 }
 @media(max-width:680px){
   .stage-grid{display:flex;flex-direction:column;height:auto}
-  .stage-left{display:flex;flex:none;gap:6px;padding:8px;border-right:0;border-bottom:1px solid var(--line)}
-  .stage-left button{min-height:auto;flex:none;width:auto;padding:8px 12px;font-size:13px}
-  .stage-left button .icon,.stage-left button small{display:none}
-  .stage-left button+button{margin:0}
+  #piece-switch:not([hidden]){display:flex;align-items:center;gap:8px;padding:8px 14px;background:#fafbfe;font-size:12px;color:var(--secondary);border-bottom:1px solid var(--line)}
+  #piece-picker{min-width:0;flex:1;max-width:100%;text-overflow:ellipsis;min-height:38px;font-size:13px}
+  .stage-left{display:none}
+  .text-head:not(:has(button:not([hidden]))){display:none}
   .stage-right{min-height:300px;max-height:76dvh}
   .stage-head,.text-head,#text-filter,#piece,#piece-status{padding-inline:14px}
   .stage-head{padding-block:12px}
@@ -135,7 +139,7 @@
   #turn-question{font-size:16px}
   .turn-figures strong{font-size:15px}
   .turn-figures>div{min-width:0;padding-inline:8px}
-  .turn-figures small{font-size:11px;white-space:nowrap}
+  .turn-figures small{font-size:11px;white-space:normal}
   .turn-figures .turn-split{text-align:left;white-space:normal}
   .context-steps>button{padding:9px}
   .context-steps>button small,.context-steps>button time{font-size:11px}
@@ -151,7 +155,9 @@
 .sample-strip .icon{margin-top:2px}
 #viewer:not([data-example]) .viewer-top .toolbar{justify-content:flex-end}
 @media(max-width:600px){
-  #viewer:not([data-example]) .viewer-top{gap:8px}
+  #viewer:not([data-example]) .viewer-top{gap:8px;position:relative}
+  .viewer-top:has(#retention-link:not([hidden])) .back-link{min-height:32px}
+  #retention-link{position:absolute;right:0;top:0}
   #viewer:not([data-example]) .viewer-top .toolbar{width:100%;justify-content:space-between}
   #viewer:not([data-example]) .viewer-top .toolbar .icon{display:none}
 }

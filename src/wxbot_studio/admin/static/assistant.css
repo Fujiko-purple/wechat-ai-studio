@@ -1,32 +1,47 @@
 #settings{max-width:1360px;margin:auto;container:profiles / inline-size}
-#settings .page-intro{margin-bottom:18px}
+#settings .page-intro{padding-block:10px;margin:-10px 0 4px;background:var(--bg);position:sticky;top:0;z-index:4}
+#settings :is(button,select,input,textarea,summary,.notice-bar,#test-pane){scroll-margin-block:90px 10px}
+@media(max-width:730px){
+  #settings .page-intro{gap:8px}
+  #settings :is(button,select,input,textarea,summary,.notice-bar,#test-pane){scroll-margin-top:124px}
+}
+@media(max-height:520px){#settings .page-intro{position:static}}
 #account-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #revision{font-size:13px}
 .layout-settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(302px,32%);gap:18px;align-items:start}
-.settings-panel{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:20px 22px;box-shadow:var(--lift);min-width:0}
+.settings-panel{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
 .settings-panel h3{display:flex;align-items:center;gap:8px;margin:0;font-size:16px}
 .settings-panel h3 .icon{color:var(--action);width:19px;height:19px}
 .settings-panel p{margin-top:6px;line-height:1.76;color:var(--muted);font-size:13px}
 .panel-title,.prompt-foot,.prompt-help,.keep-panel,.profile-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 #profile-editor{display:flex;flex-direction:column;padding:0;height:100%;min-height:min(525px,64vh);overflow:hidden}
-#profile-layout.has-prompts{grid-template-columns:200px minmax(0,1fr) minmax(275px,25%);gap:15px}
-.prompt-nav{padding:16px 12px 12px;align-self:stretch;display:flex;flex-direction:column}
+#profile-layout.has-prompts{grid-template-columns:198px minmax(0,1fr);gap:12px}
+#profile-layout.has-prompts.with-preview{grid-template-columns:182px minmax(0,1fr) minmax(275px,26%)}
+.prompt-nav{padding:14px 10px 10px;align-self:stretch;display:flex;flex-direction:column}
 .prompt-nav-title,.prompt-heading,.prompt-compact{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .prompt-nav-title{padding:2px 10px 13px;border-bottom:1px solid var(--line)}
-.prompt-nav h4{margin:16px 10px 6px;font-size:12px;color:var(--muted);font-weight:500}
-.prompt-nav button[data-prompt]{display:flex;align-items:center;justify-content:space-between;gap:4px;text-align:left;padding:10px;width:100%;border-radius:9px;min-height:42px;font-size:14px;color:var(--secondary)}
+.prompt-nav h4{margin:12px 10px 4px;font-size:12px;color:var(--muted);font-weight:500}
+.prompt-nav button[data-prompt]{display:flex;align-items:center;justify-content:space-between;gap:4px;text-align:left;padding:7px 10px;width:100%;border-radius:7px;min-height:36px;font-size:14px;color:var(--secondary)}
 .prompt-nav button[data-prompt] small{font-size:11px;color:var(--muted)}
 .prompt-nav button[data-prompt]:hover{background:#f7f8fc}
 .prompt-nav button[data-prompt][aria-pressed=true]{background:var(--tint);color:var(--action);font-weight:600}
 .prompt-nav button[data-prompt].changed small{color:#955815}
 #v3-map{margin:18px 8px 0;display:flex;align-items:center;gap:4px;font-size:13px}
 #v3-map .icon,#simulate-rule .text-link .icon{width:15px;height:15px}
-.prompt-heading{padding:17px 21px 13px}
+.prompt-heading{padding:12px 18px 0}
 .prompt-heading h3{font-size:17px}
-.prompt-heading small{display:block;margin-top:5px;color:var(--muted)}
+.prompt-identity,.prompt-buttons{display:flex;align-items:center;gap:5px 10px}
+.prompt-identity{flex-wrap:wrap}
+.prompt-heading small{color:var(--muted);font-size:12px}
+.prompt-buttons{flex:none;gap:6px}
+#try-toggle{min-height:32px;padding:5px 10px;font-size:13px}
+#try-toggle[aria-expanded=true]{background:var(--tint);border-color:transparent;color:var(--action)}
+#try-close{float:right;min-height:24px;margin-left:6px}
+.preview-pane .panel-title{gap:4px}
+.preview-pane .panel-title #example{font-size:12px}
 .prompt-compact{display:none}
 .prompt-compact select{min-width:0;max-width:75%}
-#settings #profile-editor .prompt-help{padding-top:10px;padding-bottom:10px;line-height:1.65}
+#settings #profile-editor .prompt-help{padding-block:4px 10px;line-height:1.6}
 #settings .prompt-foot{justify-content:flex-start;gap:7px 14px}
 #settings .prompt-foot :is(button,span){font-size:12px}
 #word-count{margin-left:auto}
@@ -44,38 +59,42 @@
 .prompt-crosswalk dt{font-weight:600}
 .prompt-crosswalk dd{margin:0;color:var(--secondary)}
 @container profiles (min-width:900px) and (max-width:1090px){
-  #profile-layout.has-prompts{grid-template-columns:165px minmax(0,1fr) minmax(242px,26%);gap:11px}
+  #profile-layout.has-prompts.with-preview{grid-template-columns:165px minmax(0,1fr) minmax(242px,26%);gap:11px}
   .prompt-nav{padding:14px 8px}
   #profile-layout.has-prompts #test-pane{padding:17px 15px}
 }
 @container profiles (max-width:899px){
-  #profile-layout.has-prompts{grid-template-columns:minmax(0,1fr) minmax(255px,32%)}
+  #profile-layout.has-prompts{grid-template-columns:minmax(0,1fr)}
+  #profile-layout.has-prompts.with-preview{grid-template-columns:minmax(0,1fr) minmax(255px,32%)}
   #profile-layout .prompt-nav{display:none}
-  #profile-editor .prompt-compact{display:flex;padding:12px 18px;background:#fafbff;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  #profile-editor .prompt-compact{display:flex;padding:10px 14px;background:#f9fafb;border-bottom:1px solid var(--line);flex-wrap:wrap}
   #profile-editor .prompt-compact button{font-size:13px}
 }
 @container profiles (max-width:760px){
-  #profile-layout.has-prompts{grid-template-columns:minmax(0,1fr)}
-  #profile-editor .prompt-heading{padding:14px}
+  #profile-layout.has-prompts.with-preview{grid-template-columns:minmax(0,1fr)}
+  #profile-editor .prompt-heading{padding:10px 14px 2px}
+  #profile-editor .prompt-identity{display:grid}
+  #prompt-title{display:none}
+  #profile-editor .prompt-compact select{flex:1}
 }
-.prompt-help,.prompt-foot{color:var(--muted);font-size:13px;padding:13px 22px}
-.prompt-help{background:#fafbff;border-bottom:1px solid #f0f1f6}
+.prompt-help,.prompt-foot{color:var(--muted);font-size:13px;padding:10px 18px}
 .prompt-foot{border-top:1px solid var(--line);font-size:12px}
-.prompt-search{padding:10px 22px 0}
-.prompt-search input{flex:1}
-#prompt-editor{display:block;border:0;border-radius:0;flex:1 1 auto;min-height:350px;resize:vertical;padding:17px 22px;font-size:15px;line-height:1.95;width:100%;color:#25283a;scrollbar-width:thin}
-#prompt-editor:focus{box-shadow:inset 0 0 0 2px #c4bffb;outline:none}
-.policy{padding:13px 22px;border-top:1px solid var(--line);font-size:13px}
+.prompt-search{padding:8px 18px;gap:4px;background:#f9fafb;border-bottom:1px solid var(--line)}
+.prompt-search input{min-width:90px;flex:1}
+#find-count{font-size:12px;font-variant-numeric:tabular-nums;margin-inline:4px}
+#prompt-editor{display:block;border:0;border-radius:0;flex:1 1 auto;min-height:clamp(320px,calc(100dvh - 426px),660px);resize:vertical;padding:15px 18px;font-size:15px;line-height:1.84;width:100%;color:var(--ink);scrollbar-width:thin}
+#prompt-editor:focus{box-shadow:inset 0 0 0 2px #7fa5f3;outline:none}
+.policy{padding:11px 18px;border-top:1px solid var(--line);font-size:13px}
 .policy summary{color:var(--action)}
 .policy pre{margin-top:12px;max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7;font-family:inherit}
 .preview-pane .text-link,.prompt-help .text-link,#chains .text-link{font-size:13px}
 .preview-pane label{display:block;margin:17px 0 7px;font-weight:600}
 .preview-pane label small{margin-left:5px;font-size:12px}
 .preview-pane textarea{display:block;width:100%;line-height:1.7;background:#fafbfe}
-#preview{width:100%;margin-top:19px;background:#f5f4ff;border-color:#e4e1ff;color:var(--action);font-weight:600}
-#preview:hover{background:#ebe9ff}
+#preview{width:100%;margin-top:16px;background:var(--tint);border-color:transparent;color:var(--action);font-weight:600}
+#preview:hover{border-color:var(--action)}
 #channel{display:block;font-size:12px;text-align:center;margin-top:10px}
-.keep-panel{margin-top:18px;flex-wrap:nowrap}
+.keep-panel{margin-top:12px;flex-wrap:nowrap}
 .keep-panel select{min-width:148px}
 .profile-foot{padding:14px 4px}
 .profile-foot .text-link{font-size:13px;color:var(--muted)}

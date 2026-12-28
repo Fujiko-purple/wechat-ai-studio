@@ -1,5 +1,7 @@
 # 示例助手 Studio · 管理台产品与交互设计
 
+当前界面以[管理台操作指南](compact-console.md)、[管家对话与执行轨迹](governance-reading-timeline.md)和[分场景验收](../reports/agent-console.md)为准。下文保留早期布局与设计背景。
+
 日常操作、布局与加载状态见[管理台交互与回归指南](compact-console.md)。[分类发布与检索联动](classification-publication-ui.md)区分草案、浏览视图、待审修订和用于回答的版本。下文保留早期方案，功能进度以[当前状态](../STATUS.md)为准。
 
 设计稿 1.7 · 2026-12-13 · 面向项目负责人、前端、后端及接手的 Agent。配合 [离线交互原型](studio-prototype.html)、[治理设计](../architecture/04-curator-agent.md)、[开放分类](../architecture/07-open-classification.md) 和 [评测方案](../architecture/05-observability.md) 阅读。

@@ -4,6 +4,10 @@
 
 ## 当前阶段
 
+本轮管理台收尾验证覆盖 259 份测试文件，2,936 项通过。独立六场景两种视口共 1,234 个检查点通过。合成数据与人工核对边界见[验证报告](reports/agent-console.md#验证结果)。
+
+开发分支 `feat/agent-console` 基于[治理与地图联动](https://github.com/Fujiko-purple/wechat-ai-studio/pull/6)。[知识管家](design/governance-reading-timeline.md)支持按任务切换对话、执行轨迹和成果，展开上轮摘要并继续核对。[账号设置](design/assistant-settings-usability.md)支持按段编辑和按阶段调整备用顺序。[审核与来源](design/review-lineage-usability.md)支持筛选批选、长文对比和按名追溯通用记录。[排查调用](design/operations-usability.md)可以定位失败和备用恢复，并查看对应上下文。详见[管理台实操回归](reports/agent-console.md)。账号设置仍须使用普通管理台。
+
 开发分支 `feat/governance-trace-map` 基于[管理台调整](https://github.com/Fujiko-purple/wechat-ai-studio/pull/5)。知识管家支持按公开目标、工具名和步骤定位执行记录，试分后可直接核对部分保留或暂未归类的条目。地图按全范围计算交叉归属和原话覆盖，连线保留原有方向，聚焦时优先列出筛选内邻居。详见[交互说明](design/governance-reading-timeline.md)与[验证记录](reports/governance-trace-map.md)。审批、群聊回复及投递路径保持原有边界。
 
 当前入口是[离线治理](runbooks/private-runtime.md)。已有存档可直接选账号、看群和成员、进入本群治理，不需要单独维护示例库。该模式只处理外部副本，启动不拉取新消息、不发送也不恢复自动任务。显式确认的模型任务及人工审批仍可用。

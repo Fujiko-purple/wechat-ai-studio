@@ -10,24 +10,24 @@ window.ModelServices = function ModelServices(ctx) {
   function view(){
     const hidden=records().filter(m=>!m.enabled);
     return `<section class="settings-panel model-catalog">
-      <div class="model-group-head"><h3>${icon("models")}可用服务商</h3><p>可供本账号选择。添加服务不会自动改动回复和管家任务。</p></div>
-      ${choices().map(m=>{
+      <div class="model-group-head"><h3>${icon("models")}可用服务商</h3><p>服务商与密钥单独保存。添加后，请在对应阶段选择模型。</p></div>
+      <div class="vendor-grid">${choices().map(m=>{
         const info=managed(m.name);
-        const which=current().data.setup.roles.filter(r=>rows(r.key).some(x=>x.provider===m.name));
+        const which=current().data.setup.roles.filter(r=>ctx.effectiveRows(r.key).some(x=>x.provider===m.name));
         return `<section class="model-vendor" data-provider="${esc(m.name)}">
           <div class="model-vendor-title"><h4>${esc(m.name)}</h4>
             <span class="console-small ${m.auth?"good":""}">${m.auth?"已配密钥":"未配密钥"}</span><small>${info?"本账号添加":"启动配置"}</small></div>
           <div class="model-vendor-details">${info?`<code>${esc(info.address)}</code>`:m.local?"本机反代":"地址由本机配置管理"}
              <span>默认模型　${esc(m.model)}</span><span>窗口 ${num(m.window)}　输出 ${num(m.output)}　超时 ${num(m.timeout)} 秒</span></div>
-          <p>${which.length?"当前表单使用于 "+which.map(r=>r.title).join("、"):"当前表单尚未选用此服务。"}</p>
+          <p class="vendor-usage">${which.length?"当前表单 "+which.map(r=>`<a class="text-link" href="#models/${r.key}">${esc(r.title)}</a>`).join(""):"当前表单尚未选用此服务。"}</p>
           <div class="model-tools">${button("list","获取可用模型")}${button("probe","测试连接")}
           ${info?button("edit","编辑")+button("disable","停用"):""}</div>
           ${fresh(m).length?`<details class="vendor-ids"><summary>查看 ${num(fresh(m).length)} 个模型 ID</summary><ol>${fresh(m).map(id=>`<li><code>${esc(id)}</code></li>`).join("")}</ol></details>`:
           "<small>尚未获取服务清单。可直接在阶段选择器手动输入 ID。</small>"}
         </section>`;
-      }).join("")||"<p>尚未登记服务商。</p>"}
+      }).join("")||"<p>尚未登记服务商。</p>"}</div>
       ${hidden.length?`<h3>已停用 · ${hidden.length}</h3>${hidden.map(m=>`<div class="model-vendor-title" data-provider="${esc(m.name)}"><h4>${esc(m.name)}</h4><small>${esc(m.model)}</small>${button("enable","重新启用")}</div>`).join("")}`:""}
-      <p>启动配置由本机文件管理。新增的服务和密钥单独保存，恢复账号设置不会删除它们。获取清单只读模型名，连接测试会单独请求一次。</p>
+      <p>启动配置由本机文件管理。恢复账号设置不会删除新增服务或密钥。获取清单只读模型名，连接测试会单独请求一次。</p>
     </section>`;
   }
   function editor(m){
