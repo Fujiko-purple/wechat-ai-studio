@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,6 +72,9 @@ class TaskMap(unittest.TestCase):
         if url.netloc != "studio.invalid":
             self.errors.append("external request")
             return route.abort()
+        if path == "/api/govern/preview" and hasattr(self, "previews"):
+            self.previews.append(request.post_data_json)
+            reads.add(path)
         if request.method == "GET" and (path in ("/govern", "/views/map") or path.startswith("/static/")):
             response = self.client.get(path)
         elif request.method == "POST" and path in reads:
@@ -222,6 +226,101 @@ class TaskMap(unittest.TestCase):
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
                 self.assertTrue(page.locator(".gov-bottom").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
                 self.assertTrue(page.locator("#gov-preview").is_visible())
+        self.browse(check)
+
+    @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
+    def test_optional_limit_is_separate_from_each_model_window(self):
+        self.previews = []
+        worker = service(self.client.app.state.cfg, DONE)
+
+        def check(page):
+            page.set_viewport_size(dict(width=375, height=812))
+            page.goto("https://studio.invalid/govern?" + urlencode(SCOPE))
+            page.locator("#gov-task").fill("核对已有知识")
+            page.locator("#gov-model").select_option(MODEL)
+            page.locator("#gov-window").select_option("catalog")
+            page.locator("#gov-preview").click()
+            limits = page.locator("#gov-modal-content .gov-limits")
+            self.assertIn("累计用量仅统计", limits.inner_text())
+            self.assertIn("单次上下文", limits.inner_text())
+            self.assertIn("最大输出", limits.inner_text())
+            self.assertNotIn("NaN", limits.inner_text())
+            self.assertNotIn("token_limit", self.previews[-1])
+            self.assertTrue(page.locator("#gov-ok").is_disabled())
+            page.locator("#gov-dialog [data-close]").first.click()
+            page.locator("#gov-options > summary").click()
+            limit = page.locator("#gov-token-limit")
+            for bad in ("0", "2.5", "2147483648"):
+                limit.fill(bad)
+                self.assertFalse(limit.evaluate("el=>el.checkValidity()"))
+            limit.fill("750000")
+            page.locator("#gov-depth").select_option("extended")
+            page.locator("#gov-done").click()
+            page.locator("#gov-preview").click()
+            self.assertIn("累计上限 750,000 token", limits.inner_text())
+            self.assertIn("最后一次可能超出", limits.inner_text())
+            self.assertEqual(self.previews[-1]["token_limit"], 750000)
+            self.assertTrue(page.locator("#gov-ok").is_disabled())
+            page.locator("#gov-dialog [data-close]").first.click()
+            page.locator("#gov-model").select_option("local")
+            self.assertTrue(limit.is_disabled())
+            page.locator("#gov-preview").click()
+            page.locator("#gov-ok").wait_for()
+            self.assertNotIn("token_limit", self.previews[-1])
+            self.assertTrue(limits.is_hidden())
+
+        with patch("wxbot_studio.admin.routers.govern.Manual", return_value=worker):
+            self.browse(check)
+
+    @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
+    def test_adjustment_links_to_actual_next_attempt_without_replaying_payloads(self):
+        bad = dict(tool="catalog", arguments={"purpose": "查阅目录"})
+        good = dict(tool="catalog", arguments={}, purpose="核对现有知识及可见范围")
+        done = dict(done=True, summary="【结论】已核对。1. 分类建议：分别归档。二、待核对：<b>标题</b>。")
+        cfg = self.client.app.state.cfg
+        task = dict(SCOPE, mode="catalog", model=MODEL, task="核对已有知识")
+        corrected = launch(service(cfg, bad, bad, good, done), task)
+        failed = launch(service(cfg, bad, bad, bad), task)
+        self.assertEqual((corrected["status"], failed["status"]), ("completed", "failed"))
+        next_tool = next(e for e in corrected["events"] if e["tool"] == "catalog")
+
+        def check(page):
+            url = "https://studio.invalid/govern?"
+            page.set_viewport_size(dict(width=320, height=660))
+            page.goto(url + urlencode(dict(SCOPE, run=corrected["id"])))
+            issues = page.locator("#gov-issues")
+            issues.wait_for()
+            self.assertIn("调整 1 次 · 任务已完成", issues.inner_text())
+            self.assertIn("请求未执行 ×2", page.locator("#gov-recap").inner_text())
+            self.assertIn("工具参数格式", page.locator("#gov-recap").inner_text())
+            self.assertNotIn("purpose", page.locator("#gov-recap").inner_text())
+            self.assertEqual(page.locator("#gov-outputs .gov-finding:visible").count(), 0)
+            self.assertIn("未执行的请求 · 2 条", page.locator("#gov-outputs").inner_text())
+            self.assertEqual(page.locator("#gov-conclusion .gov-statement strong").count(), 3)
+            self.assertIn("<b>标题</b>", page.locator("#gov-conclusion").inner_text())
+            page.locator("#gov-task").fill("保留这一轮整理建议")
+            page.locator("#gov-panes [data-pane=activity]").click()
+            page.locator(".ga-search").fill("没有这样的工具")
+            page.locator("#gov-panes [data-pane=chat]").click()
+            issues.click()
+            self.assertEqual(page.locator(".ga-search").input_value(), "")
+            self.assertEqual(page.locator("[data-filter=error]").get_attribute("aria-pressed"), "true")
+            self.assertEqual(page.locator(".ga-activity:visible .ga-rejected").count(), 2)
+            self.assertNotIn("arguments", page.locator(".ga-events").inner_text())
+            self.assertEqual(page.locator('.ga-activity[data-adjustment=true]:visible').count(), 1)
+            self.assertTrue(page.locator(f'[data-event="{next_tool["seq"]}"]').is_visible())
+            self.assertEqual(page.locator('.ga-activity[data-kind=tool]:visible').count(), 1)
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            page.locator("#gov-panes [data-pane=chat]").click()
+            self.assertEqual(page.locator("#gov-task").input_value(), "保留这一轮整理建议")
+            page.goto(url + urlencode(dict(SCOPE, run=failed["id"])))
+            issues.wait_for()
+            self.assertIn("调整 1 次 · 任务失败", issues.inner_text())
+            issues.click()
+            self.assertEqual(page.locator(".ga-activity:visible .ga-rejected").count(), 3)
+            self.assertEqual(page.locator('.ga-activity[data-kind=tool]:visible').count(), 0)
+            self.assertEqual(self.actions["/api/govern/event"], 0)
+
         self.browse(check)
 
     @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")

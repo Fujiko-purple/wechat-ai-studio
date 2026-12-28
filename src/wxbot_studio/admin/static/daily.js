@@ -34,7 +34,8 @@
     if(changed&&!reset)field($("#daily-alert"),"日程已在其他窗口更新，请刷新页面后核对新版。");
     $("#daily-loading").hidden=true;$("#daily-work").hidden=false;
     $("#daily-title").textContent=group.name+" · "+(state.enabled?state.issue?"需重新核对":"已启用":"未启用");
-    $("#daily-state").textContent=state.enabled?`每天 ${state.plan.at} · ${state.plan.members.length} 位成员 · 最多 ${state.plan.calls} 次模型请求 · ${state.timezone}`:
+    const usage=state.plan.budget?.total_tokens===null?"累计用量仅统计":"沿用原日程用量上限";
+    $("#daily-state").textContent=state.enabled?`每天 ${state.plan.at} · ${state.plan.members.length} 位成员 · 最多 ${state.plan.calls} 次模型请求 · ${usage} · ${state.timezone}`:
       "选择核对范围和预算。确认后仅在服务运行期间执行。";
     const warn=[state.warning,state.issue,!state.available?"本次未配置模型，仍可查看历史。":!state.running?"日程执行服务未启动。":"",
       state.pending===null?"无法确认前一天的消息是否齐全。":state.pending?`${state.previous} 有 ${num(state.pending)} 条来源消息尚未存档。补齐前不会开始这一天的定时整理。`:""].filter(Boolean);
@@ -76,6 +77,7 @@
       const p=await api("preview",body);
       modal.show("确认每日整理",`<h3>${esc(p.account)} · ${esc(p.room)}</h3>
        <p>每天 ${esc(p.at)} 核对前一天。第一次整理 ${esc(p.first)} 的发言。每日最多 ${p.calls} 次请求。错过整天不自动补跑。</p>
+       ${p.budget?.total_tokens===null?`<p>每人最多 ${num(p.budget.calls)} 次请求，所有成员共用每日次数。累计 token 仅统计，不设上限。</p>`:""}
        <p>${p.people.map(m=>esc(m.name)+"（"+num(m.member)+"）").join("、")}</p>
        ${p.rule?`<details><summary>当前成员近况指引</summary><p>${esc(p.rule.text)}</p></details>`:""}
        <label class="daily-check"><input type="checkbox" id="daily-consent">确认每天将这些成员的本人发言交给 ${esc(p.model)} 处理，产生模型用量。工作稿只供核查，不会自动写入正式知识。</label>`,

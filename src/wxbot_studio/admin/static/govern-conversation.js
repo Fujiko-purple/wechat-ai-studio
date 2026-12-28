@@ -1,7 +1,8 @@
 // Presentation only. The server still owns task scope, model consent and review.
 (() => {
   "use strict";
-  window.createGovernConversation = ({root, api, esc, icon, num, link, revoked, states, locate, visible}) => {
+  window.createGovernConversation = ({root, api, esc, icon, num, link, revoked, states, locate, visible,
+      adjustment,rejected,pairedValidation,refusalHint,openIssues}) => {
     const $ = id => document.getElementById("gov-"+id);
     const paneButtons = Array.from($("panes").querySelectorAll("[data-pane]"));
     const historyButtons = Array.from(root.querySelectorAll("[data-run-filter]"));
@@ -23,7 +24,7 @@
       dateMode.textContent=rangeSelect.value==="range"?dates:"自选日期";
       rangeSelect.title=rangeSelect.selectedOptions[0]?.textContent || "";
       $("model").title=$("model").selectedOptions[0]?.textContent || "";
-      options.classList.toggle("tuned", $("depth").value==="extended" && !local || !$("dates").hidden ||
+      options.classList.toggle("tuned", ($("depth").value==="extended" || $("token-limit").value) && !local || !$("dates").hidden ||
         ($("catalog-sources").checked && rangeSelect.value==="catalog" && !local));
     }
 
@@ -53,6 +54,9 @@
     document.addEventListener("pointerdown",event=>{
       if(options.open && !options.contains(event.target) && !event.target.closest("dialog")) options.open=false;
     });
+    document.addEventListener("focusin",event=>{
+      if(options.open && !options.contains(event.target) && !event.target.closest("dialog")) options.open=false;
+    });
     document.addEventListener("keydown",event=>{
       if(event.key==="Escape" && options.open && !event.isComposing && !document.querySelector("dialog[open]")){
         event.preventDefault();
@@ -74,10 +78,11 @@
       seen.add(prior.id);
       const turn=document.createElement("article");
       turn.className="gov-prior";
+      const text=visible(prior.summary || "这轮没有保存结论。");
       turn.innerHTML=`<div class="gov-request">${esc(prior.task)}</div>
         <div class="gov-line"><small>上轮 · ${esc(states[prior.status]||"")}</small>
           <a class="text-link" href="${esc(link(prior.id))}" data-run="${esc(prior.id)}">打开此轮 ${icon("arrow")}</a>
-        </div><p>${esc(visible(prior.summary || "这轮没有保存结论。"))}</p>`;
+        </div>${text.length>230 ? `<details><summary>查看上轮结论 · ${num(text.length)} 字</summary>${summary(text)}</details>` : summary(text)}`;
       if(button) button.replaceWith(turn); else $("previous").prepend(turn);
       if(prior.parent && !seen.has(prior.parent)) earlierButton(prior.parent);
     }
@@ -137,6 +142,26 @@
       });
     }
 
+    const problem=e=>["error","failed","rejected","stopped","cancelled"].includes(e.status);
+    const issues=$("issues");
+    issues.onclick=()=>{
+      showPane("activity");
+      stream.scrollTop=0;
+      openIssues();
+    };
+    function renderIssues(job) {
+      const events=job.events || [];
+      const errors=events.filter(problem).length;
+      const adjustments=events.filter(adjustment).length;
+      issues.hidden=!errors && !adjustments;
+      if(issues.hidden)return;
+      const action=adjustments?"调整 "+num(adjustments)+" 次":num(errors)+" 个异常步骤";
+      const label=action+(states[job.status]?" · 任务"+states[job.status]:"");
+      issues.querySelector("span").textContent=label;
+      issues.title="查看异常、调整和后续调用";
+      issues.setAttribute("aria-label",label+"，"+issues.title);
+    }
+
     // The summary uses the same public events as the detailed timeline. Clicking a row
     // opens its saved receipt on demand, without replaying the tool or model.
     function recap(job) {
@@ -149,37 +174,42 @@
       if(host.dataset.job===job.id) return;
       host.dataset.job=job.id;
       const groups=[];
-      const problem=e=>["error","failed","rejected","stopped","cancelled"].includes(e.status);
       for(const [index,event] of events.entries()) {
-        if(!["tool","model","plan","verify","checkpoint","recovery"].includes(event.kind) && !problem(event))continue;
+        if(!["tool","model","plan","verify","checkpoint","recovery"].includes(event.kind) &&
+           !problem(event) && !adjustment(event))continue;
+        if((event.kind==="finish" && event.summary===job.summary) || pairedValidation(event,events[index+1]))continue;
         // Keep a recorded plan, skip a bare tool name repeated by the next row
         // and the verbatim final answer. Both remain in the full event log.
         if(event.kind==="model" && !problem(event) && !event.intent && event.summary &&
           (event.summary===job.summary || (events[index+1]?.kind==="finish" && job.status==="completed") ||
            (event.summary.startsWith("请求调用 ") && events[index+1]?.kind==="tool")))continue;
         const previous=groups.at(-1)?.at(-1);
-        if(event.kind==="tool" && previous?.kind==="tool" && previous.batch===event.batch &&
-            previous.round===event.round && previous.seq+1===event.seq && !problem(previous) && !problem(event)){
+        const repeatedRejection=event.kind==="notice" && rejected(event) && previous?.kind==="notice" &&
+          rejected(previous) && previous.batch===event.batch && previous.summary===event.summary;
+        if(repeatedRejection || (event.kind==="tool" && previous?.kind==="tool" && previous.batch===event.batch &&
+            previous.round===event.round && previous.seq+1===event.seq && !problem(previous) && !problem(event))){
           groups.at(-1).push(event);
         }else groups.push([event]);
       }
       function line(events) {
         const event=events[0], tool=event.kind==="tool", model=event.kind==="model";
         const problemEvent=problem(event);
-        const head=events.length>1 ? "工具调用 ×"+num(events.length) :
-          visible(event.label) || (model?"分析":tool?"调用工具":"执行步骤");
-        const detail=events.length>1?events.map(e=>e.label||e.tool).join("、"):
+        const head=events.length>1 ? (tool?"工具调用":"请求未执行")+" ×"+num(events.length) :
+          rejected(event)?(event.kind==="notice"?"请求未执行":"未执行 · "+visible(event.label || "工具请求")):
+            visible(event.label) || (model?"分析":tool?"调用工具":"执行步骤");
+        const detail=events.length>1 && tool?events.map(e=>e.label||e.tool).join("、"):
           problemEvent?event.summary:tool?([event.subject,event.summary].filter(Boolean).join(" · ") || event.intent || event.tool):
             event.intent || event.subject || event.summary;
-        const text=detail && detail!==head?visible(detail).replace(/\s+/g," ").trim():"";
-        const glyph=problemEvent?"warning":model?"spark":tool?"trace":"check";
-        return `<button type="button" class="gov-action-line${problemEvent?" has-issue":""}" data-step="${Number(event.seq)}"
+        const full=detail && detail!==head?visible(detail).replace(/\s+/g," ").trim():"";
+        const text=refusalHint(event) || full;
+        const glyph=problemEvent?"warning":adjustment(event)?"refresh":model?"spark":tool?"trace":"check";
+        return `<button type="button" class="gov-action-line${problemEvent?" has-issue":adjustment(event)?" adjusted":""}" data-step="${Number(event.seq)}"
           aria-label="查看执行步骤 ${num(event.seq)} · ${esc(head)}"
           title="${esc(text || head)}">${icon(glyph)}<span>${esc(head)}</span>${text?`<small>${esc(text)}</small>`:""}${icon("next")}</button>`;
       }
       const last=groups.slice(-5);
       const older=groups.slice(0,-last.length);
-      host.innerHTML=(older.length?`<button type="button" class="gov-older-steps" data-step="${Number(events[0].seq)}">${icon("clock")} 从头查看${older.some(g=>g.some(problem))?" · 含异常":""}</button>`:"")+last.map(line).join("");
+      host.innerHTML=(older.length?`<button type="button" class="gov-older-steps" data-step="${Number(events[0].seq)}">${icon("clock")} 从头查看</button>`:"")+last.map(line).join("");
       host.hidden=!groups.length;
     }
 
@@ -196,11 +226,11 @@
     // Only structure plain text. Do not turn model-provided links, object IDs
     // or HTML into actions or mark them as verified evidence.
     function summary(text){
-      const lines=visible(text).split(/\n+|(?=[①-⑳])|(?<=[。！？])\s*(?=(?:分类建议|核对建议|待核对|结论|总结)[：:])/u);
+      const lines=visible(text).split(/\n+|(?=[①-⑳])|(?<=[。！？；])\s*(?=(?:分类建议|核对建议|待核对|结论|总结)[：:]|【[^】\n]{1,28}】|[一二三四五六七八九十]{1,3}、|\d{1,2}(?:、|\.\s))/u);
       return '<div class="gov-statement">'+lines.map(line=>{
         const value=line.trim();
         if(!value)return "";
-        const head=value.match(/^(?:[①-⑳]\s*[^：:\n]{1,28}|分类建议|核对建议|待核对|结论|总结)[：:]/u)?.[0] || "";
+        const head=value.match(/^【[^】\n]{1,28}】|^(?:(?:[①-⑳]|[一二三四五六七八九十]{1,3}、|\d{1,2}(?:、|\.\s))\s*[^：:\n]{1,28}|分类建议|核对建议|待核对|结论|总结)[：:]/u)?.[0] || "";
         return "<p>"+(head?"<strong>"+esc(head)+"</strong>":"")+esc(value.slice(head.length))+"</p>";
       }).join("")+"</div>";
     }
@@ -316,6 +346,7 @@
         follow=["running","queued"].includes(job.status);
       }
       root.dataset.status=job.status;
+      renderIssues(job);
       recap(job);
       $("panes").hidden=false;
       const steps=job.events?.length || job.steps?.length || 0;

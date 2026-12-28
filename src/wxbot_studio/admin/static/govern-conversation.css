@@ -108,6 +108,12 @@
 #gov-panel .gov-controls:has(>label[hidden]+label[hidden]+button[hidden]){display:none}
 #gov-panel .gov-controls>label{max-width:100%}
 #gov-panel .gov-controls select{max-width:100%}
+#gov-limit-field{padding:5px 0 7px;font-size:13px;color:#465673}
+#gov-limit-field label{display:flex;align-items:center;gap:7px}
+#gov-token-limit{width:126px;padding:5px 8px;min-height:32px;font-size:13px;font-variant-numeric:tabular-nums}
+#gov-limit-help{display:block;font-size:12px;line-height:1.55;margin-top:4px}
+#gov-modal-content .gov-limits small{display:block;font-size:13px;line-height:1.6;margin:3px 0}
+#gov-modal-content .gov-limits summary{cursor:pointer;color:var(--action);font-size:13px;margin-top:6px}
 #gov-stream{padding:14px var(--gov-inset) 18px;scrollbar-width:thin;overscroll-behavior:contain}
 #gov-result{max-width:var(--gov-column)}
 .gov-request{padding:10px 15px;border-radius:15px 15px 5px 15px;background:#eff4fd;max-width:88%;margin-bottom:14px;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
@@ -118,6 +124,12 @@
 #gov-outcome small{font-size:12px}
 #gov-outcome small:only-of-type{display:none}
 #gov-outcome:not(:has(small+small)){display:none}
+.gov-run-info{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+#gov-issues{display:inline-flex;align-items:center;gap:4px;font-size:13px;min-height:30px;padding:3px 6px;color:var(--action);border-radius:6px;background:#f1f6ff}
+#gov-issues .icon{width:14px;height:14px}
+#gov-issues:hover{background:#e5eeff}
+#govern[data-pane=activity] #gov-issues{display:none}
+#govern:is([data-status=failed],[data-status=cancelled],[data-status=partial]) #gov-issues{color:#923831;background:#fff1ed}
 #gov-meter{display:flex;flex-wrap:wrap;gap:4px 12px;margin:4px 0;font-size:12px;color:var(--muted)}
 #gov-meter b{font-weight:500}
 #gov-result .gov-execution{border:0;background:transparent;margin:6px 0}
@@ -144,6 +156,11 @@
 .gov-action-line small{font-size:13px;color:#67758b}
 .gov-action-line small:before{content:"·  "}
 .gov-action-line.has-issue span,.gov-action-line.has-issue .icon{color:#b84136}
+.gov-action-line.adjusted span,.gov-action-line.adjusted .icon{color:#265496}
+.gov-action-line:is(.has-issue,.adjusted){align-items:start;text-align:left}
+.gov-action-line:is(.has-issue,.adjusted) .icon{margin-top:2px}
+.gov-action-line:is(.has-issue,.adjusted) small{white-space:normal;overflow-wrap:anywhere}
+.gov-action-line:is(.has-issue,.adjusted) .icon:last-child{color:#7d8aa1}
 .gov-older-steps{font-size:12px}
 .gov-action-line:hover,.gov-older-steps:hover{background:#f4f7fc;color:var(--action)}
 #gov-conclusion>p,.gov-statement p{line-height:1.76;overflow-wrap:anywhere}
@@ -152,6 +169,7 @@
 .gov-prior{border-bottom:1px solid var(--line);padding-bottom:16px;margin:10px 0 16px}
 .gov-prior .gov-line{display:flex;align-items:center;gap:8px;font-size:13px}
 .gov-prior .gov-line a{margin-left:auto}
+.gov-prior summary{cursor:pointer;color:var(--action);font-size:13px;padding:6px 0}
 .gov-prior .icon,.gov-load-round .icon{width:16px;height:16px;color:var(--action)}
 .gov-prior p{margin:7px 0 0;white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere}
 .gov-review-state a{white-space:nowrap}
@@ -173,6 +191,11 @@
 #gov-follow{border:0;padding-top:8px}
 #gov-follow .btn{min-height:34px;padding:6px 12px}
 #gov-stop{color:#a8363b}
+@container(min-width:681px){
+  #gov-activity .ga-event-line,.gov-action-line,.gov-action-line small,#gov-execution>summary{font-size:14px}
+  .gov-action-line{min-height:32px}
+  #gov-meter{font-size:13px}
+}
 @container(max-width:680px){
   #gov-elapsed:not([hidden]){margin-left:0}
   .gov-title{gap:7px;padding:7px 10px}
@@ -187,7 +210,9 @@
   .gov-bottom>label:not(.gov-model-label){max-width:30%}
   .gov-bottom>.gov-model-label{max-width:33%;flex-shrink:2}
   #gov-preview,.gov-bottom>button#gov-add,#gov-options>summary,#gov-back{width:30px;min-height:30px;height:30px;padding:0;justify-content:center;flex:none}
-  #gov-preview{border-radius:50%}
+  #gov-preview{width:auto;min-width:46px;border-radius:15px}
+  #gov-preview .icon{display:none}
+  #gov-preview::before{content:"预览";font-size:12px}
   #gov-task{min-height:54px;padding:11px 13px 5px}
   #gov-welcome h2{font-size:20px}
   #gov-welcome p{font-size:13px}
@@ -207,7 +232,16 @@
   .gov-panes .icon{display:none}
   .gov-panes button{font-size:12px}
   .gov-panes{gap:9px}
-  #gov-back{width:21px}
+  .gov-input:not(:has(#gov-ref:not([hidden]))) #gov-back{position:absolute;right:7px;top:5px}
+  .gov-input:not(:has(#gov-ref:not([hidden]))):has(#gov-back:not([hidden])) :is(#gov-task,#gov-composer-title){padding-right:40px}
+  .gov-bottom>label{flex:1 1 0;padding-inline:1px}
+  .gov-bottom>label:not(.gov-model-label),.gov-bottom>.gov-model-label{max-width:none}
+  .gov-bottom>label select{width:100%}
+  .gov-action-line:is(.has-issue,.adjusted){display:grid;grid-template-columns:16px minmax(0,1fr) 14px;gap:1px 6px}
+  .gov-action-line:is(.has-issue,.adjusted) span{max-width:none}
+  .gov-action-line:is(.has-issue,.adjusted) small{grid-column:2}
+  .gov-action-line:is(.has-issue,.adjusted) small:before{content:none}
+  .gov-action-line:is(.has-issue,.adjusted) .icon:last-child{grid-column:3;grid-row:1}
 }
 @media(max-height:670px){
   #gov-stream:has(#gov-welcome:not([hidden])){padding-block:6px}
