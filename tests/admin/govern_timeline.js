@@ -199,6 +199,41 @@ scenario.large_result_expands_locally_and_shows_selected_materials=async()=>{
   assert(facts.textContent.includes("部分有依据") && facts.textContent.includes("操作指引"));
   assert(facts.textContent.includes("候选 3 · 直接依据"));
 };
+scenario.exact_step_number_is_not_a_prefix=async()=>{
+  const s=setup();
+  s.activity.render(run({events:Array.from({length:12},(_,i)=>event(i+1,"tool"))}));
+  const input=q(s.host,".ga-search");
+  input.value="#1";input.oninput();
+  assert.equal(q(s.host,".ga-progress").textContent,"匹配 1 步");
+  assert.equal(q(s.host,'[data-event="1"]').hidden,false);
+  assert.equal(q(s.host,'[data-event="10"]').hidden,true);
+  assert.equal(s.pending.length,0);
+};
+scenario.event_row_keeps_expanded_receipt_when_group_is_filtered=async()=>{
+  const s=setup(), extra={intent:"统一核对交接资料"};
+  s.activity.render(run({events:[event(1,"model"),event(2,"tool",extra),event(3,"tool",{...extra,tool:"read_sources"})]}));
+  const row=q(s.host,'[data-event="2"]'),button=q(row,".ga-detail-toggle");
+  assert.equal(button.tagName,"BUTTON");
+  assert(button.textContent.includes("读取知识材料"));
+  assert.equal(row.dataset.shared,"true");
+  click(button);click(button);
+  assert.equal(button.getAttribute("aria-busy"),"true");
+  assert.equal(s.pending.length,1);
+  s.pending[0].resolve({event:{seq:2},input:{id:12},output:{text:"合成片段",field:"detail"}});
+  await settle();
+  assert.equal(button.getAttribute("aria-busy"),"false");
+  const input=q(s.host,".ga-search");
+  input.value="read_material";input.oninput();
+  assert.equal(row.dataset.shared,"false");
+  assert.equal(q(row,".ga-detail-toggle"),button);
+  assert.equal(button.getAttribute("aria-expanded"),"true");
+  assert.equal(q(row,".ga-payload").hidden,false);
+  input.value="";input.oninput();
+  assert.equal(row.dataset.shared,"true");
+  assert.equal(s.pending.length,1);
+  click(button);
+  assert.equal(q(row,".ga-payload").hidden,true);
+};
 async function main(){
   const args=process.argv.slice(2);if(args[0]==="--list"){console.log(Object.keys(scenario).join("\n"));return;}
   for(const name of args.length?args:Object.keys(scenario)){assert(scenario[name],"unknown scenario");await scenario[name]();console.log("ok - "+name);}

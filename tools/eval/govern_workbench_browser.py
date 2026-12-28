@@ -466,6 +466,12 @@ def run_viewport(name, viewport, evidence_dir=None):
                 page.get_by_role("button",name=FOLLOWUP_RECORD_TITLE,exact=False).wait_for()
                 followup=current_detail()
                 check("followup task keeps original parent",followup["parent"]==run_id and followup["id"]!=run_id)
+                check("followup shows the previous task without another click",
+                      page.locator("#gov-previous .gov-prior").count()==1 and
+                      TITLE in page.locator("#gov-previous .gov-prior").inner_text())
+                check("date range does not expand followup composer",
+                      page.locator("#gov-editor").bounding_box()["height"]<=108 and
+                      not page.locator("#gov-dates").is_visible())
                 check("followup reads newly approved template",len(followup_model.calls)==3 and TEMPLATE_TITLE in str(followup_model.calls[-1]))
                 check("followup remains a draft before human submit",len(followup["work_items"])==1 and not followup["work_items"][0].get("receipt"))
                 open_card(FOLLOWUP_RECORD_TITLE)

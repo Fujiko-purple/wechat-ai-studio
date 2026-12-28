@@ -46,7 +46,9 @@
     host:$("activity"), esc, icon, num, timezone:()=>options.timezone,
     load:(id,seq)=>api("event",{id,seq}), material:(id,seq,ref)=>api("material",{id,seq,ref}), onError:revoked
   });
-  const conversation=window.createGovernConversation?.({root,api,esc,icon,num,link,revoked,states});
+  const conversation=window.createGovernConversation?.({root,api,esc,icon,num,link,revoked,states,
+    visible:activity.visible,locate:seq=>activity.locate(seq)});
+  const outcomes=window.createGovernOutcomes?.({host:$("outcome-index"),esc,icon,num});
   const archive=window.createGovernArchive({api,env:()=>({options,group}),dialog,closeDialog,navigate,esc,num,icon,revoked,message,prepareSearch:prepareArchiveSearch,date,valid:t=>t===modalTicket});
   for(const b of [$("archive"),$("archive-small")]) b.onclick=()=>archive.open();
   const memberDay=window.createMemberDay({api,dialog,closeDialog,navigate,esc,num,date,revoked,message,batchPlan,valid:t=>modalTicket===t});
@@ -76,7 +78,9 @@
     historyTicket++;
     clearTimeout(poll);
     activity.reset();
+    conversation?.reset(true);
     workbench?.reset();
+    outcomes?.reset();
     closeDialog();
     $("modal-content").replaceChildren();
     $("modal-actions").replaceChildren();
@@ -179,7 +183,8 @@
     reference = r;
     showPrepared(r);
     $("window").disabled = $("model").disabled = Boolean(r?.compare_ids || r?.source_refs);
-    $("to").disabled = $("batches").disabled = Boolean(r?.source_refs);
+    $("to").disabled = Boolean(r?.source_refs);
+    $("batches").disabled = !!r?.source_refs || $("window").value==="catalog" || recovering;
     if (r?.compare_ids || r?.source_refs) $("probe").checked=$("semantic").checked=false;
     $("ref").hidden = !r;
     $("ref").innerHTML = r ? `<button type="button" id="gov-remove" title="移除引用">
@@ -189,8 +194,8 @@
     }
     $("window").querySelector('[value="incremental"]').disabled = !!r;
     $("add").disabled = $("window").value === "incremental" || !!r?.source_refs;
-    $("add").textContent = r ? "更换引用" : "引用知识";
-    $("add").insertAdjacentHTML("afterbegin", icon("book"));
+    $("add").title = r ? "更换引用" : "引用知识";
+    $("add").setAttribute("aria-label",$("add").title);
     hint();
   }
 
@@ -262,14 +267,15 @@
     const incremental = $("window").value === "incremental";
     const local = $("model").value === "local";
     if (!recovering && !resuming) {
-      $("task").placeholder = local ? "输入体检备注，本机仅盘点来源和重复线索…" :
+      $("task").placeholder = local ? "输入体检备注…" :
         job ? "继续提问，或补充整理要求…" : "输入整理目标，或从下方选择任务…";
       const replyLabel = $("composer-title").querySelector("label");
       if (replyLabel) {
-        replyLabel.textContent = local ? "本机体检" : "补充指令";
+        replyLabel.textContent = local ? "输入体检备注…" : "继续这项任务，补充要求…";
         replyLabel.nextElementSibling.textContent = local ? "输入仅作备注，不调用模型" : "沿用上轮摘要，范围需重新确认";
       }
     }
+    conversation?.syncComposer();
     $("depth-field").hidden = local;
     $("probe-field").hidden = local || Boolean(reference?.compare_ids) || $("window").value!=="catalog" || (!reference && !$("probe").checked);
     $("semantic-field").hidden = $("probe-field").hidden || !$("probe").checked;
@@ -314,6 +320,7 @@
     $("window").value = mode;
     const incremental = mode === "incremental";
     $("batches").closest("label").hidden = mode==="catalog";
+    $("batches").disabled = mode==="catalog" || !!reference?.source_refs || recovering;
     $("dates").hidden = !incremental && mode !== "range";
     $("from").disabled = !!reference?.source_refs || (incremental && !!group.since);
     $("from").value = incremental ? (group.since || from || "") : from || options.today;
@@ -324,7 +331,7 @@
     $("from").max = $("to").max = options.today;
     $("from").min = "1970-01-01";
     $("add").disabled = incremental || !!reference?.source_refs;
-    $("add").title = incremental ? "增量整理覆盖全群，选定引用请切换为日期范围" : "";
+    $("add").title = incremental ? "增量整理覆盖全群，选定引用请切换为日期范围" : reference ? "更换引用" : "引用知识";
     hint();
   }
 
@@ -356,7 +363,7 @@
     if (r) $("composer-title").textContent = recovering ? "从第 "+num(r.recovery.batch)+" 批断点继续" :
       resuming ? "补跑未完成部分" : retry ? "重新整理" : "在本次整理的基础上继续";
     if (quiet) {
-      $("composer-title").innerHTML='<label id="gov-continue" for="gov-task">补充指令</label><small>沿用上轮摘要，范围需重新确认</small>';
+      $("composer-title").innerHTML='<label id="gov-continue" for="gov-task"></label><small></small>';
     }
     $("task").value = previous?.task ?? (retry || recover ? r.task : "");
     const defaultModel=group.model_stages?.includes("curator") ? "account" :
@@ -399,7 +406,10 @@
       $("batches").disabled = recovering;
       if ($("remove")) $("remove").disabled = true;
     }
-    $("preview").innerHTML = (recovering ? "预览恢复" : resuming ? "预览补跑" : "预览范围") + " " + icon("arrow");
+    const label = recovering ? "预览恢复" : resuming ? "预览补跑" : "预览范围";
+    $("preview").setAttribute("aria-label", label);
+    $("preview").title = label + " · Ctrl / ⌘ + Enter";
+    $("preview").innerHTML = `<span>${label}</span>${icon("arrow")}`;
     $("preview").disabled = false;
     if (r && !quiet) {
       $("options").open = locked;
@@ -428,12 +438,13 @@
   async function preview(e) {
     e.preventDefault();
     if ($("preview").disabled) return;
+    $("options").open=false;
     const mode = ["incremental","catalog"].includes($("window").value) ? $("window").value : "range";
     const catalogue = mode==="catalog";
     if (reference && mode==="incremental") return alert("指定知识只做专项核对，请使用日期范围或移除引用。");
     const request = {
       task:$("task").value.trim(), mode, start:$("from").value, end:$("to").value, model:$("model").value,
-      batches:Number($("batches").value), object:reference?.id ?? null, parent:job?.id || "", resume:resuming,
+      batches:catalogue?1:Number($("batches").value), object:reference?.id ?? null, parent:job?.id || "", resume:resuming,
       compare_ids:reference?.compare_ids || [],source_refs:reference?.source_refs || [],
       contrast_question:$("fixed-field").hidden?"":$("fixed").value.trim(),
       contrast:!$("contrast-field").hidden && $("contrast").checked,
@@ -527,6 +538,7 @@
           unsent.delete(formKey());
           modified = false;
           closeDialog();
+          conversation?.retain(job);
           navigate(response.id);
         });
       if ($("consent")) {
@@ -1133,12 +1145,14 @@
     const node = $("program-receipts"); if (!node) return; const state = programReceiptState;
     if (!state || !state.present || !group || state.scopeKey !== keyOf(group)) { node.replaceChildren(); node.hidden = true; return; }
     node.replaceChildren(); node.hidden = false;
+    node.dataset.empty = String(state.error==="receipt_store_absent" ||
+      (state.available && !state.items.length && !state.total && !state.partial && !state.skipped && !state.truncated && !state.loadError));
     const head = receiptEl("div", "gov-receipts-head"); head.append(receiptEl("h3", "", "程序回执")); if (state.available) { const counts = receiptEl("span", "gov-receipts-count", "共 " + num(state.total) + " 条 · 已显示 " + num(state.items.length) + " 条"); counts.dataset.receiptCount = ""; head.append(counts); }
     node.append(head);
     const footerText = "仅展示公开审计元数据、公开参数与产物摘要；不提供下载、任意文件路径、原始材料正文或完整内部输出。";
     if (!state.available) {
       let text = "程序回执当前不可用；仅显示任务原有详情。";
-      if (state.error === "receipt_store_absent") text = "旧任务没有程序回执记录：该任务早于回执功能，不影响查看任务详情和其他结果。";
+      if (state.error === "receipt_store_absent") text = "本次没有程序回执记录，不影响查看工具调用。";
       else if (state.error === "receipt_store_unreadable") text = "程序回执暂时无法读取；任务详情与其他结果仍可正常查看，请稍后刷新任务重试。";
       const note = receiptEl("p", "gov-receipts-note" + (state.error === "receipt_store_absent" ? "" : " warn"), text); note.dataset.receiptsNotice = state.error || "unavailable"; node.append(note, receiptEl("p", "gov-receipts-scope-note", footerText)); return;
     }
@@ -1208,7 +1222,9 @@
     const reviewLink=sent===1?`<a class="text-link" href="/inbox/${submitted[0].proposal_id}" target="_blank" rel="noopener">查看提案 #${submitted[0].proposal_id} ${icon("arrow")}</a>`:"";
     const reviewState=!live && r.drafts.length
       ? `<div class="gov-review-state">本次生成 ${num(r.drafts.length)} 份草案 · ${sent?"已送审 "+num(sent)+" 份":"尚未送审"} ${reviewLink || (sent?"· 在各草案中查看提案":"")}</div>`:"";
-    const headline=topicSummary(r) || `<p class="${live?"gov-working":r.status==="failed"?"gov-failure":""}">${esc(summary)}</p>`;
+    const headline=topicSummary(r) || (r.status==="completed" && conversation
+      ? conversation.summary(summary)
+      : `<p class="${live?"gov-working":r.status==="failed"?"gov-failure":""}">${esc(summary)}</p>`);
     update("conclusion",`${reviewState}${headline}
       ${r.sequence?`<p class="gov-tip${r.source_stale?" caution":""}">${r.source_stale?"原帖或相邻目录发生了变化，需重新对齐。":"仅核对选中原帖与相邻两段。作者和版本需人工确认，不记入增量。"}</p>`:""}
       ${r.source_refs?.length?`<p class="gov-tip${r.source_stale?" caution":""}">${r.source_stale?"引用、目标或所选背景已变化，请重新查找。":"本次仅核对 "+num(r.source_refs.length)+" 条所选消息片段，未检查整天消息。"} </p>`:""}
@@ -1224,12 +1240,15 @@
       ...(r.classes?.length>1?{batch:r.id}:{run:r.id,class:0})});
     const topics=!live && r.classes?.length ? `<div class="gov-topic-actions">
       ${["completed","partial"].includes(r.status)?`<a class="btn btn-primary" href="${esc(mapPath)}#topics">${icon("lineage")} 查看本次知识地图</a>`:""}
+      ${r.discover && r.status==="completed"?`<a class="text-link" href="${esc(resultPath)}&amp;compare=1">逐条核对分组 ${icon("arrow")}</a>`:""}
       <a class="text-link" href="${esc(resultPath)}">在知识库查看本次主题 ${icon("arrow")}</a>
       <small>${r.discover?"只展示两次判断共同支持的归属。":""}查看草案不会发布。</small></div>` : "";
     update("outputs",`${memberDay.result(r)}${cards("drafts",r.drafts)}${topics}${pendingTopics(r,resultPath)}${cards("classes",r.classes)}
       ${discarded(r.discarded)}
       ${findings(r)}`);
+    outcomes?.render(r);
     if (selected) inspect(selected.type,selected.index,null,true);
+    conversation?.afterRender(r);
     $("live").textContent = states[r.status] + (latest?.label?" · "+latest.label:"");
     if (!$("editor").hidden) return;
     $("follow").hidden = false;
@@ -1246,6 +1265,10 @@
       update("follow",`<small>请对照群聊原文后再决定是否送审。</small><a class="btn" href="/studio#lab/history">返回群友原话</a>`);
     } else if (r.discover) {
       const ok=r.findings.some(f=>f.discovery);
+      if(ok && r.classes?.length && r.status==="completed" && conversation && !composerFolded) {
+        editor(r,{quiet:true});
+        return;
+      }
       const canResume=!ok&&!r.continued_by&&r.events?.some(e=>["checkpoint","model"].includes(e.kind)&&e.status==="ok")&&options.models.some(m=>m.id===r.model);
       update("follow",`<small>${ok?"复核分歧尚未纳入，不改动原知识。":r.continued_by?"已有完成的续跑任务。":"试分未完成，可重新选择范围。"}</small>
         ${canResume?'<button class="btn" id="gov-resume-trial">继续试分</button>':""}
@@ -1476,6 +1499,7 @@
     stamp++;
     detailSeq++; resetProgramReceiptsState();
     workbench?.reset();
+    outcomes?.reset();
     conversation?.reset();
     composerFolded=false;
     clearTimeout(poll);
@@ -1742,7 +1766,11 @@
       case "gov-recover":
         closeInspector();
         conversation?.showPane("chat");
-        editor(job, {retry:b.id==="gov-again", recover:b.id==="gov-recover"});
+        if (b.id==="gov-continue" && composerFolded && job.mode!=="member_day") {
+          composerFolded=false;
+          editor(job,{quiet:true});
+          $("task").focus({preventScroll:true});
+        } else editor(job, {retry:b.id==="gov-again", recover:b.id==="gov-recover"});
         break;
       case "gov-back":
         memo();
@@ -1757,7 +1785,10 @@
   $("editor").oninput = () => { modified = true; hint(); };
   $("model").onchange = hint;
   $("probe").onchange = $("semantic").onchange = $("contrast").onchange = hint;
-  $("window").onchange = e => range(e.target.value);
+  $("window").onchange = e => {
+    range(e.target.value);
+    if (!$("dates").hidden) conversation?.editDates();
+  };
   $("task").onkeydown = e => {
     if ((e.metaKey || e.ctrlKey) && e.key==="Enter" && !e.isComposing) {
       e.preventDefault();
