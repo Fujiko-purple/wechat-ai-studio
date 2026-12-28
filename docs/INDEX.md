@@ -5,6 +5,7 @@
 - [架构总览](architecture/01-overview.md) · [知识对象](architecture/02-ontology-model.md) · [检索与上下文](architecture/03-retrieval-and-compiler.md)
 - [治理 Agent](architecture/04-curator-agent.md) · [人工治理](contracts/manual-governance.md) · [治理契约](contracts/governance.md)
 - [完整阅读与来源分页](contracts/governance-reading.md) · [执行过程界面](design/governance-reading-timeline.md)
+- [管家多轮调用决策](adr/ADR-036-governance-tool-protocol.md) · [纠错与模型用量回归](reports/curator-reliability.md)
 - [重组试查规模与写锁实测](reports/reorg-trial-cost.md)
 - [接入事件](contracts/access-event.md) · [数据库](contracts/database-schema.md) · [管理台](contracts/studio.md)
 - [发现账号和群、同步存档](runbooks/private-runtime.md#同步群聊) · [只读来源边界](adr/ADR-034-archive-sync.md)
