@@ -28,6 +28,8 @@
 
 ## 适用模块
 
+操作指南见[人设与模型](../design/assistant-settings-usability.md)和[回复与诊断](../design/operations-usability.md)。调用追踪的列表计数按所选群和全部页统计。详情只合并同一追踪编号且不属于管家任务的用量记录。模型请求不含跳过项，异常阶段和最终状态分别显示。阶段耗时合计与整轮起止时间可能不同。无法解析的追踪不展示损坏的原文。账号设置仍由普通管理台管理。
+
 `admin`、`pipeline`、`context`、`llm`、`core/events.py`、`storage/worklog.py` 和 `tools/studio_snapshot.py`。所有业务 API 都沿用管理台的身份、Host、Origin 与 CSRF 校验。页面 GET 不触发模型。私有内容不缓存。群 AI 的一次回复、管家的一次工作和操作者的一次试聊各有自己的记录。
 
 ## 输入输出
