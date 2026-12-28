@@ -157,7 +157,7 @@ SELECT o.id            AS object_id,
        s.scope_type    AS scope_type,
        COALESCE(g.name, ac.display_name, s.scope_key) AS scope_name,
        COALESCE(e.canonical_name, m.term, w.title, mb.display_name,
-                ch.title, ep.topic_title, '')          AS name
+                ch.title, ep.topic_title, rec.title, '') AS name
   FROM objects o
   JOIN scopes s ON s.id = o.scope_id
   LEFT JOIN groups g ON g.scope_id = o.scope_id
@@ -168,6 +168,7 @@ SELECT o.id            AS object_id,
   LEFT JOIN members mb ON mb.object_id = o.id
   LEFT JOIN chapters ch ON ch.object_id = o.id
   LEFT JOIN episodes ep ON ep.object_id = o.id
+  LEFT JOIN records rec ON rec.object_id = o.id
 """
 _OBJECT_SQL = _OBJECT_SELECT + " WHERE o.id = ?"
 
@@ -266,6 +267,47 @@ def fetch_object(conn: sqlite3.Connection, object_id: int) -> dict[str, Any] | N
     return rows[0] if rows else None
 
 
+_FIELD_NAMES = {
+    "title": "标题", "topic_title": "主题", "canonical_name": "名称",
+    "display_name": "显示名", "term": "用语", "summary": "摘要", "description": "说明", "overview": "概览",
+    "definition": "定义", "content": "内容", "body": "正文", "meaning": "含义",
+    "entity_type": "类型", "domain": "领域", "scope_id": "范围编号", "status": "状态",
+    "template_version": "模板版本",
+}
+
+
+def _snapshot_changes(before: str, after: str) -> list[dict[str, str]]:
+    """只对两侧快照中均明确记录的业务字段作摘录。审计原文始终保留。"""
+    if not before or not after:
+        return []
+    try:
+        left, right = json.loads(before), json.loads(after)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return []
+
+    def excerpt(key: str, value: Any) -> str:
+        if key == "status" and value in ("active", "archived"):
+            return "使用中" if value == "active" else "已归档"
+        text = str(value) if value is not None else "未设置"
+        return (text[:100] + "…" if len(text) > 100 else text) or "空文本"
+
+    changes = []
+    for old, new in ((left, right), (left.get("fields"), right.get("fields"))):
+        if not isinstance(old, dict) or not isinstance(new, dict):
+            continue
+        for key, label in _FIELD_NAMES.items():
+            if key not in old or key not in new or old[key] == new[key]:
+                continue
+            if any(isinstance(v, (list, dict)) for v in (old[key], new[key])):
+                continue
+            a, b = excerpt(key, old[key]), excerpt(key, new[key])
+            if a != b:
+                changes.append({"label": label, "before": a, "after": b})
+    return changes[:3]
+
+
 def audit_timeline(
     conn: sqlite3.Connection, object_id: int, limit: int = AUDIT_LIMIT
 ) -> list[dict[str, Any]]:
@@ -275,6 +317,7 @@ def audit_timeline(
         row["before_text"] = pretty_json(row.get("before_json"))
         row["after_text"] = pretty_json(row.get("after_json"))
         row["has_snapshot"] = bool(row["before_text"] or row["after_text"])
+        row["change_samples"] = _snapshot_changes(row["before_text"], row["after_text"])
     return rows
 
 

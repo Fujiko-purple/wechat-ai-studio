@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}待审核 · 示例助手 Studio{% endblock %}
-{% block styles %}<link rel="stylesheet" href="/static/review.css?v={{ asset_version|default('2') }}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/review.css?v={{ asset_version|default('2') }}">
+<link rel="stylesheet" href="/static/inbox.css?v={{ asset_version|default('2') }}">{% endblock %}
 {% macro inbox_url(page,view) -%}
 /inbox?page={{ page }}{% if view != 'open' %}&amp;view={{ view }}{% endif %}
 {%- endmacro %}
@@ -35,7 +36,7 @@
   {% set run = snapshot.run %}
   {% set target_name = pr.name or pv.object_type_label or "未命名知识" %}
   <div class="review-top">
-    <a href="{{ inbox_url(origin_page,origin_view) }}" class="back-link" id="review-back">{{ icon("back") }} 返回审核列表</a>
+    <a href="{{ inbox_url(origin_page,origin_view) }}" class="back-link" id="review-back" data-focus-id="{{ pr.id }}">{{ icon("back") }} 返回审核列表</a>
     {% if snapshot.activity and run %}
       <a class="link" href="/govern?run={{ run.run_id | urlencode }}&amp;room={{ snapshot.activity.room }}&amp;account={{ snapshot.activity.account }}">查看管家执行记录 {{ icon("arrow") }}</a>
     {% elif run %}<a class="link" href="/curator-runs/{{ run.run_id | urlencode }}">查看整理任务 {{ icon("arrow") }}</a>{% endif %}
@@ -61,7 +62,12 @@
           {% if tg %}<span>{{ tg.type_label }} · 知识 #{{ tg.object_id }}</span>{% elif pv.object_type_label %}<span>{{ pv.object_type_label }}</span>{% endif %}
           <span>提案 #{{ pr.id }}</span><time>{{ pr.created_at | ts }}</time>
         </div>
-        <div class="review-divider"></div>
+        <nav class="review-jumps" aria-label="跳到提案内容">
+          <a href="#review-evidence">群聊证据 {{ snapshot.evidence | length }}</a>
+          {% if snapshot.manual_draft or snapshot.recheck %}<a href="#review-trials">检索核对</a>{% endif %}
+          <a href="#review-decision">影响与{{ "审核" if pr.pending else "记录" }}</a>
+        </nav>
+        <div class="review-why"><h3>提案理由</h3>{{ value(pr.rationale or "未记录理由") }}</div>
         {% if pv.kind in ("create", "classification", "template") %}
           <h2>{{ "字段模板定义" if pv.kind == "template" else ("分类定义" if pv.kind == "classification" else "新增内容") }} <small>{{ pv.fields | length }} 项</small></h2>
           <dl class="review-fields">
@@ -90,7 +96,7 @@
         {% elif not pv.changes and not pv.fields %}
           <p class="note">{{ "批准后，这条知识将归档。" if pr.action_type == "archive_object" else "这条提案没有可展示的变更字段。" }}</p>
         {% endif %}
-        <div class="review-divider"></div>
+        {% if snapshot.archive or cs or pv.kind == "template" %}<div class="review-divider"></div>{% endif %}
         {% if snapshot.archive %}
           <h2>归档影响</h2>
           <p class="review-text">涉及 {{ snapshot.archive.impact.aliases }} 个别名、{{ snapshot.archive.impact.links }} 条关联和 {{ snapshot.archive.impact.sources }} 条本群原话。归档只撤下选定知识，保留原文、出处与审核历史。其他知识和群聊里仍可能有相关内容。</p>
@@ -139,10 +145,26 @@
         {% if pv.kind == "template" %}
           <p class="notice">字段模板修改只新建不可变版本；旧记录继续按绑定的 template_id/template_version 读取，不会自动迁移或改写。停用只阻止新建。</p>
         {% endif %}
-        <h2>提案理由</h2>
-        <p class="review-text">{{ pr.rationale or "未记录理由" }}</p>
       </section>
-      <section class="panel">
+      <section id="review-evidence" class="panel" tabindex="-1">
+        <h2>群聊证据 <small>{{ snapshot.evidence | length }} 条</small></h2>
+        {% if snapshot.archive %}<p class="notice">此次操作依据管理员选择的条目及其版本，不修改原群消息。</p>
+        {% elif not snapshot.evidence %}<p class="notice">没有附上原消息，建议先核实来源。</p>{% endif %}
+        {% for ev in snapshot.evidence %}
+          <details{% if loop.first %} open{% endif %}>
+            <summary>
+              <span class="review-status{% if ev.evidence_role == 'contradict' %} tag-conflict{% endif %}">{{ ev.role_label }}</span>
+              <b>{{ ev.sender_display }}</b> <small>{{ ev.sent_at | ts }}</small>
+            </summary>
+            <p class="review-quote">{{ ev.excerpt_text or "未保存摘录" }}</p>
+            <small>消息摘录 · {{ ev.excerpt_length }} 字{% if ev.group_label %} · {{ ev.group_label }}{% endif %}</small>
+            {% if ev.missing %}<p class="notice">库中找不到原消息，暂时无法核对。</p>{% endif %}
+            <details class="review-raw"><summary>消息标识</summary><div class="review-ref">消息 {{ ev.msg_uid }} · {{ ev.sender_display }}{% if ev.show_wxid %}（{{ ev.show_wxid }}）{% endif %}</div></details>
+          </details>
+        {% endfor %}
+      </section>
+      {% if snapshot.manual_draft or snapshot.recheck %}
+      <section class="panel" id="review-trials" tabindex="-1">
         {% if snapshot.manual_draft %}
           <h2>送审前的检索对照</h2>
           {% if snapshot.trial %}
@@ -178,7 +200,7 @@
               </details>
             {% endif %}
           {% else %}<p>未保存试查明细，请先核对。</p>{% endif %}
-          {% if pr.pending %}<p class="note">批准后，以下直接证据会一并关联到正式知识。请核对原话是否确实支持改动。</p>{% endif %}
+          {% if pr.pending %}<p class="note">批准后，直接证据会一并关联到正式知识。请核对原话是否确实支持改动。</p>{% endif %}
         {% endif %}
         {% if snapshot.recheck %}
           {% set check = snapshot.recheck %}
@@ -218,24 +240,10 @@
             {% endif %}
           </div>
         {% endif %}
-        <h2>群聊证据 <small>{{ snapshot.evidence | length }} 条</small></h2>
-        {% if snapshot.archive %}<p class="notice">此次操作依据管理员选择的条目及其版本，不修改原群消息。</p>
-        {% elif not snapshot.evidence %}<p class="notice">没有附上原消息，建议先核实来源。</p>{% endif %}
-        {% for ev in snapshot.evidence %}
-          <details{% if loop.first %} open{% endif %}>
-            <summary>
-              <span class="review-status{% if ev.evidence_role == 'contradict' %} tag-conflict{% endif %}">{{ ev.role_label }}</span>
-              <b>{{ ev.sender_display }}</b> <small>{{ ev.sent_at | ts }}</small>
-            </summary>
-            <p class="review-quote">{{ ev.excerpt_text or "未保存摘录" }}</p>
-            <small>消息摘录 · {{ ev.excerpt_length }} 字{% if ev.group_label %} · {{ ev.group_label }}{% endif %}</small>
-            {% if ev.missing %}<p class="notice">库中找不到原消息，暂时无法核对。</p>{% endif %}
-            <div class="review-ref">消息 {{ ev.msg_uid }} · {{ ev.sender_display }}{% if ev.show_wxid %}（{{ ev.show_wxid }}）{% endif %}</div>
-          </details>
-        {% endfor %}
       </section>
+      {% endif %}
     </div>
-    <div class="review-column review-sticky">
+    <div class="review-column review-sticky" id="review-decision" tabindex="-1">
       <section class="panel">
         <h2>影响范围</h2>
         <dl class="review-info">
@@ -250,7 +258,9 @@
         </dl>
         {% if pr.pending %}
           <div class="review-divider"></div>
+          {% if cf %}<p class="review-conflict">版本已变化，无法直接批准。</p>{% else %}
           <p class="muted">批准会写入知识库。拒绝只更新提案状态。</p>
+          {% endif %}
           <div class="review-actions" data-description="#{{ pr.id }} · {{ pr.action_label }} · {{ target_name }} · {{ pv.scope_label or '范围未记录' }}">
             <button class="btn" type="button" id="inbox-reject" data-proposal="{{ pr.id }}">拒绝</button>
             {% set approve_labels = {"retire_classification":"批准停用分类","publish_classification":"批准发布分类","merge_classification":"批准合并分类","split_classification":"批准拆分分类","retire_field_template":"批准停用字段模板","publish_field_template":"批准发布字段模板","apply_reorganization":"批准应用重组","revert_reorganization":"批准补偿撤销"} %}
@@ -292,18 +302,23 @@
   {% set run = snapshot.latest_run %}
   {% set view = snapshot.view %}
   {% set selectable = snapshot.rows | selectattr("selectable") | list %}
-  <div class="page-intro">
-    <div><h2>审核提案</h2><p>对照原消息和改动，再决定哪些内容写入知识库。</p></div>
+  <div class="review-tools">
+    <form class="review-find" role="search" id="inbox-find" autocomplete="off">
+      {{ icon("search") }}
+      <input type="search" id="inbox-filter" aria-label="筛选本页提案，输入井号和编号可直接打开" placeholder="筛选本页 · 输入 #编号直达提案" maxlength="100">
+      <button type="submit" hidden>打开</button>
+    </form>
     <a class="btn" href="/curator-runs">{{ icon("bot") }} 查看整理记录</a>
   </div>
-  <section class="panel review-list">
+  <section class="panel review-list" data-view="{{ view }}" data-page="{{ page }}">
     <div class="review-tabs" role="navigation" aria-label="按审核状态筛选">
-      {% for key, label in [("open","待处理"),("pending","待审提案"),("conflict","版本冲突"),("handled","已处理")] %}
+      {% for key, label in [("open","全部待处理"),("pending","待审提案"),("conflict","版本冲突"),("handled","已处理")] %}
         <a href="/inbox{% if key != 'open' %}?view={{ key }}{% endif %}" {% if view == key %}aria-current="page"{% endif %}>
           {{ label }} <span>{{ snapshot.counts[key] | num }}</span>
         </a>
       {% endfor %}
     </div>
+    <div class="review-found" id="inbox-matches" role="status" hidden></div>
     {% if snapshot.rows %}
       {% if selectable %}
         <div class="review-batch">
@@ -328,7 +343,7 @@
                        data-description="#{{ row.id }} · {{ row.action_label }} · {{ row.target_display }} · {{ row.scope_label }}">
               {% endif %}
               <div>
-                <a class="review-subject" href="/inbox/{{ row.id }}{% if page > 1 or view != 'open' %}?page={{ page }}&amp;view={{ view }}{% endif %}">{{ row.target_display }}</a>
+                <a id="proposal-{{ row.id }}" class="review-subject" href="/inbox/{{ row.id }}{% if page > 1 or view != 'open' %}?page={{ page }}&amp;view={{ view }}{% endif %}">{{ row.target_display }}</a>
                 <small>#{{ row.id }} · {{ row.action_label }}{% if row.target_hint %} · {{ row.target_hint }}{% endif %}{% if row.base_version is not none %} · v{{ row.base_version }}{% endif %}</small>
                 {% if row.rationale_preview %}<span class="review-preview">{{ row.rationale_preview }}</span>{% endif %}
                 {% if row.conflict_line %}<span class="review-conflict">{{ row.conflict_line }}</span>{% endif %}
@@ -337,7 +352,7 @@
             <td>{{ row.scope_label }}{% if row.run_id %}<small><a class="review-inline" title="{{ row.run_id }}" href="/curator-runs/{{ row.run_id | urlencode }}">查看整理任务</a></small>{% endif %}</td>
             <td class="num">{{ row.evidence_count | num }}</td>
             <td><time>{{ row.created_at | ts }}</time></td>
-            <td><span class="review-status tag-{{ row.review_status }}">{{ row.status_label }}</span></td>
+            <td><span class="review-status tag-{{ 'conflict' if row.conflict_line else row.review_status }}">{{ "待复核" if row.review_status == "pending" and row.conflict_line else row.status_label }}</span></td>
           </tr>
         {% endfor %}
         </tbody>
@@ -349,21 +364,7 @@
       </div>
     {% else %}
       <div class="review-empty">
-        <svg viewBox="0 0 208 142" aria-hidden="true">
-          <circle cx="104" cy="70" r="68" fill="#f0eeff"/>
-          <ellipse cx="104" cy="125" rx="75" ry="6" fill="#eae8ff"/>
-          <g stroke="#a19aef" stroke-width="2" fill="none" stroke-linecap="round">
-            <path d="M39 35v12m-6-6h12m129 22v8m-4-4h8"/><circle cx="25" cy="83" r="3"/>
-          </g>
-          <path d="M46 89 65 54h78l19 35v28H46z" fill="#a398ef"/>
-          <g transform="rotate(-8 104 70)">
-            <rect x="68" y="26" width="71" height="80" rx="8" fill="white" stroke="#887def" stroke-width="2.5"/>
-            <path d="M80 45h26m-26 12h45m-45 12h40" stroke-width="5" stroke-linecap="round" stroke="#d1cbff"/>
-          </g>
-          <path d="M45 85H83q6 0 8 6c4 12 22 12 26 0q2-6 8-6h38v26q0 10-10 10H55q-10 0-10-10Z" fill="#6b60df"/>
-          <circle cx="143" cy="39" r="20" fill="#45b59f" stroke="#fff" stroke-width="3"/>
-          <path d="m134 39 6 6 12-13" stroke="white" fill="none" stroke-width="4" stroke-linecap="round"/>
-        </svg>
+        {{ icon("inbox") }}
         {% if view == "open" %}
           <h2>现在没有待审提案</h2>
           <p>管家提出新建议后，会在这里等你核对。</p>

@@ -50,7 +50,6 @@
   });
 
   const dialog = byId("review-confirm");
-  if (!dialog) return;
 
   const approve = byId("inbox-approve");
   const reject = byId("inbox-reject");
@@ -65,9 +64,65 @@
   let action;
   let busy = false;
 
+  // 列表可能没有可操作项。查看、筛选与编号直达无需审批权限。
+  const back = byId("review-back");
+  if (back) back.hash = "proposal-" + back.dataset.focusId;
+  const search = byId("inbox-filter");
+  const visible = box => !box.disabled && !box.closest("tr").hidden;
+  if (search) {
+    const list = document.querySelector(".review-list");
+    const rows = [...list.querySelectorAll("tbody tr")];
+    const result = byId("inbox-matches");
+    const open = byId("inbox-find").querySelector("button");
+    const direct = () => /^#[1-9]\d{0,18}$/.test(search.value.trim());
+    function filter() {
+      const term = search.value.trim().toLowerCase();
+      const byNumber = direct();
+      let count = 0;
+      for (const row of rows) {
+        const match = byNumber ? row.querySelector(".review-subject").id === "proposal-" + term.slice(1)
+          : row.textContent.toLowerCase().includes(term);
+        row.hidden = !match;
+        if (match) count++;
+        else {
+          const box = row.querySelector("input");
+          if (box) box.checked = false;
+        }
+      }
+      result.hidden = !term;
+      result.textContent = byNumber ? "按回车可直接打开提案 " + term
+        : count ? "本页匹配 " + count + " 条" : "本页没有匹配项，试试其他关键词或编号。";
+      open.hidden = !byNumber;
+      updateBatch();
+    }
+    search.addEventListener("input", filter);
+    byId("inbox-find").addEventListener("submit", event => {
+      event.preventDefault();
+      if (direct()) {
+        const id = search.value.trim().slice(1);
+        if (BigInt(id) > 9223372036854775807n) {
+          result.textContent = "编号超出范围，请核对后再试。";
+          return;
+        }
+        location.assign("/inbox/" + id + "?page=" + list.dataset.page + "&view=" + list.dataset.view);
+      } else {
+        const shown = rows.filter(row => !row.hidden);
+        if (shown.length === 1) shown[0].querySelector(".review-subject").focus();
+      }
+    });
+    for (const row of rows) {
+      row.addEventListener("click", event => {
+        if (event.target.closest("input,button,a,label") || window.getSelection()?.toString()) return;
+        row.querySelector(".review-subject").click();
+      });
+    }
+    if (search.value) filter();
+  }
+  if (!dialog) return;
+
   function updateBatch() {
     if (!batch) return;
-    const available = boxes.filter(b => !b.disabled);
+    const available = boxes.filter(visible);
     const regular = available.filter(b => b.dataset.archive !== "true");
     const checked = regular.filter(b => b.checked).length;
     const archived = available.filter(b => b.checked && b.dataset.archive === "true").length;
@@ -82,7 +137,7 @@
   if (batch) {
     selectAll.addEventListener("change", () => {
       for (const box of boxes) {
-        if (!box.disabled && box.dataset.archive !== "true") box.checked = selectAll.checked;
+        if (visible(box) && box.dataset.archive !== "true") box.checked = selectAll.checked;
       }
       updateBatch();
     });
@@ -94,7 +149,7 @@
     if (busy || button.disabled) return;
     const many = kind === "batch";
     const decline = kind === "reject";
-    const selected = many ? boxes.filter(b => b.checked && !b.disabled) : [button];
+    const selected = many ? boxes.filter(b => b.checked && visible(b)) : [button];
     if (!selected.length) return;
     const ids = selected.map(b => Number(many ? b.value : b.dataset.proposal));
     const undo=kind==="restore";

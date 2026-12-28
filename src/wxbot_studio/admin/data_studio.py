@@ -230,7 +230,7 @@ def detail(world, scope, key, cfg=None):
                 sections=packet.get("sections") or {}, sources=sources, invalid=bool(err))
 
 
-def _catalogue(world, scope, *, query="", object_id=None):
+def _catalogue(world, scope, *, query="", object_id=None, lineage=False):
     """查目录名和别名。群内查询同时校验对象、父作品、别名各自的可见范围。"""
     visible = tuple(scope.readable_ids()) if scope else (None, None, None)
     params = {"all": int(scope is None), "one": visible[0], "two": visible[1], "three": visible[2],
@@ -241,11 +241,16 @@ def _catalogue(world, scope, *, query="", object_id=None):
     params["work"] = title
     params["chapter"] = (parse_chapter_order(query)
                          if match and match.end() == len(query) and len(match[1]) <= 8 else None)
-    rows = world.execute("""
+    # 只有全库来源追溯允许按模板记录标题定位。普通目录和群工作区沿用原查询。
+    record_title = ""
+    if scope is None and lineage:
+        record_title = """(SELECT r.title FROM records r
+                            WHERE r.object_id=o.id AND r.scope_id=o.scope_id),"""
+    rows = world.execute(f"""
         WITH catalogue AS (
             SELECT o.id, o.object_type, o.scope_id, o.version, c.work_object_id AS parent,
                    c.order_no, parent.title AS book,
-                   COALESCE(w.title, c.title, m.display_name, e.canonical_name, k.term, ep.topic_title, '') AS name
+                   COALESCE(w.title, c.title, m.display_name, e.canonical_name, k.term, ep.topic_title, {record_title} '') AS name
             FROM objects o
             LEFT JOIN works w ON w.object_id=o.id
             LEFT JOIN chapters c ON c.object_id=o.id
@@ -283,12 +288,14 @@ def lookup(world, scope, payload):
     if not isinstance(text, str) or not 1 <= len(text.strip()) <= 100:
         raise StudioError("请填写 1 到 100 字的名称")
     results = []
-    for row in _catalogue(world, scope, query=text.strip()):
+    lineage = scope is None and payload.get("source") == "lineage"
+    for row in _catalogue(world, scope, query=text.strip(), lineage=lineage):
         kind, oid = row["object_type"], row["id"]
         name = row["name"] or "未命名"
         if kind == "chapter":
             name = f"《{row['book']}》{name}"
-        results.append(dict(id=oid, name=name[:160], kind=KINDS.get(kind, "知识"),
+        label = "通用记录" if lineage and kind == "record" else KINDS.get(kind, "知识")
+        results.append(dict(id=oid, name=name[:160], kind=label,
                             work=oid if kind == "work" else row["parent"]))
     return {"items": results}
 

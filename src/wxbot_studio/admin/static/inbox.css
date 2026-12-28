@@ -1,0 +1,69 @@
+.review-tools,.review-find,.review-jumps{display:flex;align-items:center;gap:10px}
+.review-tools{justify-content:space-between;margin-bottom:12px}
+.review-tools>.btn{flex:none}
+.review-find{width:min(450px,100%);min-width:0;border:1px solid var(--line);background:white;border-radius:8px;padding:0 12px;color:var(--muted)}
+.review-find:focus-within{border-color:var(--action);box-shadow:0 0 0 2px var(--tint)}
+.review-find input{min-width:0;flex:1;background:none;color:var(--ink);padding:8px 0;outline:none;border:0}
+.review-find button{color:var(--action);padding:6px}
+.review-found{color:var(--muted);font-size:13px;padding:10px 16px;background:#f8faff}
+.review-list{padding:0;overflow:hidden}
+.review-list .review-tabs,.review-list .review-batch{padding-inline:16px;gap:12px}
+.review-list .review-tabs{gap:0 24px}
+.review-list .review-tabs a{padding-block:12px 10px}
+.review-list .review-batch{padding-block:8px}
+.review-queue tbody tr{cursor:pointer}
+.review-queue tbody tr[hidden],.review-found[hidden],.review-find button[hidden]{display:none}
+.review-queue tbody tr:hover,.review-queue tr:has(.review-subject:target){background:#f4f8ff}
+.review-queue tbody tr:has(input:checked){background:var(--tint)}
+.review-subject:target{color:var(--action)}
+.review-queue .review-subject,.review-layout [id^=review-]{scroll-margin-top:95px}
+.review-list .review-empty>.icon{color:var(--action);width:36px;height:36px;margin-bottom:10px}
+.review-layout{gap:14px}
+.review-column{gap:14px}
+.review-meta .badge{color:var(--action);background:var(--tint)}
+.review-column .review-retest{margin:0}
+.review-column .review-retest:not(:first-child){margin-top:16px}
+.review-sticky{top:68px}
+.review-top{margin-bottom:12px}
+.review-jumps{gap:6px 18px;flex-wrap:wrap;border-top:1px solid var(--line);margin-top:12px;padding:10px 0;font-size:13px;color:var(--action)}
+.review-jumps a:hover{text-decoration:underline;text-underline-offset:3px}
+.review-column .review-why{background:#f6f8fb;padding:10px 12px;margin-bottom:16px;border-radius:6px}
+.review-column .review-why h3{font-size:12px;color:var(--muted);margin:0 0 4px}
+.review-column .review-why .review-text{margin:0;line-height:1.6}
+.review-column .review-raw{padding:4px 0;margin-top:2px;border:none}
+.review-column .review-raw summary{color:var(--muted);font-size:12px}
+.review-column .review-quote{background:#f5f8ff;border-left:3px solid #abc4ff;border-radius:3px;padding:9px 12px}
+@media(min-width:851px){
+  .review-queue th,.review-queue td{padding-block:10px}
+  .review-queue :is(th,td):first-child{padding-left:16px}
+  .review-queue :is(th,td):last-child{padding-right:16px;white-space:nowrap}
+  .review-queue td:first-child{width:43%}
+  .review-queue td:nth-child(2){width:17%}
+  .review-queue :is(th,td):nth-child(3){text-align:center}
+  .review-queue tr:not(:has(input)) .review-pick{padding-left:26px}
+  .review-queue .review-preview{margin-top:3px}
+  .review-queue .review-subject{font-size:15px}
+}
+@media(max-width:850px){
+  .review-list .review-tabs{justify-content:space-between;gap:0 9px}
+  .review-queue .review-preview{font-size:13px;color:var(--ink)}
+  .review-list .review-batch{gap:4px 12px}
+  .review-queue tbody tr{padding-block:12px}
+  .review-queue tbody td:nth-child(2){width:100%;display:flex;align-items:baseline;justify-content:space-between}
+  .review-queue tbody td:nth-child(2) small{flex:none;margin-top:0}
+}
+@media(max-width:540px){
+  .review-tools{flex-wrap:wrap;gap:4px}
+  .review-tools>.btn{margin-left:auto;background:none;color:var(--action);border:0;padding:5px}
+  .review-list .review-tabs{display:grid;grid-template-columns:1fr 1fr;padding:4px;gap:2px}
+  .review-list .review-tabs a{justify-content:center;border:0;padding-block:9px;border-radius:5px}
+  .review-tabs a[aria-current]{background:var(--tint)}
+  .review-list .review-batch{padding-inline:12px}
+  .review-list .review-batch label{min-height:30px}
+  .review-queue tbody td:first-child{padding-right:60px}
+  .review-queue .review-pick{gap:7px}
+  .review-queue tbody td:last-child{right:10px;top:12px}
+  .review-queue .review-status{font-size:11px;padding-inline:6px}
+  .review-jumps{gap:6px 12px}
+  .review-heading{flex-wrap:wrap}
+}
