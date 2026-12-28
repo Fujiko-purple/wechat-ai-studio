@@ -53,6 +53,32 @@ def outcome(job):
 
 
 class Tests(unittest.TestCase):
+    def test_bad_material_choice_shows_only_the_category_and_stops(self):
+        from wxbot_studio.curator import semantic_trial, session
+
+        for invalid, code in (
+            ('{"action":"gap","views":[2],"picks":[]}', "selection_views"),
+            ('{"action":"guess","views":[],"picks":[]}', "selection_action"),
+            ('{"action":"use","views":[],"picks":[{"id":1,"reason":[]}]}', "selection_picks"),
+            ('{"action":"use","views":[],"picks":[]}', "selection_picks"),
+            ('{"action":"use","views":[]}', "fields"),
+            ("private-output", "json"),
+        ):
+            with self.assertRaises(session.InvalidReview) as ctx:
+                semantic_trial.parse(invalid, 1, 1)
+            self.assertEqual(ctx.exception.code, code)
+            self.assertNotIn("private-output", str(ctx.exception))
+        with sample() as (cfg, world):
+            _, req = setup(cfg, world)
+            m = service(cfg, dict(NEED, views=["private-invalid-ref"]))
+            job = launch(m, req)
+            self.assertEqual(job["status"], "failed")
+            self.assertEqual(m.llm.calls, 1)
+            event = next(e for e in job["events"] if e["kind"] == "model")
+            self.assertIn("补查主题编号", event["summary"])
+            self.assertNotIn("private-invalid-ref", str(job))
+            self.assertFalse(any(e["tool"] == "query_topics" for e in job["events"]))
+
     def test_two_pass_probe_scoped_pure_and_review_does_not_see_labels(self):
         with sample() as (cfg, w):
             ids, req = setup(cfg, w)

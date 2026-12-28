@@ -180,8 +180,14 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
 
     try:
         source_range = spec.get("catalog_source_grant")
-        range_detail = (f"本次授权 {source_range['readable']} 条关联原话，按需分页读取，启动时不预载全文。"
-                        if source_range else f"本次选择 {spec['selected']} 条，共 {len(batches)} 批。")
+        if source_range:
+            range_detail = f"本次授权 {source_range['readable']} 条关联原话，按需分页读取，启动时不预载全文。"
+        elif spec.get("discover"):
+            range_detail = "按确认的知识范围试分，不读取群聊消息。"
+        elif spec["mode"] == "catalog" and not spec["selected"]:
+            range_detail = "核对现有知识，未选取群聊消息。"
+        else:
+            range_detail = f"本次选择 {spec['selected']} 条消息，共 {len(batches)} 批。"
         save_step(
             "确定处理范围", range_detail
         )

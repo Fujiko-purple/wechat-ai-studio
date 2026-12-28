@@ -35,6 +35,9 @@ class InvalidReview(ValueError):
         "membership": "归属编号不在提供的主题内、重复或超过三项",
         "quote": "引文编号不在当前条目的片段内",
         "why": "归属依据超长、为空或含不可用字符",
+        "selection_action": "选材动作不在本次允许范围内",
+        "selection_picks": "选材数量与动作不符，或材料编号、依据类型不符合要求",
+        "selection_views": "补查主题编号无效、重复、超过两项或与选材动作不符",
     }
 
     def __init__(self, code, position=None):
@@ -59,6 +62,29 @@ def _decode(text):
     # Reject non-finite numbers and lone surrogates before the first write.
     dumps(value).encode("utf-8")
     return value
+
+
+def _action_problem(text, code):
+    """Explain a rejected request without copying, repairing or executing any of its content."""
+    if code != "invalid_json":
+        return {
+            "bad_purpose": "公开目标须为不超过 180 字的文本。",
+            "sensitive_field": "请求带有敏感字段，已拦截。",
+            "unknown_fields": "请求包含未约定的字段。",
+            "bad_arguments": "工具参数须放在 arguments 对象中。",
+            "bad_summary": "结束说明应为 1 至 1200 字的文本。",
+        }.get(code, "模型动作格式未通过校验。")
+    try:
+        _decode(text)
+    except json.JSONDecodeError as exc:
+        if exc.msg == "Extra data":
+            return "JSON 对象后有多余内容。一次只能请求一个操作。"
+        if exc.msg.startswith("Unterminated string"):
+            return "JSON 字符串未闭合，尝试缩短本次输出。"
+        return f"第 {exc.lineno} 行第 {exc.colno} 列不是有效 JSON，请检查双引号、逗号和括号。"
+    except (ValueError, TypeError, RecursionError):
+        return "请检查重复字段、特殊字符或过深的嵌套。"
+    return "需要单个 JSON 对象，不接受数组或普通文本。"
 
 
 def parse(text):
@@ -226,6 +252,7 @@ class Session:
         self.checkpoint = checkpoint
         self.initial = initial
         self.turns = []
+        self.action_issue = ""
         self.on_observations_delivered = None
         self._full_observations = set()
         self._delivered_observations = set()
@@ -282,7 +309,7 @@ class Session:
             messages.append(_result(result, tool))
         if self.turns and self.turns[-1][1] == "invalid":
             messages[-1]["content"] += (
-                '\n本轮只允许一个 {"tool":"名称","arguments":{}} 或 {"done":true,"summary":"简短结论"}。'
+                '\n本轮只允许一个 {"tool":"名称","arguments":{},"purpose":"公开目标"} 或 {"done":true,"summary":"简短结论"}。'
                 "结束时仅写 done 和 summary，待核对事项写在 summary 内，不另加 pending 等字段。"
             )
         left = self.budget["calls"] - self.calls
@@ -504,6 +531,7 @@ class Session:
                 result = answer
             else:
                 action, code, intent = parse(text)
+                self.action_issue = "" if action else _action_problem(text, code)
                 if action:
                     summary = action.get("summary") or (
                         "请求调用 " + action.get("tool", "")
@@ -511,7 +539,7 @@ class Session:
                     event.result(summary, action, usage=used, intent=intent)
                 else:
                     event.result(
-                        "模型动作格式未通过校验",
+                        self.action_issue,
                         {"code": code, "chars": len(text)},
                         usage=used,
                         status="error",

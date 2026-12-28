@@ -64,8 +64,8 @@ RULES = """你是群知识库的治理管家。你不是群聊机器人，不发
 现实个人的感情经历、健康、行踪和私人档案不转成长期知识，即使本人在群内提过也一样。切勿换成作品或普通词条规避。确认是虚构角色时与真人区分。
 作者更正要保留哪一版适用。同名人物、同名作品需核对领域和作者。旧摘要与消息若同源只算一次证据。群成员近况不应改成全局画像。
 不确定时记为待核对，缺上文或跨批次被截断时不要补写。分类可自拟，可重叠、可试分，不要求所有知识属于预设分类。
-只输出一个 JSON 对象，不输出思维过程。每次只执行一个工具或结束。可额外在最外层提供 purpose，用一句简短中文说明本步的公开目标，不要写内部推理。无值得保存的内容可直接结束。
-工具格式 {"tool":"名称","arguments":{...}}，工具均不会写正式库。
+只输出一个 JSON 对象，不输出思维过程。每次只执行一个工具或结束。调用工具时请在最外层提供 purpose，用一句简短中文说明这一步想核对什么。只写公开目标，不写内部推理，不复述原话、身份或秘密，不预告未执行的结果。无值得保存的内容可直接结束。
+工具格式 {"tool":"名称","arguments":{...},"purpose":"公开目标"}，工具均不会写正式库。
 """
 INSTRUCTIONS = (
     RULES
@@ -96,7 +96,7 @@ catalog 返回 columns 时，found 中每个数组按列名顺序读取，缺字
 复用时 classify 的 arguments 加 based_on 数组，如 [{"key":"works","version":1}]，最多三份，须是本批 read_view 或 compare_views 返回的准确 key 和 version。建议另取新名称，原视图不会被修改。
 一份来源时 view 只写要改的字段，如 {"layout":"timeline","match":{"none":["已停止"]}} 保留其他规则。incomplete 所列不完整字段必须明确重新指定。多份时需完整写出新的 match。正反边界与证据要求不变。
 完成格式 {"done":true,"summary":"简明中文结论，标明跳过原因、待确认点和试查不足"}。没有执行的步骤不要声称已执行。不得声称已经写入、批准或发布。
-注意 JSON 外壳：查词时整条回复必须像 {"tool":"find","arguments":{"query":"要查的名称"}}。
+注意 JSON 外壳：查词时整条回复应像 {"tool":"find","arguments":{"query":"要查的名称"},"purpose":"核对名称是否已有记录"}。
 需要了解大范围或多个类别时优先用 catalog 统计和抽样，再用 inspect_many 一次核对多个条目。样本不能代表已读完全部条目。
 复杂任务可用 plan {"steps":["了解目录","核对边界","验证候选"],"current":1} 公布工作计划，current 为正在执行的步骤编号，从 1 开始。简单任务可直接调查。
 优先用少量工具完成任务，留出一次调用输出结束对象。已有分类草案时无需再复述完整 JSON，直接 done。"""
@@ -880,11 +880,11 @@ def investigate(
         + (
             ""
             if focus or compare_ids
-            else '例如 {"tool":"catalog","arguments":{"query":"主题词"}}。'
+            else '例如 {"tool":"catalog","arguments":{"query":"主题词"},"purpose":"查找同名条目"}。'
         )
         + "不模拟工具返回或后续对话。"
         + (
-            '\n例如 {"tool":"observe","arguments":{"title":"待核实","detail":"写明原因"}}。'
+            '\n例如 {"tool":"observe","arguments":{"title":"待核实","detail":"写明原因"},"purpose":"记录证据缺口"}。'
             "工具参数只能放在 arguments 内，不要放在顶层。"
             if focus or compare_ids
             else ""
@@ -1942,7 +1942,7 @@ def investigate(
                 if not known:
                     if parse_code == "unknown_fields":
                         raise Problem(
-                            '请求包含多余字段。工具只能填 {"tool":"工具名","arguments":{}}，'
+                            '请求包含多余字段。工具格式为 {"tool":"工具名","arguments":{},"purpose":"公开目标"}，'
                             '结束只能填 {"done":true,"summary":"简短中文结论"}，不要添加其他字段。'
                         )
                     if parse_code == "source_check_required":
@@ -1959,8 +1959,8 @@ def investigate(
                             "negatives 至少一题。完成试查后才能结束。"
                         )
                     raise Problem(
-                        '请只返回一个 JSON 工具请求或 {"done":true,"summary":"调查结论"}。'
-                        + parse_code
+                        (driver.action_issue or "工具请求格式有误。")
+                        + '请只返回一个 JSON 工具请求或 {"done":true,"summary":"调查结论"}。'
                     )
                 signature = digest(action)
                 repeated = signature in attempts

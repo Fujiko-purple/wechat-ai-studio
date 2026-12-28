@@ -70,6 +70,27 @@ def token_usage(usage, context, output):
     )
 
 
+def _subject(inputs):
+    """Only structural locators belong in the always-visible stream, never raw arguments."""
+    if not isinstance(inputs, dict):
+        return ""
+    ids = inputs.get("ids")
+    parts = []
+    if isinstance(ids, list) and ids and all(type(i) is int and 0 < i < 2**53 for i in ids):
+        parts.append("、".join(f"#{i}" for i in ids) if len(ids) <= 3 else f"{len(ids)} 条知识")
+    else:
+        for key in ("object_id", "id"):
+            oid = inputs.get(key)
+            if type(oid) is int and 0 < oid < 2**53:
+                parts.append(f"#{oid}")
+                break
+    for key, pattern in (("version", "v{}"), ("page", "第 {} 页")):
+        value = inputs.get(key)
+        if type(value) is int and 0 < value < 2**53:
+            parts.append(pattern.format(value))
+    return " · ".join(parts)
+
+
 @dataclass
 class Record:
     header: dict
@@ -82,7 +103,7 @@ class Record:
             status=status,
             summary=safe_text(summary)[:400],
             usage=usage,
-            intent=safe_text(intent)[:180],
+            intent=safe_text(intent or self.header.get("intent", ""))[:180],
             elapsed_ms=round(1000 * (time.monotonic() - self.start)),
         )
         self.body["output"] = value
@@ -154,8 +175,10 @@ class Activity:
             usage=None,
             has_detail=True,
         )
-        if kind=="model" and isinstance(value,dict):
-            header.update({k:value[k] for k in ("model","provider","stage","attempt") if k in value})
+        if kind == "model" and isinstance(value, dict):
+            header.update({k: value[k] for k in ("model", "provider", "stage", "attempt") if k in value})
+        if kind == "tool" and (subject := _subject(value)):
+            header["subject"] = subject
         self.data["events"].append(header)
         return Record(header, dict(input=value, output=None, truncated=clipped), time.monotonic())
 
