@@ -14,7 +14,7 @@ from test_manual import sample, service, launch, SCOPE, REQ, DONE
 from test_screening import CHECK
 from test_daily_schedule import fixture, when
 from test_discovery import GUIDED, seed, FIRST, SECOND, assignments
-from wxbot_studio.curator import manual, runner
+from wxbot_studio.curator import manual, model_routes, runner
 from wxbot_studio.curator.manifest import ACCOUNT, Problem
 from wxbot_studio.runtime import daily
 from wxbot_studio.pipeline import preferences
@@ -192,6 +192,7 @@ class RoutingTest(unittest.TestCase):
             self.assertEqual(task["usage"]["calls"], 1)
             req = factory.return_value.complete.call_args.args[0]
             self.assertEqual(req.spec.model_id, "final")
+            self.assertEqual(req.effective_max_output(), 4096)
             self.assertEqual(req.extra["reasoning_effort"], "high")
             self.assertEqual(req.effective_timeout(), 26)
             self.assertEqual(req.extra["response_format"], {"type": "json_object"})
@@ -201,6 +202,34 @@ class RoutingTest(unittest.TestCase):
                     for e in task["events"]
                 )
             )
+
+    def test_each_approved_position_sizes_the_same_input_against_its_own_window(self):
+        with (
+            sample() as (cfg, w),
+            patch.dict(os.environ, STUDIO_EVAL_KEY=""),
+            patch.object(runner, "OpenAICompatClient") as factory,
+        ):
+            m = manual.Manual(cfg, spawn=lambda fn: fn())
+            configure(w, m, curator=[
+                row("放不下", window=256, output=128),
+                row("首选", window=62_000, output=61_999),
+                row("备用", window=1_000_000, output=128_000),
+            ])
+            client = factory.return_value
+            client.complete.side_effect = [
+                ProviderUnavailable("stub offline"),
+                SimpleNamespace(text=json.dumps(DONE), usage=SimpleNamespace(total_tokens=8)),
+            ]
+            task = launch(m, dict(REQ, model=ACCOUNT))
+            self.assertEqual(task["status"], "completed", task["summary"])
+            self.assertEqual(task["usage"]["calls"], 2)
+            first, second = [call.args[0] for call in client.complete.call_args_list]
+            self.assertEqual((first.spec.model_id, second.spec.model_id), ("首选", "备用"))
+            self.assertEqual(first.messages, second.messages)
+            self.assertEqual(first.spec.max_output_tokens, 61_999)
+            self.assertEqual(first.effective_max_output(), model_routes.request_output(62_000, 61_999, first.messages))
+            self.assertTrue(4_000 < first.effective_max_output() < 61_999)
+            self.assertEqual(second.effective_max_output(), 128_000)
 
     def test_daily_uses_declared_provider_and_reserves_backups(self):
         with fixture(dict(items=[])) as (w, s, req, api, enroll, now):

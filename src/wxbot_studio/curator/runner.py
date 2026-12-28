@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import closing, nullcontext
 import sqlite3
 import httpx
-from . import model_routes
+from . import model_routes, native_tools
 import time
 
 from ..core import events
@@ -24,9 +24,10 @@ from .view_tools import ViewTools
 
 
 def _provider(client):
+    """Legacy evaluation harness only. Preserve the caller's injected transport gate."""
     spec = dict(
         provider="studio-govern",
-        base_url="http://127.0.0.1:7863/v1",
+        base_url=native_tools.BASE,
         model_id=MODEL,
         api_key_env="STUDIO_EVAL_KEY",
         context_window=1000000,
@@ -210,7 +211,10 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
             closing(db.connect(service.index_path, readonly=True))
             if not local and not spec.get("audit_view") and not spec.get("discover") and not spec.get("archive_ids")
             else nullcontext() as index,
-            closing(OpenAICompatClient(client=httpx.Client(trust_env=False,follow_redirects=False)))
+            httpx.Client(trust_env=False, follow_redirects=False)
+            if not local and not service.llm
+            else nullcontext() as transport,
+            closing(OpenAICompatClient(client=transport))
             if not local and not service.llm
             else nullcontext() as client,
         ):
@@ -234,7 +238,9 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
                     "findings": data["findings"][:8],
                 },
             )
-            call = None if local else model_routes.worker(service,world,scope,spec,client,service.llm or _provider(client))
+            call = None if local else model_routes.worker(
+                service, world, scope, spec, client, service.llm or native_tools.Pinned(None, transport, spec["budget"])
+            )
             program_ancestors = ()
             if point is not None and not local and (point.get("reading_checkpoint") or program_recovery.point_has_program(point) or
                     any(isinstance(op, dict) and "work_item" in op for op in point.get("operations", []))):

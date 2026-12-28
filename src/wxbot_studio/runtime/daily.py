@@ -13,9 +13,15 @@ from ..access.wechat_io import V3MessageSource, V3_COLUMNS, map_v3_row
 from ..core import events
 from ..curator import activity, manifest, prompt_rules, summary, workspace
 from ..curator.manifest import Problem, MODEL
-from ..curator import model_routes
+from ..curator import model_routes, native_tools
 from ..storage import db, worklog
 from ..storage.jobs import current_ms
+
+
+# Per-member run limits are independent of the manual curator's depth settings.
+# Plans signed before budgets were explicit retain their original token ceilings.
+_DAILY_BUDGET = dict(calls=12, seconds=120, total_seconds=600, tokens=None, total_tokens=None)
+_LEGACY_BUDGET = dict(calls=12, seconds=120, total_seconds=600, tokens=100_000, total_tokens=240_000)
 
 
 def active(conn, bucket):
@@ -68,7 +74,7 @@ def due(plan, tz, now):
     return ""
 
 
-def _authority(service, world, scope, people, ids):
+def _authority(service, world, scope, people, ids, *, budget=None):
     target = Binding.select(world, scope.account_scope_id, scope.group_scope_id)
     if not ids or any(oid not in people for oid in ids):
         raise Problem("所选成员不再能以本人身份核对，请重新选择。", 409)
@@ -79,7 +85,7 @@ def _authority(service, world, scope, people, ids):
     # A restored or swapped database must be enrolled separately, even with identical integer IDs.
     proof = worklog.digest(
         [
-            "member-calendar-1",
+            "member-calendar-1" if budget is None else ["member-calendar-2", budget],
             stat.st_dev,
             stat.st_ino,
             target.signature,
@@ -112,13 +118,15 @@ def plan_for(service, world, scope, body, now):
         raise Problem("每天的请求上限应在 2 到 500 之间。")
     ids = sorted(ids)
     people = manifest.member_actors(world, scope)
-    proof, rule, route = _authority(service, world, scope, people, ids)
+    budget = _DAILY_BUDGET.copy()
+    proof, rule, route = _authority(service, world, scope, people, ids, budget=budget)
     config = dict(
         at=at,
         calls=maximum,
         first=_first(now, service.tz, at),
         members=ids,
         proof=proof,
+        budget=budget,
         **({"model_routes":route["model_routes"],"model_label":route["model_label"]} if route.get("model_routes") else {}),
     )
     report = dict(
@@ -126,6 +134,7 @@ def plan_for(service, world, scope, body, now):
         first=config["first"],
         timezone=str(service.tz),
         calls=maximum,
+        budget=budget,
         people=[
             dict(member=k, name=activity.safe_text(people[k]["name"])[:80]) for k in ids
         ],
@@ -136,15 +145,19 @@ def plan_for(service, world, scope, body, now):
 
 
 def allowed(service, world, scope, plan):
+    config = plan["config"]
+    if "budget" in config and not isinstance(config["budget"], dict):
+        raise Problem("日程用量设置无效，请重新确认日程。", 409)
     current, _, _ = _authority(
         service,
         world,
         scope,
         manifest.member_actors(world, scope),
-        plan["config"]["members"],
+        config["members"],
+        budget=config.get("budget"),
     )
     if current != plan["config"]["proof"]:
-        raise Problem("库文件、身份、时区、模型或近况规则有变动，请重新确认日程。", 409)
+        raise Problem("库文件、身份、时区、模型、用量设置或近况规则有变动，请重新确认日程。", 409)
 
 
 def _compare(log, bucket, revision, enabled=True):
@@ -281,6 +294,8 @@ def status(service, world, scope, bucket, now):
     previous = (local.date() - timedelta(days=1)).isoformat()
     pending = pending_source(service, world, scope, previous)
     display = {k: v for k, v in plan["config"].items() if k not in ("proof","model_routes")} if plan else {}
+    if plan and "budget" not in display:
+        display["budget"] = _LEGACY_BUDGET.copy()
     return dict(
         pending=pending,
         previous=previous,
@@ -324,7 +339,7 @@ def _mark(service, plan, day, member, state, now, **more):
         _register(log, plan, day, member, state, now=now, **more)
 
 
-def _prepare(service, world, scope, plan, day, member, now):
+def _prepare(service, world, scope, plan, day, member, now, *, local_limits):
     bucket = plan["bucket"]
     try:
         spec, batches = summary._prepare(
@@ -357,6 +372,7 @@ def _prepare(service, world, scope, plan, day, member, now):
                 count=spec["selected"],
             )
             return None
+    spec["budget"] = plan["config"].get("budget", _LEGACY_BUDGET).copy()
     cost = min(spec["budget"]["calls"],(len(batches)+1)*model_routes.attempts(spec))
     with worklog.open_work(service.world_path) as log:
         total = log.execute(
@@ -369,6 +385,8 @@ def _prepare(service, world, scope, plan, day, member, now):
     spec["scheduled"] = plan["revision"]
     spec["task"] = spec["task"].replace("试算 ", "定时整理 ", 1)
     spec["budget"]["calls"] = cost
+    if not service.llm and spec["model"] == MODEL:
+        spec["budget"].update(local_limits())
     job = "gov_" + worklog.digest(["daily-1", bucket, day, member])[:32]
     if not service.log.create(
         bucket,
@@ -399,6 +417,15 @@ def tick(service, plan, *, clock=current_ms, stopping=lambda: False):
     bucket = plan["bucket"]
     done = {r["member"] for r in _outcomes(service, bucket, day)}
     todo = [m for m in plan["config"]["members"] if m not in done]
+    limits = None
+
+    def local_limits():
+        # Only probe a due, authorized run. Share this snapshot across members in this tick.
+        nonlocal limits
+        if limits is None:
+            limits = native_tools.limits(service.cfg)
+        return limits
+
     for member in todo:
         if stopping() or due(plan, service.tz, clock()) != day:
             return
@@ -417,7 +444,7 @@ def tick(service, plan, *, clock=current_ms, stopping=lambda: False):
             allowed(service, world, scope, plan)
             if pending_source(service, world, scope, day) != 0:
                 return
-            work = _prepare(service, world, scope, plan, day, member, now)
+            work = _prepare(service, world, scope, plan, day, member, now, local_limits=local_limits)
         if not work:
             continue
         job, spec, batches = work

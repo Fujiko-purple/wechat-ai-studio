@@ -16,12 +16,8 @@ BATCH_MESSAGES = 40
 BATCH_CHARS = 12000
 VERSION = "manual-preview-6"
 BUDGETS = {
-    "standard": dict(
-        calls=12, tokens=100_000, seconds=120, total_tokens=240_000, total_seconds=600
-    ),
-    "extended": dict(
-        calls=28, tokens=240_000, seconds=360, total_tokens=600_000, total_seconds=1200
-    ),
+    "standard": dict(calls=12, tokens=None, seconds=120, total_tokens=None, total_seconds=600),
+    "extended": dict(calls=28, tokens=None, seconds=360, total_tokens=None, total_seconds=1200),
 }
 MODEL = "cn:deepseek-v4.1-flash"
 ACCOUNT = "account"

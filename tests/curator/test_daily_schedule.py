@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+import json
 import os
 import sqlite3
 import sys
@@ -67,6 +68,8 @@ class Daily(unittest.TestCase):
             body = dict(SCOPE, revision=0, members=[req["member"]], at=AT, calls=4)
             p = api("preview", body)
             self.assertEqual(p["first"], DAY)
+            self.assertEqual(p["budget"], dict(calls=12, seconds=120, total_seconds=600,
+                                                tokens=None, total_tokens=None))
             self.assertNotIn("synthetic-account", str(p))
             args = dict(body, ticket=p["ticket"], confirm=True)
             for kw in (
@@ -83,6 +86,99 @@ class Daily(unittest.TestCase):
             self.assertEqual(daily.schedules(s.world_path), [])
             self.assertFalse(s.log.path.exists())
             self.assertEqual(s.llm.calls, 0)
+
+    def test_new_schedule_confirms_its_own_limits_and_counts_tokens_without_a_ceiling(self):
+        with fixture() as (w, s, req, api, enroll, now):
+            plan = enroll()
+            now[0] = when(s, "2026-12-09T04:00")
+            config = plan["config"]
+            changed = dict(config, budget=dict(config["budget"], seconds=360))
+            with self.assertRaises(Problem):
+                daily.tick(s, dict(plan, config=changed), clock=lambda: now[0])
+            self.assertEqual(s.llm.calls, 0)
+            self.assertFalse(api("status")["history"])
+
+            def costly(_):
+                return dict(content=json.dumps(EMPTY), usage=dict(total_tokens=250_000))
+
+            with (
+                patch.object(s, "llm", costly),
+                patch.object(daily.native_tools, "limits") as probe,
+                patch.dict(daily.manifest.BUDGETS["standard"], calls=1, tokens=500, total_tokens=500),
+            ):
+                daily.tick(s, plan, clock=lambda: now[0])
+                probe.assert_not_called()
+            row = api("status")["history"][0]
+            self.assertEqual(row["state"], "completed", row)
+            detail = s.request("detail", dict(SCOPE, id=row["job"]))
+            self.assertEqual(detail["usage"]["tokens"], 250_000)
+            self.assertIsNone(detail["budget"]["total_tokens"])
+            self.assertEqual(detail["budget"]["calls"], 2)
+            self.assertEqual(config["budget"]["calls"], 12)
+
+    def test_old_authorization_still_runs_but_keeps_original_token_limits(self):
+        with fixture() as (w, s, req, api, enroll, now):
+            scope = daily.manifest.authorize(w, SCOPE["account"], SCOPE["room"])
+            bucket = daily.workspace.binding(w, scope)
+            members = [req["member"]]
+            # Recreate the original saved proof independently of the current enrollment code.
+            stat = s.world_path.stat()
+            target = daily.Binding.select(w, scope.account_scope_id, scope.group_scope_id)
+            proof = worklog.digest([
+                "member-calendar-1", stat.st_dev, stat.st_ino, target.signature,
+                str(s.tz), daily.MODEL, "member-day-1",
+                [daily.manifest.member_actors(w, scope)[req["member"]]], "",
+            ])
+            old = dict(at=AT, members=members, first=DAY, calls=6, proof=proof)
+            daily.save(s, scope, bucket, 0, now[0], old)
+            plan = daily.schedules(s.world_path)[0]
+            self.assertNotIn("budget", plan["config"])
+            self.assertFalse(api("status")["issue"])
+            self.assertEqual(api("status")["plan"]["budget"]["tokens"], 100_000)
+            now[0] = when(s, "2026-12-09T04:00")
+
+            def costly(_):
+                return dict(content=json.dumps(EMPTY), usage=dict(total_tokens=100_001))
+
+            with patch.object(s, "llm", costly):
+                daily.tick(s, plan, clock=lambda: now[0])
+            row = api("status")["history"][0]
+            self.assertEqual((row["state"], row["calls"]), ("failed", 1))
+            detail = s.request("detail", dict(SCOPE, id=row["job"]))
+            self.assertEqual(detail["budget"]["tokens"], 100_000)
+            self.assertEqual(detail["budget"]["total_tokens"], 240_000)
+            self.assertFalse(detail["finished_batches"])
+
+    def test_gateway_capacity_is_probed_only_once_for_multiple_due_members(self):
+        with (
+            fixture() as (w, s, req, api, enroll, now),
+            patch.dict(os.environ, STUDIO_EVAL_KEY="synthetic-testing-only"),
+            patch.object(s, "llm", None),
+            patch.object(daily.native_tools, "limits", return_value=dict(window=64_000, output=8192)) as probe,
+            patch.object(daily.summary.httpx, "Client") as client,
+        ):
+            ids = [person["member"] for person in api("status")["people"]]
+            plan = enroll(members=ids)
+            daily.tick(s, plan, clock=lambda: now[0])
+            probe.assert_not_called()
+            post = client.return_value.__enter__.return_value.post
+            response = post.return_value
+            response.status_code = 200
+            response.json.return_value = dict(
+                choices=[dict(finish_reason="stop", message=dict(content=json.dumps(EMPTY)))],
+                usage=dict(total_tokens=10),
+            )
+            now[0] = when(s, "2026-12-09T04:00")
+            daily.tick(s, plan, clock=lambda: now[0])
+            daily.tick(s, plan, clock=lambda: now[0])
+            rows = api("status")["history"]
+            self.assertEqual([row["state"] for row in rows], ["completed", "completed"])
+            probe.assert_called_once_with(s.cfg)
+            self.assertEqual([c.kwargs["json"]["max_tokens"] for c in post.call_args_list], [8192, 8192])
+            for row in rows:
+                detail = s.request("detail", dict(SCOPE, id=row["job"]))
+                self.assertEqual(detail["budget"]["window"], 64_000)
+                self.assertEqual(detail["budget"]["output"], 8192)
 
     def test_once_per_person_day_keeps_curator_progress_and_world_untouched(self):
         first = LINES[3]

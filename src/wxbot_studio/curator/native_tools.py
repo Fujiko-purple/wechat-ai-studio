@@ -1,0 +1,259 @@
+"""One native function per investigation turn. Never used by the reply client."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+
+import httpx
+
+from . import activity, model_routes
+from .manifest import MODEL, Problem
+from .workspace import dumps
+
+BASE = "http://127.0.0.1:7863/v1"
+FINISH = "调用 finish，summary 用中文写约 300 至 500 字，最多 1200 字。逐项给结论、依据和缺口。不要另写正文。"
+GUIDE = (
+    "本轮采用函数调用。资料中涉及的 JSON 示例只解释操作字段。"
+    "每轮只调用一个函数，等真实回执后再决定下一步。不要输出思维过程、正文或模拟回执。"
+    "同名函数直接填写参数，其他操作用 govern 的 tool 和 arguments。purpose 只写简短的公开目标。"
+    "一次查多个名称优先用 catalog 的 any 一起查，再用 inspect_many 核对编号。"
+    "只需核对时，查到任务指明的对象并读过条目后即可报告，避免为相同目的反复浏览。"
+    "没有执行的步骤不要声称执行。不得声称已经写入、批准或发布。信息足够后" + FINISH
+)
+_TEXT = {"type": "string"}
+_ID = {"type": "integer", "minimum": 1}
+_TERMS = {"type": "array", "items": _TEXT, "maxItems": 8}
+_READ = {
+    "catalog": ("按关键词或分类查目录，any 表示匹配任一关键词。", {
+        **dict.fromkeys(("any", "all", "none", "domains", "categories", "kinds"), _TERMS),
+        "query": _TEXT, "sample": {"type": "boolean"}, "page": _ID,
+        "cursor": {**_TEXT, "description": "仅同条件翻页时原样传上次 next_cursor。换关键词时必须省略。"},
+        "limit": {**_ID, "maximum": 16},
+        "source": {**_TEXT, "enum": ["direct", "indirect", "missing"]},
+    }, []),
+    "inspect_many": ("按目录编号批量核对条目。",
+                     {"ids": {"type": "array", "items": _ID, "minItems": 1, "maxItems": 8}}, ["ids"]),
+    "find": ("按名称查找已有知识。", {"query": _TEXT}, ["query"]),
+    "inspect": ("核对单条知识的内容和版本。", {"id": _ID}, ["id"]),
+    "list_views": ("列出已启用视图，查分类草案无需此步骤。", {"query": _TEXT, "page": _ID}, []),
+}
+
+
+def _function(name, description, fields, required):
+    params = dict(type="object", properties=fields, required=required, additionalProperties=False)
+    return dict(type="function", function=dict(name=name, description=description, parameters=params))
+
+
+def _schema(allowed):
+    options = []
+    for name, (label, fields, keys) in _READ.items():
+        if name in allowed:
+            options.append(_function(name, label, {**fields, "purpose": _TEXT}, keys))
+    other = sorted(set(allowed) - _READ.keys())
+    if other:
+        options.append(_function("govern", "执行本批允许的其他操作，字段按操作约定填写。", {
+            "tool": {**_TEXT, "enum": other}, "arguments": {"type": "object"}, "purpose": _TEXT,
+        }, ["tool", "arguments"]))
+    options.append(_function("finish", "结束并报告已核对的结果和缺口。",
+                             {"summary": {**_TEXT, "minLength": 1, "maxLength": 1200}}, ["summary"]))
+    return options
+
+
+def _capacity(rows):
+    if not isinstance(rows, list):
+        return None
+    caps = set()
+    for row in rows:
+        if not isinstance(row, dict) or row.get("id", row.get("model_id")) != MODEL:
+            continue
+        window = row.get("context_length", row.get("context_window"))
+        output = row.get("max_output_tokens")
+        if type(window) is int and type(output) is int and 0 < output < window:
+            caps.add((window, output))
+    if len(caps) == 1:
+        window, output = caps.pop()
+        return dict(window=window, output=output)
+
+
+def limits(cfg, *, transport=None):
+    """Query only the pinned gateway. Never send group material or use a discovered URL."""
+    key = os.environ.get("STUDIO_EVAL_KEY")
+    if key:
+        try:
+            with httpx.Client(transport=transport, trust_env=False, follow_redirects=False, timeout=3) as client:
+                with client.stream("GET", BASE + "/models", headers={"Authorization": "Bearer " + key}) as res:
+                    res.raise_for_status()
+                    content = bytearray()
+                    for part in res.iter_bytes():
+                        if len(content) + len(part) > 4 * 1024**2:
+                            raise ValueError
+                        content.extend(part)
+                    payload = json.loads(content)
+                    cap = _capacity(payload.get("data") if isinstance(payload, dict) else None)
+                    if cap:
+                        return cap
+        except (httpx.HTTPError, ValueError, RecursionError, OSError):
+            pass
+    configured = [row for row in cfg.get("llm.providers", []) or []
+                  if isinstance(row, dict) and str(row.get("base_url", "")).rstrip("/") == BASE]
+    return _capacity(configured) or dict(window=None, output=None)
+
+
+class Transient(Problem):
+    """Nothing has been dispatched to a local tool."""
+
+    def __init__(self, delay=0.5, status=None):
+        self.delay = delay
+        self.reason = f"HTTP {status}" if status else "连接中断或超时"
+        super().__init__(f"模型服务暂时不可用（{self.reason}），本次未执行工具。")
+
+
+class Pinned:
+    def __init__(self, plain, client, budget=None):
+        self.plain = plain
+        self.client = client
+        self.window = (budget or {}).get("window")
+        self.output = (budget or {}).get("output")
+
+    def __call__(self, messages):
+        if self.plain:
+            return self.plain(messages)
+        reply = self.plan(messages, None, 60)
+        choice, = reply["choices"]
+        if (choice.get("finish_reason") != "stop" or choice["message"].get("tool_calls")
+                or choice["message"].get("function_call")):
+            raise ValueError("invalid text completion")
+        return dict(content=choice["message"]["content"], usage=reply.get("usage"))
+
+    def room(self, messages, tools):
+        if not (self.window and self.output):
+            return None
+        inputs = [*messages, {"content": dumps(tools)}] if tools else messages
+        return model_routes.request_output(self.window, self.output, inputs)
+
+    def plan(self, messages, tools, seconds):
+        key = os.environ["STUDIO_EVAL_KEY"]
+        if not key.strip():
+            raise ValueError("missing local authorization")
+        body = dict(model=MODEL, messages=messages, temperature=0, thinking={"type": "disabled"}, stream=False)
+        if tools:
+            body.update(tools=tools, tool_choice="required", parallel_tool_calls=False)
+        else:
+            body["response_format"] = {"type": "json_object"}
+        room = self.room(messages, tools)
+        if room is not None:
+            if not room:
+                raise Problem("当前请求超过模型上下文窗口，未发送，请缩小材料范围。")
+            body["max_tokens"] = room
+        try:
+            response = self.client.post(
+                BASE + "/chat/completions", json=body, headers={"Authorization": "Bearer " + key},
+                timeout=max(0.01, min(60, seconds)), follow_redirects=False,
+            )
+        except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as exc:
+            raise Transient() from exc
+        if response.status_code == 503:
+            # This gateway fault requires operator action, not more planning attempts.
+            try:
+                unavailable = response.json()["error"]["code"] == "no_healthy_account"
+            except (ValueError, TypeError, KeyError, RecursionError):
+                unavailable = False
+            if unavailable:
+                raise Problem("本机模型服务暂无可用账号（HTTP 503）。请检查账号状态后再继续。")
+        if response.status_code in (408, 429, 500, 502, 503, 504):
+            delay = response.headers.get("Retry-After", "")
+            if not delay or (delay.isascii() and delay.isdigit() and len(delay) <= 2 and int(delay) <= 5):
+                raise Transient(max(0.5, float(delay or 0)), response.status_code)
+            raise Problem(f"模型服务暂不可用（HTTP {response.status_code}），请稍后再试。")
+        if response.status_code in (401, 403):
+            raise Problem("本机模型服务拒绝授权，请检查凭据。")
+        response.raise_for_status()
+        return response.json()
+
+
+def _unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate keys")
+    return result
+
+
+class Protocol:
+    """Only keep identifiers and function names in memory. Rebuild args from accepted actions."""
+
+    def __init__(self, allowed):
+        self.tools = _schema(allowed)
+        self.pending = None
+        self.pairs = {}
+
+    def decode(self, response, tools):
+        self.pending = None
+        self.issue = "函数请求格式不完整，请按当前清单调用一个函数。"
+        try:
+            choices = response["choices"]
+            if not isinstance(choices, list) or len(choices) != 1:
+                raise ValueError
+            choice = choices[0]
+            message = choice["message"]
+            calls = message.get("tool_calls")
+            if not isinstance(calls, list) or not calls:
+                self.issue = "没有收到函数调用。结束时也须调用 finish，不要另写答复。"
+                return ""
+            if len(calls) != 1:
+                self.issue = "本轮收到多个调用，均未执行。请先调用一个函数，等待回执。"
+                return ""
+            if message.get("function_call") or message.get("role") != "assistant":
+                return ""
+            if choice.get("finish_reason") != "tool_calls":
+                self.issue = "调用未完整结束。请减少参数或缩短结论，再提交一个完整函数。"
+                return ""
+            call = calls[0]
+            ref, fn = call["id"], call["function"]
+            if (call["type"] != "function" or not re.fullmatch(r"[\w.-]{1,128}", ref, re.ASCII)
+                    or activity.safe_text(ref) != ref):
+                raise ValueError
+            name = fn["name"]
+            # Some gateways return an introductory sentence alongside one native read.
+            # Drop it entirely. Never derive actions, conclusions or receipts from prose.
+            if name not in _READ and message.get("content") not in (None, ""):
+                self.issue = "不要同时输出正文和工具。公开目标只放在 purpose，结论只用 finish。"
+                return ""
+            schema = next(t["function"]["parameters"] for t in tools if t["function"]["name"] == name)
+            self.pending = (ref, name)
+            self.issue = "请核对函数的必填字段、层级及 JSON 格式，移除额外字段。"
+            if not isinstance(fn["arguments"], str):
+                raise ValueError
+            fields = json.loads(fn["arguments"], object_pairs_hook=_unique)
+            if (not isinstance(fields, dict) or fields.keys() - schema["properties"].keys()
+                    or not set(schema["required"]) <= fields.keys()):
+                raise ValueError
+            if name == "finish":
+                action = dict(done=True, **fields)
+            elif name == "govern":
+                if (fields["tool"] not in schema["properties"]["tool"]["enum"]
+                        or not isinstance(fields["arguments"], dict)):
+                    raise ValueError
+                action = fields
+            else:
+                action = dict(tool=name, purpose=fields.pop("purpose", ""), arguments=fields)
+            text = dumps(action)
+            text.encode("utf-8")
+            return text
+        except (KeyError, TypeError, ValueError, AttributeError, RecursionError, StopIteration):
+            return ""
+
+    def pair(self, index):
+        if self.pending:
+            self.pairs[index] = self.pending
+            self.pending = None
+
+    def exchange(self, index, request, result):
+        ref, name = self.pairs[index]
+        args = json.loads(request) if request else {}
+        if name in _READ:
+            args = args.get("arguments", {})
+        call = dict(id=ref, type="function", function=dict(name=name, arguments=dumps(args)))
+        return [dict(role="assistant", content="", tool_calls=[call]),
+                dict(role="tool", tool_call_id=ref, content=result["content"])]
