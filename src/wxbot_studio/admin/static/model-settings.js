@@ -241,9 +241,11 @@ window.ModelSettings = function ModelSettings(context) {
   const caption=(item,n)=>item.title+(n?"备用 "+n:"首选");
   const button=(action,label,off=false,help="")=>`<button type="button" class="model-link" data-m="${action}" ${help?`aria-label="${esc(help)}"`:""} ${off?"disabled":""}>${label}</button>`;
   const number=(k,v,min,max,title)=>`<input type="number" step="1" min="${min}" max="${max}" value="${esc(v)}" data-slot="${k}" aria-label="${esc(title)}" inputmode="numeric" required>`;
-  const inlineOpen=new Set(),localRows=new Map();
+  const inlineOpen=new Set(),localRows=new Map(),sorting=new Set();
+  const state=k=>context.pending?.(k)||"";
+  const stageNote=k=>`<span class="stage-state" data-stage-state="${k}">${state(k)}</span>`;
   const search=PublicSearch({...context,render});
-  const services=ModelServices({...context,slot,rows,choices,service,button,fresh,discovered,render,inline});
+  const services=ModelServices({...context,slot,rows,effectiveRows,choices,service,button,fresh,discovered,render,inline});
   function describe(k,v,s) {
     const main=v.reply.length?v.reply:s.reply;
     const local=v[k].length?v[k]:s[k];
@@ -260,7 +262,7 @@ window.ModelSettings = function ModelSettings(context) {
     search.reset(data);
     localRows.clear();
     if(account!==data.account){
-      open.clear(); details.clear(); discovered.clear();inlineOpen.clear();
+      open.clear(); details.clear(); discovered.clear();inlineOpen.clear();sorting.clear();
       account=data.account;
       lastHash=null;
     }
@@ -311,7 +313,6 @@ window.ModelSettings = function ModelSettings(context) {
   }
   function limitControls(r,i,row){
     const title=caption(r,i),m=rowModel(row),fallback=inheritedStreaming(m);
-    const defaults=limitFields.map(([key,label])=>`${label} ${secondsText(inheritedSeconds(row,m,key))||"随总限"}`).join(" · ");
     const dims=limitFields.map(([key,label])=>{
       const explicit=row[key]!==null&&row[key]!==undefined;
       const inherited=secondsText(inheritedSeconds(row,m,key))||"随总限";
@@ -323,7 +324,7 @@ window.ModelSettings = function ModelSettings(context) {
         ${option("1","开启",row.use_streaming===true)}
         ${option("0","关闭",row.use_streaming===false)}
       </select></label>${dims}
-      <small class="model-limits-note">服务默认/继承：流式${fallback} · ${esc(defaults)}。沿用或留空不写入本行，显式值按位置保存；分维时限不会超过上方单次总限（${esc(secondsText(row.timeout)||"随总限")}）。</small>
+      <small class="model-limits-note">留空继承服务默认，各项不超过单次总限 ${esc(secondsText(row.timeout)||"（待填）")}。</small>
     </div>`;
   }
   function grip(){
@@ -340,7 +341,8 @@ window.ModelSettings = function ModelSettings(context) {
   function steps(r){
     const a=effectiveRows(r.key);
     if(!a.length)return "";
-    return `<div class="model-order"><span>实际顺序</span><ol>${a.map((x,i)=>
+    const pending=state(r.key)||(style(r.key)!=="own"&&state("reply"));
+    return `<div class="model-order"><span>${pending?"应用后顺序":"实际顺序"}</span><ol>${a.map((x,i)=>
       `<li>${esc(x.provider)} / ${esc(x.model)} · ${num(x.timeout)} 秒</li>`).join("")}</ol></div>`;
   }
   function selection(r,compact=false){
@@ -358,18 +360,21 @@ window.ModelSettings = function ModelSettings(context) {
     const prefix=compact?"inline-":"", more=prefix+"more-"+k;
     const following=follows(k);
     const expanded=compact?inlineOpen.has(k):open.has(k),aux=!r.chat;
-    const scope=following?(style(k)==="primary"?"跟随首选":"跟随主链"):style(k)==="append"?"独立 + 回主链":explicit?(a.length>1?`${a.length-1} 个备用`:"已指定"):(aux?"本机试验":"沿用启动配置");
+    const scope=following?(style(k)==="primary"?"跟随首选":"跟随主链"):style(k)==="append"?"独立 + 回主链":explicit?"已指定":(aux?"本机试验":"沿用启动配置");
+    const chain=effectiveRows(k),count=chain.length-1;
+    const summary=chain.length?chain[0].provider+" / "+chain[0].model:aux?"本机试验 · "+setup().fixed_model:"待选择";
+    const compactOrder=sorting.has(k)&&!following&&a.length>1;
     const label=caption(r,0);
     const ids=first&&fresh(service(first.provider));
     const absent=!following&&ids?.length&&!ids.includes(first.model);
     const exact=absent && ids.find(id=>id==="cn:"+first.model);
-    const toggle=`<button type="button" class="model-expand" data-m="toggle" aria-controls="${more}" aria-expanded="${expanded}" aria-label="${r.title}${compact?"编辑调用链":"备用与参数"}">${expanded?"收起":compact?"编辑调用链":"备用与参数"} ${icon("down")}</button>`;
-    return `<article class="model-stage ${compact?"model-inline":""} ${expanded?"is-expanded":""}" data-task="${k}" id="${prefix}task-${k}">
-      ${compact?`<div class="inline-top"><b>${r.title}模型</b>${toggle}</div>
-        ${modeSelector(r)}
-        <div class="prompt-choice" data-pos="0">${selection(r,true)}</div>
-        ${!expanded?steps(r):""}`:`<div class="model-row model-main" data-pos="0">
-        <div class="model-heading">${!following&&a.length>1?grip():""}<strong>${r.title}</strong><small>${scope}</small></div>
+    const callLabel=compact?"编辑调用链":count>0?`备用 ${count} · 参数`:"备用与参数";
+    const toggle=`<button type="button" class="model-expand" data-m="toggle" aria-controls="${more}" aria-expanded="${expanded}" aria-label="${r.title}${compact?"编辑调用链":"备用与参数"}">${expanded?"收起":callLabel} ${icon("down")}</button>`;
+    return `<article class="model-stage ${compact?"model-inline":""} ${expanded?"is-expanded":""} ${compactOrder?"is-sorting":""}" data-task="${k}" id="${prefix}task-${k}">
+      ${compact?`<div class="inline-top"><b>${r.title}模型</b>${stageNote(k)}
+          ${expanded?"":`<span class="inline-summary" title="${esc(summary)}">${esc(summary)}</span>${count>0?`<small>${count} 个备用</small>`:""}`}${toggle}</div>
+        ${expanded?`${modeSelector(r)}<div class="prompt-choice" data-pos="0">${selection(r,true)}</div>`:""}`:`<div class="model-row model-main" data-pos="0">
+        <div class="model-heading">${!following&&expanded&&a.length>1?grip():""}<strong>${r.title}</strong><small>${scope}${stageNote(k)}</small></div>
         ${selection(r)}
         ${toggle}
       </div>`}
@@ -379,6 +384,7 @@ window.ModelSettings = function ModelSettings(context) {
         ${following?`<p>跟随设置会随主回复变化。<a href="#models/reply" class="text-link">调整主回复 →</a></p>`:`
         ${first?`<div class="model-first" data-pos="0">
           ${compact?`<label class="inline-time">首选超时（秒）${number("timeout",first.timeout,1,1800,label+"超时秒数")}</label>`:""}
+          ${a.length>1?`<button type="button" class="model-link sort-mode" data-m="sort" aria-pressed="${compactOrder}">${compactOrder?"显示全部参数":"紧凑排序"}</button>`:""}
           <div class="model-tools">${button("details",details.has(k+"-0")?"收起首选参数":"首选参数",false,label+"参数")}${button("list","获取模型")}${button("probe","测试首选",false,label+"测试连接")}
           ${button("capability","能力状态",false,label+"能力状态与探测")}
           ${a.length>1?button("remove","移除首选"):""}</div>
@@ -432,11 +438,13 @@ window.ModelSettings = function ModelSettings(context) {
     lastHash=location.hash;
     const link=(id,label)=>`<a href="#models${id==="stages"?"":"/"+id}" ${tab===id?'aria-current="page"':""}>${label}</a>`;
     panel.innerHTML=`<div class="model-bar"><nav aria-label="模型设置">
-      ${link("stages","按阶段选模型")}${link("services","服务商 <span>"+choices().length+"</span>")}${link("search","公开搜索")}
-      </nav>${tab!=="search"?'<button class="btn" data-m="create">＋ 添加服务商</button>':""}</div>
+      ${link("stages","按阶段选模型")}${link("services","服务商 <span>"+choices().length+"</span>")}${link("search","公开搜索"+(tab!=="search"&&search.dirty&&search.dirty()?'<span class="stage-state">未保存</span>':""))}
+      </nav>${tab==="stages"?`<select id="stage-jump" aria-label="定位模型阶段"><option value="">定位阶段…</option>
+        ${setup().roles.map(r=>option(r.key,r.title,false)).join("")}</select>`:""}
+      ${tab!=="search"?'<button class="btn" data-m="create">＋ 添加服务商</button>':""}</div>
       ${tab==="stages"?`${!choices().length?'<div class="notice-bar">还没有可选服务，请先添加一项。</div>':""}
       ${group(true)}${group(false)}
-      <p class="model-caption">仅影响当前 Studio 账号。手填试聊和群聊预演使用独立的本机试验通道。连续群聊和诊断留存可在 <a href="#persona" class="text-link">人设与提示词</a> 中调整。</p>`:
+      <p class="model-caption">仅影响当前 Studio 账号。手填试聊和群聊预演使用独立的本机试验通道。调整 <a href="#persona/recent" class="text-link">连续群聊</a> · <a href="#persona/retention" class="text-link">诊断留存</a></p>`:
       tab==="services"?services.view():search.view()}`;
   }
 
@@ -452,8 +460,7 @@ window.ModelSettings = function ModelSettings(context) {
       inline();render();
       if(focus&&n!==undefined){
         const stage=target.querySelector(`[data-task="${k}"]`);
-        const root=stage?.querySelector(`[data-pos="${n}"]`);
-        root?.querySelector(`[data-slot="${focus}"]`)?.focus({preventScroll:true});
+        stage?.querySelector(`[data-pos="${n}"] [data-slot="${focus}"]`)?.focus({preventScroll:true});
       }
     }
   }
@@ -476,6 +483,14 @@ window.ModelSettings = function ModelSettings(context) {
     input.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)$("#manual-save").click();};
   }
   function changed(e){
+    if(e.target.id==="stage-jump"&&e.type==="change"&&role(e.target.value)){
+      const k=e.target.value;
+      if(mode()===k){
+        open.add(k);render();
+        $("#task-"+k)?.scrollIntoView({block:"start"});
+      }else location.hash="#models/"+k;
+      return;
+    }
     const modeKey=e.target.dataset.mode;
     const back=e.target.dataset.backstop;
     if((modeKey||back)&&e.type==="change"){
@@ -514,7 +529,7 @@ window.ModelSettings = function ModelSettings(context) {
       set(k,a,false);
       const stage=e.target.closest(".model-stage");
       const heading=stage.querySelector(".model-heading small");
-      if(heading&&n===0&&a.length===1&&!style(k).includes("append"))heading.textContent="已指定";
+      if(heading&&style(k)==="own")heading.innerHTML="已指定"+stageNote(k);
       const order=stage.querySelector(".model-order");
       if(order)order.outerHTML=steps(role(k));
       if(field==="timeout"){
@@ -576,7 +591,15 @@ window.ModelSettings = function ModelSettings(context) {
     }
     if(act==="details"){
       if(details.has(item))details.delete(item);else details.add(item);
-      update();return;
+      update();
+      container.querySelector(`[data-task="${k}"] [data-pos="${n}"] [data-m="details"]`)?.focus({preventScroll:true});
+      return;
+    }
+    if(act==="sort"){
+      if(sorting.has(k))sorting.delete(k);else sorting.add(k);
+      update();
+      container.querySelector(`[data-task="${k}"] [data-m="sort"]`)?.focus({preventScroll:true});
+      return;
     }
     if(act==="manual"){manual(k,n,a);return;}
     if(act==="list"){services.list(service(a[n].provider),k,n);return;}

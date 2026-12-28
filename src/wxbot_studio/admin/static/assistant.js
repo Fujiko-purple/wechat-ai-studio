@@ -7,7 +7,10 @@
   const titles = {persona:"主回复人设", guidance:"检索偏好", router:"检索规划", reply:"主回复", reply_recent:"主回复连续群聊", capture:"上下文留存"};
   const actions = {draft:"草稿", activate:"已应用", reset:"恢复启动配置", startup:"启动配置"};
   const clone = v => JSON.parse(JSON.stringify(v));
-  const identical = (a,b) => Object.keys(titles).every(k => JSON.stringify(a[k]) === JSON.stringify(b[k]) && a.links?.[k]===b.links?.[k]);
+  const sameField = (a,b,k) => a.links?.[k]===b.links?.[k] && (
+    a[k]===b[k] || (Array.isArray(a[k])&&JSON.stringify(a[k])===JSON.stringify(b[k]))
+  );
+  const identical = (a,b) => Object.keys(titles).every(k => sameField(a,b,k));
   let data, value, account, fieldName = "persona", busy = false, findIndex = -1;
   const dirty = () => data && value && !identical(value, data.latest.value);
   const effective = (v,k) => v[k].length ? v[k] : data.setup[k];
@@ -22,10 +25,10 @@
     member_guidance:["按成员和日期取本人原话","依据偏好提取有用近况","独立核对更正和归属"],
     archive_guidance:["你先勾选并确认名单","管家按规则逐条给意见","由你送审并决定是否归档"]
   };
-  const pending=k=>value[k]!==data.latest.value[k]?"未保存":value[k]!==data.active.value[k]?"草稿":value[k]?"自定义":"";
+  const pending=k=>!sameField(value,data.latest.value,k)?"未保存":!sameField(value,data.active.value,k)?"草稿":"";
   const heading={reply:"主回复",router:"检索规划",curator:"治理任务",memo:"滚动备忘"};
   const labelRow=(row)=>`<button type="button" data-prompt="${row.key}" aria-pressed="${row.key===fieldName}">
-    <span>${esc(row.title)}</span><small>${pending(row.key)}</small></button>`;
+    <span>${esc(row.title)}</span><small></small></button>`;
   function navigation(){
     const sections=data.setup.sections;
     const groups=[...new Set(sections.map(r=>r.group))];
@@ -33,7 +36,7 @@
     $("#prompt-menu").innerHTML=groups.map(g=>`<div><h4>${esc(g)}</h4>
       ${sections.filter(r=>r.group===g).map(labelRow).join("")}</div>`).join("");
     $("#prompt-jump").innerHTML=groups.map(g=>`<optgroup label="${esc(g)}">${sections.filter(r=>r.group===g).map(r=>
-      `<option value="${r.key}">${esc(r.title)}</option>`).join("")}</optgroup>`).join("");
+      `<option value="${r.key}" data-title="${esc(r.title)}">${esc(r.title)}</option>`).join("")}</optgroup>`).join("");
   }
   function choosePrompt(key) {
     if(!data||!isPrompt(key))return;
@@ -77,7 +80,7 @@
 
   const isModels=()=>location.hash.split("/")[0]==="#models";
   const chooser=ModelSettings({
-    current:()=>({data,value,fieldName}),run,modal,status,
+    current:()=>({data,value,fieldName}),run,modal,status,pending,
     reload:async()=>{
       const latest = await api("open",{account:data.account});
       if(latest.latest.revision!==data.latest.revision){
@@ -101,7 +104,8 @@
     });
     $(".app-header h1").textContent = models ? "模型与搜索" : "人设与提示词";
     document.title = $(".app-header h1").textContent + " · 示例助手 Studio";
-    $("#profile-editor").hidden = $("#test-pane").hidden = $("#prompt-library").hidden = models;
+    $("#profile-editor").hidden = $("#prompt-library").hidden = models;
+    $("#test-pane").hidden = models || !$("#profile-layout").classList.contains("with-preview");
     $("#profile-layout").classList.toggle("has-prompts",!models);
     if(!models&&data){
       fieldName=fieldFromLink();
@@ -113,22 +117,48 @@
     if(models&&data) chooser.render();
     AdminUI.drawer(false);
     window.scrollTo(0,0);
+    if(data) locateSetting();
+  }
+
+  function locateSetting(){
+    const direct=location.hash==="#persona/retention"?$("#keep"):
+      location.hash==="#persona/recent"?$("#reply-window"):null;
+    if(direct){
+      direct.scrollIntoView({block:"center"});
+      direct.focus({preventScroll:true});
+      return;
+    }
+    if(!isModels())return;
+    const key=location.hash.split("/")[1];
+    if(!data.setup.roles.some(r=>r.key===key))return;
+    const row=$("#task-"+key);
+    if(row&&row.getBoundingClientRect().top>window.innerHeight/2)row.scrollIntoView({block:"start"});
   }
 
   function status() {
     const newer = data.latest.revision > data.active.revision;
     $$("#prompt-menu [data-prompt]").forEach(b=>{
       const note=pending(b.dataset.prompt);
-      b.querySelector("small").textContent=note;
-      b.classList.toggle("changed",note==="未保存"||note==="草稿");
+      b.querySelector("small").textContent=note||(value[b.dataset.prompt]?"自定义":"");
+      b.classList.toggle("changed",Boolean(note));
+    });
+    $$("#prompt-jump option").forEach(opt=>{
+      const note=pending(opt.value);
+      const label=opt.dataset.title+(note?" · "+note:"");
+      if(opt.textContent!==label)opt.textContent=label;
+    });
+    $$("#settings [data-stage-state]").forEach(el=>{
+      el.textContent=pending(el.dataset.stageState);
     });
     const active = data.active;
-    const badge = dirty() ? "未保存" : data.latest.invalid ? "版本不可用" : newer ? "草稿 v" + data.latest.revision : "当前生效";
-    $("#account-title").innerHTML = esc(account.name) + ` <span class="console-small ${dirty() || data.latest.invalid ? "warn" : newer ? "info" : "good"}">${badge}</span>`;
+    const changes = Object.keys(titles).filter(k=>pending(k)==="未保存");
+    const badge = changes.length ? changes.length+" 项未保存" : data.latest.invalid ? "版本不可用" : newer ? "草稿 v" + data.latest.revision : "当前生效";
+    $("#account-title").innerHTML = esc(account.name) + ` <span class="console-small ${changes.length || data.latest.invalid ? "warn" : newer ? "info" : "good"}">${badge}</span>`;
     const version = active.invalid ? "原配置失效 · 使用启动配置" : active.revision ? "生效版本 v" + active.revision : "使用启动配置";
     const scope = account.rooms.length ? `影响此账号的 ${account.rooms.length} 个群` : "尚未关联群";
-    $("#revision").textContent = [scope, version, newer ? "草稿尚未应用" : ""].filter(Boolean).join("　·　");
-    $("#draft").disabled = !dirty();
+    $("#revision").textContent = [scope, version, newer ? "草稿尚未应用" : ""].filter(Boolean).join(" · ");
+    $("#account-title span").title=changes.map(k=>titles[k]).join("、");
+    $("#draft").disabled = !changes.length;
     $("#review").disabled = !newer && !active.invalid && identical(value, active.value);
     $("#undo").disabled = identical(value, active.value);
     $("#reset").disabled = !active.invalid && !newer && ["startup","reset"].includes(active.action);
@@ -159,6 +189,7 @@
     $("#prompt-jump").value=fieldName;
     $("#prompt-title").textContent=row.title;
     $("#prompt-location").textContent=heading[row.stage]+" · "+row.position;
+    $("#try-toggle span").textContent=govern?"规则预览":router?"模拟规划":"模拟对话";
     $("#prompt-desc").textContent=row.help;
     editor.setAttribute("aria-label",row.title);
     editor.placeholder="留空沿用默认行为。\n\n例如，"+row.example;
@@ -184,7 +215,7 @@
       $("#preview").innerHTML=icon("lab")+(router?"预览规划输入":"预览上下文");
       $("#channel").textContent=data.can_trial?"预览后可用 DeepSeek 4.1 Flash "+(router?"试规划一次":"试聊一次"):"可本地预览。本次未启用模型试算。";
     }
-    $(".prompt-search").hidden=true;
+    showFind(false);
     $("#prompt-find").value="";
     $("#find-count").textContent="";
     findIndex=-1;
@@ -390,6 +421,19 @@
     if(button)choosePrompt(button.dataset.prompt);
   };
   $("#prompt-jump").onchange=e=>choosePrompt(e.target.value);
+  function togglePreview(visible) {
+    $("#profile-layout").classList.toggle("with-preview",visible);
+    $("#test-pane").hidden=!visible;
+    $("#try-toggle").setAttribute("aria-expanded",String(visible));
+    if(visible){
+      $("#test-pane").scrollIntoView({block:"nearest"});
+      $("#try-close").focus({preventScroll:true});
+    }else{
+      $("#try-toggle").focus();
+    }
+  }
+  $("#try-toggle").onclick=()=>togglePreview($("#test-pane").hidden);
+  $("#try-close").onclick=()=>togglePreview(false);
   $("#fill-prompt").onclick=()=>{
     const set=()=>{
       value[fieldName]=section().example;
@@ -418,11 +462,11 @@
   $("#mobile-v3-map").onclick=$("#v3-map").onclick=()=>{
     const entries=[
       ["人设","主回复人设"],["系统附加","回复提醒 · 放在系统消息，保留群友原话末位"],
-      ["表情标签","文字表情 · 素材选择和表情包发送尚未接入"],
+      ["表情标签","文字表情 · 图片素材与选择规则在「图片与表情」中设置"],
       ["检索规划","检索偏好"],["工具规划","公开搜索 · 与检索同一轮决定，主回复不使用工具"],
       ["记忆标准","收录标准 · 仅供管家整理，不在每次回复后自动写入"],
       ["群成员动态","成员近况 · 选择具体成员和日期后提取并复核"],
-      ["摘要压缩","滚动压缩尚未接入。最近群聊按顺序保留，窗口长度可在下方设置。"]
+      ["摘要压缩","滚动备忘 · 整理连续窗口之外的发言，最近群聊仍按原顺序保留"]
     ];
     modal.show("对照 v3 提示词",`<p>这些设置仅作用于 Studio。各账号单独保存。</p>
       <dl class="prompt-crosswalk">${entries.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
@@ -445,12 +489,23 @@
     }
   };
   $("#inherit").onclick = () => {value[fieldName]="";prompt();status();};
-  $("#find-open").onclick = () => {
-    const bar = $(".prompt-search");
-    bar.hidden = !bar.hidden;
-    if (!bar.hidden) $("#prompt-find").focus();
-  };
-  $("#find-next").onclick = () => {
+  function showFind(visible){
+    $("#find-bar").hidden=!visible;
+    $("#find-open").setAttribute("aria-expanded",String(visible));
+    if(visible){
+      const selected=editor.value.slice(editor.selectionStart,editor.selectionEnd);
+      if(selected&&!selected.includes("\n")&&selected.length<=100){
+        $("#prompt-find").value=selected;
+        findIndex=-1;
+        $("#find-count").textContent="";
+      }
+      $("#prompt-find").focus();
+      $("#prompt-find").select();
+    }
+  }
+  $("#find-open").onclick = () => showFind($("#find-bar").hidden);
+  $("#find-close").onclick = () => {showFind(false);editor.focus();};
+  function findMatch(direction) {
     const term = $("#prompt-find").value;
     if (!term) return;
     const positions = [];
@@ -460,17 +515,29 @@
       offset += term.length;
     }
     if (!positions.length) { $("#find-count").textContent = "未找到"; return; }
-    findIndex = (findIndex + 1) % positions.length;
+    if(findIndex<0&&direction<0)findIndex=0;
+    findIndex = (findIndex + direction + positions.length) % positions.length;
     const start = positions[findIndex];
     $("#find-count").textContent = (findIndex+1) + " / " + positions.length;
     editor.focus({preventScroll:true});
     editor.setSelectionRange(start,start+term.length);
     editor.blur();
     editor.focus();
-  };
+  }
+  $("#find-next").onclick=()=>findMatch(1);
+  $("#find-prev").onclick=()=>findMatch(-1);
   $("#prompt-find").oninput = () => {findIndex=-1; $("#find-count").textContent="";};
-  $("#prompt-find").onkeydown = e => {
-    if (e.key==="Enter" && !e.isComposing) $("#find-next").click();
+  $("#profile-editor").onkeydown = e => {
+    if(e.isComposing)return;
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"&&e.target===editor){
+      e.preventDefault();showFind(true);return;
+    }
+    if($("#find-bar").hidden)return;
+    if(e.key==="Escape"){
+      e.preventDefault();$("#find-close").click();
+    }else if(e.key==="F3"||e.key==="Enter"&&e.target===$("#prompt-find")){
+      e.preventDefault();findMatch(e.shiftKey?-1:1);
+    }
   };
   $("#reply-window").onchange = event => {value.reply_recent = Number(event.target.value);status();};
   $("#keep").onchange = event => {value.capture = Number(event.target.value);status();};
@@ -522,5 +589,5 @@
   });
   route();
   const id = Number(new URLSearchParams(location.search).get("account"));
-  run(()=>open(id));
+  run(()=>open(id)).then(()=>{if(data)locateSetting();});
 })();
