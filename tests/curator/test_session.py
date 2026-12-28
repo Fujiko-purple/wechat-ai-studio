@@ -498,7 +498,7 @@ class SessionTest(unittest.TestCase):
                 return dict(content=json.dumps(DONE, ensure_ascii=False), usage={"total_tokens": 100001})
 
             m = manual.Manual(cfg, llm=over, spawn=queue.append)
-            j = launch(m)
+            j = launch(m, dict(REQ, token_limit=100000))
             queue[0]()
             j = m.request("detail", related(j))
             self.assertEqual(j["status"], "failed")

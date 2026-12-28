@@ -47,7 +47,9 @@
     load:(id,seq)=>api("event",{id,seq}), material:(id,seq,ref)=>api("material",{id,seq,ref}), onError:revoked
   });
   const conversation=window.createGovernConversation?.({root,api,esc,icon,num,link,revoked,states,
-    visible:activity.visible,locate:seq=>activity.locate(seq)});
+    visible:activity.visible,locate:seq=>activity.locate(seq),adjustment:activity.adjustment,
+    rejected:activity.rejected,pairedValidation:activity.pairedValidation,refusalHint:activity.refusalHint,
+    openIssues:activity.openIssues});
   const outcomes=window.createGovernOutcomes?.({host:$("outcome-index"),esc,icon,num});
   const archive=window.createGovernArchive({api,env:()=>({options,group}),dialog,closeDialog,navigate,esc,num,icon,revoked,message,prepareSearch:prepareArchiveSearch,date,valid:t=>t===modalTicket});
   for(const b of [$("archive"),$("archive-small")]) b.onclick=()=>archive.open();
@@ -272,11 +274,12 @@
       const replyLabel = $("composer-title").querySelector("label");
       if (replyLabel) {
         replyLabel.textContent = local ? "输入体检备注…" : "继续这项任务，补充要求…";
-        replyLabel.nextElementSibling.textContent = local ? "输入仅作备注，不调用模型" : "沿用上轮摘要，范围需重新确认";
+        replyLabel.nextElementSibling.textContent = local ? "本机处理，不调用模型" : "沿用上轮摘要，范围需重新确认";
       }
     }
     conversation?.syncComposer();
     $("depth-field").hidden = local;
+    $("limit-field").hidden = $("token-limit").disabled = local;
     $("probe-field").hidden = local || Boolean(reference?.compare_ids) || $("window").value!=="catalog" || (!reference && !$("probe").checked);
     $("semantic-field").hidden = $("probe-field").hidden || !$("probe").checked;
     $("contrast-field").hidden = $("semantic-field").hidden || !$("semantic").checked;
@@ -338,7 +341,8 @@
   function memo() {
     if (modified && group && !$("editor").hidden && !recovering && !resuming) {
       unsent.set(formKey(), {samples:operatorSamples, task:$("task").value, ref:reference, model:$("model").value, depth:$("depth").value, verify:$("verify").checked,screen:$("screen").checked, probe:$("probe").checked, semantic:$("semantic").checked,contrast:$("contrast").checked, fixed:$("fixed").value, contexts:[$("positive").value,$("negative").value],
-        catalogSources:$("catalog-sources")?.checked || false, range:$("window").value, from:$("from").value, to:$("to").value, batches:$("batches").value});
+        tokenLimit:$("token-limit").value, catalogSources:$("catalog-sources")?.checked || false,
+        range:$("window").value, from:$("from").value, to:$("to").value, batches:$("batches").value});
     }
   }
   function editor(r, {retry = false, recover = false, object = null, quiet = false} = {}) {
@@ -371,6 +375,8 @@
     const model = previous?.model || r?.model || defaultModel;
     $("model").value = options.models.some(m=>m.id===model) ? model : "local";
     $("depth").value = previous?.depth || r?.depth || "standard";
+    // Past fixed budgets used numeric per-batch limits. Never carry those over as a user choice.
+    $("token-limit").value = previous?.tokenLimit ?? (r?.budget?.tokens===null ? r.budget.total_tokens ?? "" : "");
     $("verify").checked = previous?.verify ?? r?.verify_drafts ?? false;
     $("screen").checked = previous?.screen ?? (r ? !!r.screen : true);
     $("screen").disabled = locked;
@@ -435,6 +441,18 @@
       : `已检查 ${num(data.scanned)} 条来源，${num(omitted)} 条未纳入${data.more?"，仍有更多来源未扫描":""}。仅上方展示的原话用于本次任务。`;
     return `<details class="gw-section" open><summary>${title}</summary><p>${note}</p>${data.messages.map(row=>`<blockquote><p>${esc(row.text||row.content||"")}</p><footer>${esc(row.sender||row.sender_name||"")} · ${esc(date(row.ts||row.ts_ms))}${paging && row.end<row.length?` · 预览至第 ${num(row.end)} 字 / ${num(row.length)} 字`:""}</footer></blockquote>`).join("")}</details>`;
   }
+  function capacityPreview(p) {
+    const capacity = value => Number.isSafeInteger(value) && value>0 ? num(value)+" token" : "随服务默认";
+    const limits = row => !row.window && !row.output ? "单次上下文与最大输出随服务默认" :
+      "单次上下文 "+capacity(row.window)+" · 最大输出 "+capacity(row.output);
+    const stages = {curator:"知识整理",screen:"初筛",classify:"分类",member:"成员近况",archive:"归档"};
+    const rows = Object.entries(p.model_routes || {}).flatMap(([stage,chain]) =>
+      chain.map((row,i)=>`<small>${esc(stages[stage] || stage)} · ${i?"备用 "+num(i):"首选"}
+        ${esc(row.provider)} / ${esc(row.model)}<br>${limits(row)}</small>`));
+    if (!rows.length) return `<small>${limits(p.budget)}</small>`;
+    if (rows.length===1) return rows[0];
+    return `<details><summary>各阶段模型窗口与输出 · ${num(rows.length)} 项</summary>${rows.join("")}</details>`;
+  }
   async function preview(e) {
     e.preventDefault();
     if ($("preview").disabled) return;
@@ -456,6 +474,9 @@
       catalog_source_paging:catalogue && !$("catalog-sources-field")?.hidden && !!$("catalog-sources")?.checked && (!recovering || !!job?.catalog_source_paging),
       recover:recovering, depth:$("model").value==="local" ? "standard" : $("depth").value
     };
+    if (request.model!=="local" && $("token-limit").value) {
+      request.token_limit = Number($("token-limit").value);
+    }
     if (!$("boundary").hidden && operatorSamples.length) {
       request.view_checks = {
         positive:operatorSamples.filter(r=>r.expected).map(r=>r.id),
@@ -488,6 +509,10 @@
     try {
       const p = await api("preview", request);
       if (key !== stamp || mark !== modalTicket) return;
+      if (request.token_limit && p.budget?.total_tokens!==request.token_limit) {
+        closeDialog();
+        return alert("未能确认填写的累计上限，任务未启动。请刷新后重新预览。");
+      }
       if (request.view_checks && (p.operator_samples?.length!==operatorSamples.length ||
           operatorSamples.some(x=>!p.operator_samples.some(v=>v.id===x.id && v.expected===x.expected)))) {
         closeDialog();
@@ -514,8 +539,10 @@
         ${p.contrast_contexts?.length?`<dt>应关联的上文</dt><dd>${esc(p.contrast_contexts[0])}</dd><dt>不关联的上文</dt><dd>${esc(p.contrast_contexts[1])}</dd>`:""}
         <dt>执行方式</dt><dd>${esc(p.model_label)}${p.screen?" · 先筛查长期价值":""}${p.verify_drafts?" · 逐份核验证据":""}${p.test_target?" · 试查引用知识":""}${p.semantic?" · 语义选材对照":""}${p.contrast?" · 同句换语境":""}</dd>
         ${recovering?`<dt>恢复位置</dt><dd>第 ${num(job.recovery.batch)} 批 · 第 ${num(job.recovery.round)} 轮</dd>`:""}
-        ${ai && budget?`<dt>分析预算</dt><dd>${p.depth==="extended"?"扩展":"标准"} · 每批最多 ${num(budget.calls)} 次模型调用
-          <br><small>单批 ${num(budget.tokens)} token / ${num(budget.seconds)} 秒<br>全程 ${num(budget.total_tokens)} token / ${num(budget.total_seconds)} 秒</small></dd>`:""}
+        ${ai && budget?`<dt>分析预算</dt><dd class="gov-limits">${p.depth==="extended"?"扩展":"标准"} · 每批最多 ${num(budget.calls)} 次模型调用
+          <small>每批最多 ${num(budget.seconds)} 秒 · 全程最多 ${num(budget.total_seconds)} 秒</small>
+          <small>${activity.tokenPolicy(budget)}${budget.total_tokens?"。每次请求结束后核算，最后一次可能超出上限。":""}</small>
+          ${capacityPreview(p)}</dd>`:""}
         ${catalogue||p.messages?"":`<dt>范围内消息</dt><dd>${num(p.total)} 条，其中待处理 ${num(p.eligible)} 条</dd>
         <dt>本次选中</dt><dd><b>${num(p.selected)} 条</b> · ${num(p.batches)} 批</dd>
         <dt>预计未覆盖</dt><dd>${num(p.remaining)} 条</dd>`}
@@ -963,9 +990,19 @@
     const card = f => f.topic_probe?probeReport(f.topic_probe):f.view_audit?auditReport(f):`<div class="gov-finding"><b>${esc(f.title)}</b><p>${esc(f.detail)}</p>${lead(f)}${experiment(f.experiment)}${sources.report(f.source_check)}${comparison.summary(f.comparison,r.comparison_stale)}${(f.objects || []).map(o=>`<p><a class="text-link" href="/wiki/${Number(o.id)}">${esc(o.title)} · ${num(o.links)} 条关联</a> <button class="text-link" data-source="${Number(o.id)}">查找原话</button></p>`).join("")}</div>`;
     const count = Math.min(r.inventory_count || 0,rows.length);
     const browse='<button class="text-link" data-overlaps>查看当前重复与同源线索</button>';
-    if (!count || r.model==="local") return rows.map(card).join("")+(count?browse:"");
-    return rows.slice(count).map(card).join("") + `<details class="gov-inventory">
-      <summary>知识库盘点与来源缺口 · ${num(count)} 项</summary>${rows.slice(0,count).map(card).join("")}${browse}</details>`;
+    if (r.model==="local") return rows.map(card).join("")+(count?browse:"");
+    // Validation notes already have a chronological place in the conversation.
+    // Preserve them here for results-only readers, separate from governance outputs.
+    const notes=[];
+    const findings=rows.slice(count).filter(f=>{
+      if(!f.title?.endsWith("未执行") || Object.keys(f).some(k=>k!=="title" && k!=="detail"))return true;
+      notes.push(f);
+      return false;
+    });
+    return findings.map(card).join("") +
+      (notes.length?`<details class="gov-inventory"><summary>未执行的请求 · ${num(notes.length)} 条</summary>${notes.map(card).join("")}</details>`:"") +
+      (count?`<details class="gov-inventory">
+      <summary>知识库盘点与来源缺口 · ${num(count)} 项</summary>${rows.slice(0,count).map(card).join("")}${browse}</details>`:"");
   }
 
   // ── 程序回执（仅 detail.program_receipts）：独立分页状态，安全的 textContent 渲染 ─────────────
@@ -1204,6 +1241,7 @@
        ${r.selected_parts?`<span>本次进度 <b>${num(r.processed_parts)} / ${num(r.selected_parts)}</b> 段</span>`:""}`}
        ${r.usage?.calls?`<span>模型 ${num(r.usage.calls)} 次 · ${r.usage.estimated?"约 ":""}${num(r.usage.tokens)} token</span>`:""}
        ${r.usage?.unknown_calls?`<span>另有 ${num(r.usage.unknown_calls)} 次用量未知</span>`:""}
+       ${!local && r.budget?.tokens===null && r.budget.total_tokens?`<span>累计上限 ${num(r.budget.total_tokens)} token</span>`:""}
        ${!local && r.depth?`<span>${r.depth==="extended"?"扩展":"标准"}预算</span>`:""}`);
     activity.render(r);
     renderProgramReceipts();
@@ -1211,9 +1249,7 @@
     if ($("execution-summary")) {
       const steps=r.events?.length || r.steps?.length || 0;
       const tools=r.events?.filter(e=>e.kind==="tool").length || 0;
-      const issues=r.events?.filter(e=>["error","rejected","stopped","failed"].includes(e.status)).length || 0;
-      $("execution-summary").textContent=[num(steps)+" 步",tools && num(tools)+" 次工具",
-        issues && num(issues)+" 个异常步骤",issues && r.status==="completed" && "后续已完成"].filter(Boolean).join(" · ");
+      $("execution-summary").textContent=[num(steps)+" 步",tools && num(tools)+" 次工具"].filter(Boolean).join(" · ");
     }
     const unsupported = r.test_target && !live && (r.findings || []).some(f=>f.experiment?.status==="unavailable");
     const summary = live ? latest?.label || "正在准备本次任务…" : r.summary || "没有保存任务摘要";
@@ -1668,6 +1704,13 @@
       options.groups.forEach((g,i)=>el("scope").add(new Option((g.owner || "当前账号")+" · "+g.name, i)));
 
       $("batches").max = options.max_batches;
+      if (options.depth_calls) {
+        for (const item of $("depth").options) {
+          const calls=options.depth_calls[item.value];
+          if (Number.isSafeInteger(calls) && calls>0)
+            item.textContent=(item.value==="extended"?"扩展":"标准")+" · 每批最多 "+num(calls)+" 次";
+        }
+      }
       $("zone").textContent = options.timezone;
       restorePage();
       for (const b of [el("scope"),$("sync"),$("reset"),$("new"),$("coverage"),$("overlaps"),$("archive"),$("archive-small"),$("progress-small"),$("day"),$("day-small"),$("search-history")]) b.disabled = false;

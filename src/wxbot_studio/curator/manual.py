@@ -33,7 +33,7 @@ from . import (
     topic_probe,
 )
 from .inventory import Inventory
-from . import model_routes
+from . import model_routes, native_tools
 from . import source_paging
 from .manifest import MODEL, LABELS, Problem, authorize, collect, source
 from .workspace import Journal, binding, dumps
@@ -441,6 +441,7 @@ class Manual:
             today=datetime.now(self.tz).date().isoformat(),
             timezone=str(self.tz),
             max_batches=manifest.MAX_BATCHES,
+            depth_calls={name: item["calls"] for name, item in manifest.BUDGETS.items()},
             operator_samples=True,
             audit_view=True,
             discovery=True,
@@ -464,6 +465,13 @@ class Manual:
             if action in ("preview","start","member_day") and model_routes.available(self,world,scope):
                 models=(*models,manifest.ACCOUNT)
             job = payload.get("id")
+            token_limit = None
+            if action in ("preview", "start") and "token_limit" in payload:
+                payload = dict(payload)
+                token_limit = payload.pop("token_limit")
+                if (type(token_limit) is not int or not 1 <= token_limit <= 2_147_483_647
+                        or payload.get("model") == "local" or payload.get("mode") == "member_day"):
+                    raise Problem("任务用量上限需为正整数，不设上限请留空。")
             if action == "member_day":
                 return summary.overview(
                     self, world, scope, bucket, payload.get("day"), models
@@ -592,6 +600,7 @@ class Manual:
             if action not in ("preview", "start"):
                 raise Problem("未知管家操作", 404)
             spec = manifest.parameters(payload, self.tz, self.log.since(bucket), models)
+            spec["budget"]["total_tokens"] = token_limit
             spec["reading_version"] = 1
             use_catalog_sources = payload.get("catalog_sources", False)
             if type(use_catalog_sources) is not bool or use_catalog_sources and (
@@ -883,6 +892,10 @@ class Manual:
             if spec["series"]:
                 covered = self.log.receipts(bucket + "/" + spec["series"])
             model_routes.bind(self, world, scope, spec)
+            if not self.llm and (spec["model"] == MODEL or any(
+                row.get("trial") for rows in spec.get("model_routes", {}).values() for row in rows
+            )):
+                spec["budget"].update(native_tools.limits(self.cfg))
             rule = prompt_rules.attach(self, world, scope, spec)
             if original:
                 model_routes.same(original,spec)

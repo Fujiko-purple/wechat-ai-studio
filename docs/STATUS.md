@@ -4,6 +4,10 @@
 
 ## 当前阶段
 
+`feat/curator-reliability` 基于[管家执行流](https://github.com/Fujiko-purple/wechat-ai-studio/pull/8)。本机通道的调查规划支持函数调用、配对回执和有限纠偏。预览区分单次模型能力与多轮累计用量。任务详情可定位异常与调整。见[回归范围及限制](reports/curator-reliability.md)。
+
+## 前一阶段
+
 开发分支 `feat/govern-task-flow` 基于[管理台改版](https://github.com/Fujiko-purple/wechat-ai-studio/pull/7)。知识管家采用全宽执行流、按需展开的工具回执和紧凑的跟进输入框。可查看上轮结论、分类样本与待核对分歧，保留人工确认。模型协议补充批量查询、错误定位与简短结论提示。最终复查 260 份文件，2,946 项通过。见[执行流验收](reports/govern-task-flow.md)。
 
 ## 上一阶段

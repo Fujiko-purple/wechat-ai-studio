@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import httpx
 
-from . import prompt_rules, model_routes
+from . import prompt_rules, model_routes, native_tools
 
 from ..core import events
 
@@ -16,7 +16,7 @@ import time
 from ..llm.providers import OpenAICompatClient
 from ..ontology.draft_policy import digest
 from ..storage import db
-from . import activity, charter, coverage_report, manifest, runner, session
+from . import activity, charter, coverage_report, manifest, session
 from .manifest import MODEL, Problem
 from .workspace import Stopped, binding, dumps, initial
 
@@ -201,6 +201,8 @@ def submit(service, world, scope, bucket, payload, action, models, sign, confirm
     if not batches:
         raise Problem("当天没有适合本次试算的本人发言，未请求模型。")
     model_routes.bind_day(service,world,scope,spec)
+    if not service.llm and spec["model"] == MODEL:
+        spec["budget"].update(native_tools.limits(service.cfg))
     calls=(len(batches)+1)*model_routes.attempts(spec)
     spec["budget"]["calls"]=min(spec["budget"]["calls"],calls)
     rule=prompt_rules.attach(service,world,scope,spec)
@@ -363,7 +365,8 @@ def run(service, bucket, scope, spec, batches, job, *, guard=None):
     try:
         with (
             closing(db.connect(service.world_path, readonly=True)) as world,
-            closing(OpenAICompatClient(client=httpx.Client(trust_env=False,follow_redirects=False)))
+            httpx.Client(trust_env=False, follow_redirects=False) if not service.llm else nullcontext() as transport,
+            closing(OpenAICompatClient(client=transport))
             if not service.llm
             else nullcontext() as client,
         ):
@@ -376,7 +379,8 @@ def run(service, bucket, scope, spec, batches, job, *, guard=None):
                 log.save(bucket, job, data)
 
             driver = session.Session(
-                model_routes.worker(service,world,scope,spec,client,service.llm or runner._provider(client)),
+                model_routes.worker(service,world,scope,spec,client,
+                                    service.llm or native_tools.Pinned(None, transport, spec["budget"])),
                 trace,
                 spec["budget"],
                 data["usage"],

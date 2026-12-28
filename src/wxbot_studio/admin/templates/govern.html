@@ -96,7 +96,10 @@
         <div class="gov-answer">
           <div>
             <div class="gov-line" id="gov-outcome"></div>
-            <div id="gov-meter" class="gov-meter"></div>
+            <div class="gov-run-info">
+              <div id="gov-meter" class="gov-meter"></div>
+              <button id="gov-issues" type="button" hidden>{{ icon("trace") }} <span></span> {{ icon("next") }}</button>
+            </div>
             <details id="gov-execution" class="gov-execution">
               <summary>{{ icon("trace") }} <span>执行过程</span><small id="gov-execution-summary"></small>{{ icon("down") }}</summary>
               <div id="gov-activity" hidden></div>
@@ -146,10 +149,15 @@
                 <div class="gov-controls">
                   <label title="最多处理的批次数，每批单独分析">最多 <input type="number" id="gov-batches" aria-label="最多处理批次" min="1" value="3" required> 批</label>
                   <label id="gov-depth-field" hidden>{{ icon("activity") }}
-                    <select id="gov-depth" aria-label="分析预算"><option value="standard">标准 · 每批 12 次</option><option value="extended">扩展 · 每批 28 次</option></select>
+                    <select id="gov-depth" aria-label="分析预算"><option value="standard">标准分析</option><option value="extended">扩展分析</option></select>
                   </label>
                   <button type="button" id="gov-boundary" hidden>{{ icon('stack') }} <span>指定分类样本</span></button>
                 </div>
+              <div id="gov-limit-field" hidden>
+                <label>累计上限 <input id="gov-token-limit" type="number" inputmode="numeric" min="1" max="2147483647" step="1"
+                  aria-label="本次任务累计 token 上限" aria-describedby="gov-limit-help" placeholder="不限制" disabled> token</label>
+                <small id="gov-limit-help">留空仅统计用量。每次请求结束后核算，最后一次可能超出上限。</small>
+              </div>
               <label id="gov-catalog-sources-field" hidden><input id="gov-catalog-sources" type="checkbox">核对知识已关联的原话 <small>预览后确认本次关联来源范围，管家按需分页阅读；页面首批预览不代表全部原话。</small></label>
               <label id="gov-probe-field" hidden><input id="gov-probe" type="checkbox">试查引用知识 <small>至少两种正例和一个相似反例</small></label>
               <label id="gov-semantic-field" hidden><input id="gov-semantic" type="checkbox">加做语义选材对照 <small>含按需分类补查，最多增加 6 次请求</small></label>

@@ -23,6 +23,23 @@
     ["search","search"],["compare_topics","lineage"],["test_view","lab"],["topic_material","stack"],
   ]);
   const live = run => ["queued","running"].includes(run.status);
+  const adjustment = event => event.kind==="notice" && event.label==="调整执行方式" && event.status==="ok";
+  const rejected = event => event.status==="rejected" ||
+    (event.kind==="notice" && event.label==="校验工具请求" && event.status==="error");
+  const pairedValidation = (event,next) => event.kind==="model" && event.status==="error" &&
+    next?.kind==="notice" && rejected(next) && next.batch===event.batch && next.round===event.round &&
+    Boolean(event.summary && next.summary?.startsWith(event.summary));
+  function refusalHint(event) {
+    if(event.kind!=="notice" || !rejected(event))return "";
+    const reason=event.summary || "";
+    if(reason.includes("check_source"))return "尚未核对引用原句或记录来源缺口。";
+    if(reason.includes("record_comparison"))return "尚未记录比对结果和依据。";
+    if(reason.includes("test_retrieval"))return "需要先完成检索试查。";
+    if(reason.includes("敏感字段"))return "请求包含敏感字段，已拦截。";
+    if(reason.includes("arguments") || reason.includes("多余字段"))return "工具参数格式不符合要求。";
+    if(reason.includes("JSON"))return "请求格式不符合要求。";
+    return "";
+  }
   function elapsed(ms) {
     if (!Number.isFinite(ms) || ms < 0) return "";
     if (ms < 1000) return Math.floor(ms) + " ms";
@@ -84,6 +101,7 @@
     let run, clock, clockTimer = 0, scrolling = false, follow = false, unread = 0;
     let count = 0, painted = "", frame = 0, generation = 0;
     const identity = new Map();
+    const afterAdjustment = new Set();
     const badge = state => `<span class="ga-state ga-${esc(state)}">${esc(statuses[state] || "已记录")}</span>`;
     function time(value) {
       const d = new Date(value);
@@ -115,7 +133,7 @@
         <button type="button" data-filter="all" aria-pressed="true">全部</button>
         <button type="button" data-filter="tool" aria-pressed="false">工具调用</button>
         <button type="button" data-filter="model" aria-pressed="false">模型</button>
-        <button type="button" data-filter="error" aria-pressed="false">异常与停止</button>
+        <button type="button" data-filter="error" aria-pressed="false" title="查看异常、停止、调整及紧随的模型或工具调用">异常与调整</button>
         <input class="ga-search" type="search" placeholder="搜索工具、目标或步骤" aria-label="搜索执行摘要与工具名">
         <span class="ga-progress"></span>
       </div>
@@ -209,7 +227,7 @@
           event.model,event.provider,event.summary].some(v=>visible(v).toLowerCase().includes(search))) return false;
       if (filter==="model") return event.kind==="model";
       if (filter==="tool") return event.kind==="tool" || (event.kind==="checkpoint" && event.label.startsWith("重验"));
-      if (filter==="error") return issue(event);
+      if (filter==="error") return issue(event) || adjustment(event) || afterAdjustment.has(event.seq);
       return true;
     }
     function usage(u) {
@@ -218,6 +236,12 @@
       return [u.input>0 && "输入 "+num(u.input),
         u.output>0 && "输出 "+num(u.output),
         Number.isFinite(u.total) && "合计 "+(u.estimated?"约 ":"")+num(u.total)+" token"].filter(Boolean).join(" · ");
+    }
+    function tokenPolicy(budget) {
+      const batch=Number.isSafeInteger(budget.tokens) && budget.tokens>0;
+      const total=Number.isSafeInteger(budget.total_tokens) && budget.total_tokens>0;
+      return [batch && "每批上限 "+num(budget.tokens)+" token",
+        total?"累计上限 "+num(budget.total_tokens)+" token":"累计用量仅统计"].filter(Boolean).join("，");
     }
     const fieldLabels = {content:"正文",detail:"详情",summary:"摘要",overview:"概览",chapter_summary:"章节摘要",worldview_summary:"世界观",definition:"定义",values:"记录字段",title:"标题",name:"名称",canonical_name:"名称",term:"名称",meaning:"含义",origin_summary:"来历",usage_context:"用法",status:"状态",aliases:"别名"};
     const materialKinds = {object:"知识",classification:"分类",field_template:"模板",record:"记录"};
@@ -304,7 +328,11 @@
       if (event.kind==="model") {
         if (Number.isFinite(input.messages)) lines.push(["实际送入",num(input.messages)+" 条 · "+num(input.input_chars)+" 字"]);
         if (Number.isFinite(input.batch_call)) lines.push(["本批用量","第 "+num(input.batch_call)+" 次模型调用，剩余 "+num(input.calls_left)+" 次"]);
-        if (Number.isFinite(input.batch_tokens_left)) lines.push(["调用前余量",num(input.batch_tokens_left)+" token（本批） · "+num(input.task_tokens_left)+" token（本次）"]);
+        const remaining=[
+          Number.isFinite(input.batch_tokens_left) && num(input.batch_tokens_left)+" token（本批）",
+          Number.isFinite(input.task_tokens_left) && num(input.task_tokens_left)+" token（本次）"
+        ].filter(Boolean);
+        if (remaining.length) lines.push(["调用前余量",remaining.join(" · ")]);
         if (input.compacted) lines.push(["历史处理","前 "+num(input.compacted)+" 次工具结果已压缩"]);
         if (input.model) lines.push(["实际模型",input.model]);
         if (output.tool) lines.push(["请求工具",output.tool]);
@@ -622,7 +650,7 @@
         button.setAttribute("aria-busy","false");
       }
     }
-    function renderEvent(parent,event,sharedIntent="") {
+    function renderEvent(parent,event,sharedIntent="",paired=false) {
       let element = parent.querySelector(`[data-event="${event.seq}"]`);
       if (!element) {
         element = document.createElement("div");
@@ -634,6 +662,8 @@
       element.dataset.kind = event.kind || "past";
       const state = statusOf(event,run);
       element.dataset.status = state;
+      element.dataset.adjustment = String(adjustment(event));
+      element.dataset.paired = String(paired);
       // A filter can hide the model or siblings that supplied this intent.
       // Preserve open receipts when the surrounding rows change.
       element.dataset.shared = String(Boolean(event.intent && sharedIntent===event.intent));
@@ -652,13 +682,15 @@
       const legacyScope=run.mode==="catalog" && event.kind==="context" && event.label==="确定任务范围" &&
         summary.startsWith("本次选择 0 条，");
       const outcome=legacyScope ? "本次核对已有知识，选中的群聊消息为 0 条。" : summary;
+      const brief=event.has_detail && refusalHint(event);
       const attribution=event.model ? event.model+(event.provider?" · "+event.provider:"") : "";
       const detailId="ga-detail-"+event.seq;
       const meta=[time(event.at),usage(event.usage),event.requested_by &&
         (event.requested_by==="policy"?"按设置执行":"模型请求")].filter(Boolean).join(" · ");
       const duration=event.elapsed_ms===0 && state!=="running" ? "" : timer(event);
       const hint=tool ? "参数与结果" : model ? "模型详情" : "查看详情";
-      const symbol = issue(event) ? "warning" : (tool && toolIcons.get(event.tool)) || types[event.kind] || "clock";
+      const symbol = issue(event) ? "warning" : adjustment(event) ? "refresh" :
+        (tool && toolIcons.get(event.tool)) || types[event.kind] || "clock";
       const lineStart = event.has_detail ?
         `<button class="ga-event-line ga-detail-toggle" type="button" title="${hint}" aria-controls="${detailId}" aria-expanded="false">` :
         '<div class="ga-event-line">';
@@ -666,10 +698,11 @@
         ${icon(symbol)}
         <span class="ga-event-heading"><b>${safe(title)}</b>${subject?`<span>${safe(subject)}</span>`:""}
           ${purpose && purpose!==title && purpose!==subject ? `<span class="ga-intent">${safe(purpose)}</span>`:""}
+          ${brief?`<span class="ga-brief">${safe(brief)}</span>`:""}
           ${outcome && outcome!==subject ? `<span class="ga-summary">${safe(outcome)}</span>`:""}
         </span>
         <span class="ga-event-end">
-          ${state==="ok" || state==="past"?"":badge(state)}
+          ${state==="ok" || state==="past"?"":badge(rejected(event)?"rejected":state)}
           ${duration?`<small class="ga-duration">${duration}</small>`:""}
           ${event.has_detail?icon("next"):""}
         </span>
@@ -704,7 +737,8 @@
       for(let i=0;i<row.events.length;) {
         const event=row.events[i];
         if(event.kind!=="tool") {
-          renderEvent(node,event);
+          const next=row.events[i+1];
+          renderEvent(node,event,"",pairedValidation(event,next) && matches(next));
           i++;
           continue;
         }
@@ -745,7 +779,7 @@
       const approx = events.some(e=>e.usage?.estimated);
       const stats = [rounds && num(rounds)+" 轮", num(events.length)+" 步", total && (approx?"约 ":"")+num(total)+" token"].filter(Boolean).join(" · ");
       replaceMarkup(node.firstElementChild, `${icon("next")}<b>${group.batch?"第 "+num(group.batch)+" 批":"任务概况"}</b>
-        <small>${stats}</small>${errors?`<span class="ga-state ga-error">${num(errors)} 次异常</span>`:""}`);
+        <small>${stats}</small>${errors?`<span class="ga-state ga-error">${num(errors)} 个异常步骤</span>`:""}`);
       for (const row of group.rows) renderRound(node.lastElementChild,row);
     }
 
@@ -776,6 +810,24 @@
       if (signature===painted) return;
       painted = signature;
       const oldTop = list.scrollTop;
+      // Show the first subsequent attempt, even while it is pending. An adjustment
+      // alone does not prove the rejected action ran or ultimately succeeded.
+      afterAdjustment.clear();
+      if (filter==="error") {
+        let pending=null, modelSeen=false;
+        for (const event of events) {
+          if (adjustment(event) || rejected(event) || (event.kind==="tool" && issue(event))) {
+            pending=event; modelSeen=false; continue;
+          }
+          if (!pending) continue;
+          if (event.batch!==pending.batch || issue(event) || event.kind==="finish") { pending=null; continue; }
+          if (event.kind==="model" && modelSeen) { pending=null; continue; }
+          if (event.kind==="model") modelSeen=true;
+          else if (event.kind==="tool") pending=null;
+          else continue;
+          afterAdjustment.add(event.seq);
+        }
+      }
       const groups = groupRows(events);
       const changes = Math.max(0,events.length - count);
       if (!initial && !follow) unread += changes;
@@ -790,7 +842,7 @@
       one("heading").hidden=!one("count").textContent;
       const found = events.filter(matches).length;
       one("empty").hidden = found>0;
-      one("empty").textContent = search ? "没有相符的步骤，试试工具名或步骤编号。" : filter==="error" ? "目前没有异常或停止的步骤。" : "没有相符的记录。";
+      one("empty").textContent = search ? "没有相符的步骤，试试工具名或步骤编号。" : filter==="error" ? "目前没有异常、停止或调整记录。" : "没有相符的记录。";
       list.hidden = !found;
       const plan = events.findLast(e=>e.plan?.steps?.length)?.plan;
       one("plan").hidden = !plan;
@@ -801,12 +853,12 @@
       const singleDay = run.mode==="member_day";
       const calls = events.filter(e=>(singleDay || e.batch===current) && e.kind==="model").length;
       one("progress").textContent = filter!=="all" || search ? "匹配 "+num(found)+" 步" :
-        (singleDay ? "本次调用 "+num(calls)+" / "+num(run.batch_count+1) :
+        (singleDay ? "本次调用 "+num(calls)+" / "+num(budget?.calls || run.batch_count+1) :
          budget && current && run.model!=="local" ? "本批调用 "+num(calls)+" / "+num(budget.calls) : "");
       one("budget").textContent = singleDay && budget
-        ? `单日试算 · 提取和独立核验合计最多 ${num(run.batch_count+1)} 次请求 / ${num(budget.tokens)} token / ${num(budget.seconds)} 秒。`
+        ? `单日试算 · 提取和独立核验合计最多 ${num(budget.calls || run.batch_count+1)} 次请求 / ${num(budget.seconds)} 秒。${tokenPolicy(budget)}。`
         : budget && run.model!=="local"
-        ? `预算 · 每批 ${num(budget.calls)} 次模型调用 / ${num(budget.tokens)} token / ${num(budget.seconds)} 秒，本次合计最多 ${num(budget.total_tokens)} token / ${num(budget.total_seconds)} 秒。`
+        ? `预算 · 每批最多 ${num(budget.calls)} 次模型调用 / ${num(budget.seconds)} 秒，全程最多 ${num(budget.total_seconds)} 秒。${tokenPolicy(budget)}。`
         : !run.events?.length ? "历史记录仅保留执行摘要。" : "";
       tracking();
       if (follow) bottom();
@@ -839,6 +891,13 @@
       });
       return true;
     }
-    return {render,reset,locate,visible};
+    function openIssues() {
+      one("search").value="";
+      selectFilter("error");
+      const button=host.querySelector('[data-filter="error"]');
+      button.focus({preventScroll:true});
+      button.scrollIntoView({block:"nearest"});
+    }
+    return {render,reset,locate,visible,adjustment,rejected,pairedValidation,refusalHint,openIssues,tokenPolicy};
   };
 })();

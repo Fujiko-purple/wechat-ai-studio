@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 
-from . import agent, activity, charter, model_routes
+from . import agent, activity, charter, model_routes, native_tools
 from .manifest import Problem, MODEL
 from .workspace import dumps
 
@@ -269,17 +269,34 @@ class Session:
         self.initial = initial
         self.turns = []
         self.action_issue = ""
+        self.native = None
+        self.finish_only = False
+        self.last_input = 0
         self.on_observations_delivered = None
         self._full_observations = set()
+        self._rejections = set()
         self._delivered_observations = set()
         self._context_turn_indexes = ()
         self.calls = self.spent = self.compacted = 0
         self.started = time.monotonic()
 
+    def configure_actions(self, allowed):
+        if isinstance(self.llm, native_tools.Pinned):
+            self.native = native_tools.Protocol(allowed - {"review_question"})
+            return native_tools.GUIDE
+        return ""
+
     def remember(self, action, outcome, label, *, automatic=False):
         tool = action["tool"]
+        # Delivery callbacks can append automatic reading receipts while the
+        # just-returned model action is still pending. They never own its ID.
+        if self.native and (not automatic or tool == "invalid"):
+            self.native.pair(len(self.turns))
+        rejected = isinstance(outcome, dict) and "refused" in outcome
+        if rejected:
+            self._rejections.add(len(self.turns))
         request = (
-            "" if automatic else dumps(dict(tool=tool, arguments=action["arguments"]))
+            "" if automatic or rejected else dumps(dict(tool=tool, arguments=action["arguments"]))
         )
         observation = _observation(tool, outcome)
         text = dumps(observation)
@@ -319,27 +336,44 @@ class Session:
                     f"较早的 {skip} 次操作保留摘要，最近 {n} 次保留明细。本批原话仍完整提供。",
                 )
                 self.compacted = skip
-        for request, tool, result, _ in self.turns[skip:]:
-            if request:
+        for index, (request, tool, result, _) in enumerate(self.turns[skip:], skip):
+            observation = _result(result, tool)
+            if self.native and index in self.native.pairs:
+                messages.extend(self.native.exchange(index, request, observation))
+                continue
+            if request and not self.native:
                 messages.append({"role": "assistant", "content": request})
-            messages.append(_result(result, tool))
-        if self.turns and self.turns[-1][1] == "invalid":
+            messages.append(observation)
+        finish = native_tools.FINISH if self.native else FINISH_HINT
+        if self.finish_only:
+            messages.append(dict(role="user", content=(
+                "现在只整理已核对材料。工具调用已停止。逐项说明已确认的内容和仍缺少的依据，不得虚报完成。"
+                + finish
+            )))
+            return messages
+        read_succeeded = self.turns and len(self.turns) - 1 not in self._rejections
+        if self.native:
+            if self.turns and self.turns[-1][1] == "invalid":
+                messages.append(dict(role="user", content=native_tools.GUIDE))
+            elif read_succeeded and self.turns[-1][1] in ("inspect_many", "inspect"):
+                messages.append(dict(role="user", content=(
+                    "已收到条目内容。若本次只要求查阅，且已取得所需依据，请就此报告。"
+                    "确有缺口再定向查询。结束时" + finish
+                )))
+        elif self.turns and self.turns[-1][1] == "invalid":
             messages[-1]["content"] += (
                 '\n上一步未执行。若还需工具，本轮只允许一个 {"purpose":"公开目标","tool":"名称","arguments":{}}。'
                 "待核对事项也写在 summary 内。"
                 + FINISH_HINT
             )
-        elif self.turns and self.turns[-1][1] in ("catalog", "find", "inspect_many", "inspect"):
+        elif read_succeeded and self.turns[-1][1] in ("catalog", "find", "inspect_many", "inspect"):
             messages[-1]["content"] += (
                 "\n以上是已返回的资料。一轮只做一个动作。若信息足够，直接结束。"
                 "还需工具时，按 purpose、tool、arguments 的顺序写一个 JSON，最后两个右花括号后停止。"
                 + FINISH_HINT
             )
         left = self.budget["calls"] - self.calls
-        remaining = min(
-            self.budget["tokens"] - self.spent,
-            self.budget["total_tokens"] - self.usage["tokens"],
-        )
+        remaining = self._remaining()
         if self.turns and self.turns[-1][1] != "invalid":
             reads = {
                 "catalog",
@@ -350,7 +384,8 @@ class Session:
                 "inspect_many",
             }
             recent = [item[1] for item in self.turns[-4:]]
-            if len(recent) >= 4 and all(t in reads for t in recent):
+            if (len(recent) == 4 and all(t in reads for t in recent)
+                    and self._rejections.isdisjoint(range(len(self.turns) - 4, len(self.turns)))):
                 messages.append(
                     dict(
                         role="user",
@@ -358,30 +393,39 @@ class Session:
                             "已连续查阅四次。请优先用已见对象完成本次判断或验证，避免循环浏览。"
                             "若任务是建类，先用 test_view 检查正反对象，再用 classify 留下草案。"
                             "若仍缺依据，明确缺口再定向查找。工具只能按本次已授权范围使用。"
-                            + FINISH_HINT
+                            + finish
                         ),
                     )
                 )
-        if left <= 3 or remaining < max(24_000, 3 * self.spent // max(1, self.calls)):
+        if left <= 3 or (remaining is not None and remaining < 3 * (self.last_input or self.spent // max(1, self.calls))):
+            usage_note = f"自设用量还剩约 {remaining} token。" if remaining is not None else ""
             messages.append(
                 dict(
                     role="user",
                     content=(
-                        f"运行器提醒：本批最多还可调用模型 {left} 次，剩余用量约 {remaining} token。"
-                        "classify 和 check_support 各需额外一次模型检查。已有结果请马上给出 done 和 summary。"
+                        f"运行器提醒：本批最多还可调用模型 {left} 次。{usage_note}"
+                        "classify 和 check_support 各需额外一次模型检查。已有结果请马上收尾。"
                         "若尚缺依据，明确列出未覆盖部分，不要声称已查完。"
-                        + FINISH_HINT
+                        + finish
                     ),
                 )
             )
         return messages
 
+    def _remaining(self):
+        caps = ((self.budget.get("tokens"), self.spent),
+                (self.budget.get("total_tokens"), self.usage["tokens"]))
+        return min((limit - used for limit, used in caps if limit is not None), default=None)
+
+    def needs_summary(self):
+        remaining = self._remaining()
+        return (self.calls + 1 >= self.budget["calls"]
+                or (remaining is not None and self.last_input and remaining < 2 * self.last_input + _MAX_OBSERVATION))
+
     def guard(self):
-        if (
-            self.spent >= self.budget["tokens"]
-            or self.usage["tokens"] >= self.budget["total_tokens"]
-        ):
-            raise Halt("已达到用量上限，本批未完成，未推进进度。")
+        remaining = self._remaining()
+        if remaining is not None and remaining <= 0:
+            raise Halt("已达到任务累计用量上限，本批未完成，未推进进度。")
         if time.monotonic() - self.started >= self.budget["seconds"]:
             raise Halt("已达到单批时间上限，本批未完成，未推进进度。")
 
@@ -399,6 +443,22 @@ class Session:
         # Freeze the exact request's full observations. Fallback attempts reuse
         # this context; a later remember()/context() cannot extend its authority.
         indexes = self._context_turn_indexes if probe is None else ()
+        if self.native and probe is None:
+            try:
+                result = self._attempt(purpose, probe, questions, probe_type, decode, context, None)
+            except native_tools.Transient as exc:
+                left = self.budget["seconds"] - (time.monotonic() - self.started)
+                if self.calls >= self.budget["calls"] or left <= exc.delay:
+                    raise AttemptFailed("模型连接暂时中断，当前预算不足以重试。") from exc
+                self.trace.note("notice", "调整执行方式", f"{exc.reason}，仅重试本次规划，不重复执行工具。")
+                self.checkpoint("等待重试", "保留已核对材料，仍使用同一模型。")
+                time.sleep(exc.delay)
+                try:
+                    result = self._attempt(purpose, probe, questions, probe_type, decode, context, None)
+                except native_tools.Transient as retry:
+                    raise AttemptFailed(f"重试后模型服务仍不可用（{retry.reason}），请检查本机模型服务。") from retry
+            self._delivered(indexes)
+            return result
         opts = self.llm.choices(probe_type) if isinstance(self.llm,model_routes.Approved) else [None]
         failure=None
         for choice in opts:
@@ -413,20 +473,26 @@ class Session:
                 continue
             # Outside the transport retry block: a validation failure in the
             # consumer must not resend private material to another provider.
-            callback = self.on_observations_delivered
-            pending = tuple(i for i in indexes if i not in self._delivered_observations)
-            if probe is None and pending and callable(callback):
-                callback(pending)
-                self._delivered_observations.update(pending)
+            self._delivered(indexes)
             return result
         if failure:
             raise failure
         raise Halt("所有已选模型的窗口均不足，未发送材料。请调整模型或分批。")
 
+    def _delivered(self, indexes):
+        pending = tuple(i for i in indexes if i not in self._delivered_observations)
+        if pending and callable(self.on_observations_delivered):
+            self.on_observations_delivered(pending)
+            self._delivered_observations.update(pending)
+
     def _attempt(self,purpose,probe,questions,probe_type,decode,context,choice):
         self.guard()
         if self.calls >= self.budget["calls"]:
             raise Halt("本批达到模型调用上限，未完成部分可重新核对后继续。")
+        native = self.native if probe is None else None
+        tools = (native.tools[-1:] if self.finish_only else native.tools) if native else None
+        if isinstance(self.llm, native_tools.Pinned) and self.llm.room(context, tools) == 0:
+            raise Halt("当前请求超过模型上下文窗口，未发送，请缩小材料范围。")
         self.checkpoint(purpose, f"本次任务第 {self.usage['calls'] + 1} 次模型调用")
         self.calls += 1
         self.usage["calls"] += 1
@@ -441,22 +507,30 @@ class Session:
         if questions is not None:
             meta[probe_type] = questions
         meta.update(
-            batch_tokens_left=max(0, self.budget["tokens"] - self.spent),
-            task_tokens_left=max(0, self.budget["total_tokens"] - self.usage["tokens"]),
+            batch_tokens_left=self.budget["tokens"] - self.spent if self.budget.get("tokens") else None,
+            task_tokens_left=self.budget["total_tokens"] - self.usage["tokens"] if self.budget.get("total_tokens") else None,
             provider=choice.provider if choice else "studio-govern",
             previous_steps=len(self.turns) if probe is None else 0,
             compacted=self.compacted if probe is None else 0,
         )
         if choice:
             meta.update(attempt=choice.index+1,stage=choice.task,timeout_s=choice.timeout)
+        if native:
+            meta.update(protocol="tool_calls", functions=len(tools))
         with self.trace.running("model", purpose, inputs=meta) as event:
             try:
-                if choice:
+                if native:
+                    reply = self.llm.plan(context, tools, self.budget["seconds"] - (time.monotonic() - self.started))
+                elif choice:
                     reply=self.llm.complete(choice,context,self.budget["seconds"]-(time.monotonic()-self.started))
                 else:
                     reply = self.llm(context)
             except Exception as exc:
                 self.usage["unknown_calls"] = self.usage.get("unknown_calls", 0) + 1
+                if native and isinstance(exc, native_tools.Transient):
+                    raise
+                if isinstance(self.llm, native_tools.Pinned) and isinstance(exc, Problem):
+                    raise Halt(str(exc)) from exc
                 raise AttemptFailed(
                     "模型请求未完成，请检查服务与连接。已记录尝试次数，实际用量未知。"
                 ) from exc
@@ -464,24 +538,27 @@ class Session:
                 self.usage["unknown_calls"] = self.usage.get("unknown_calls", 0) + 1
                 raise Halt("模型没有返回可读内容。")
             text = reply.get("content") if isinstance(reply.get("content"), str) else ""
+            if native:
+                text = native.decode(reply, tools)
             raw = reply.get("usage")
             used = activity.token_usage(
-                raw if isinstance(raw, dict) else {}, context, text
+                raw if isinstance(raw, dict) else {}, [*context, tools] if native else context,
+                str(reply.get("choices", [])) if native else text
             )
             self.usage["tokens"] += used["total"]
             self.spent += used["total"]
+            if native:
+                self.last_input = used["input"] or used["total"]
             event.header["usage"] = used
             event.body["input"]["batch_tokens_used_before"] = self.spent - used["total"]
-            if not text:
+            if not text and not native:
                 raise Halt("模型没有返回可读内容。")
             if used["estimated"]:
                 self.usage["estimated"] = True
             self.checkpoint("收到模型结果", f"本次使用约 {used['total']} token。")
-            if (
-                self.spent > self.budget["tokens"]
-                or self.usage["tokens"] > self.budget["total_tokens"]
-            ):
-                raise Halt("模型结果返回时已超出用量上限，未采用本次结果。")
+            remaining = self._remaining()
+            if remaining is not None and remaining < 0:
+                raise Halt("模型返回时已超出任务累计用量上限，未采用本次结果。")
             if time.monotonic() - self.started >= self.budget["seconds"]:
                 raise Halt("本次模型返回已超时，本批未完成。")
             if len(text) > agent.HARD_MAX_ARGUMENT_CHARS:
@@ -557,6 +634,12 @@ class Session:
             else:
                 action, code, intent = parse(text)
                 self.action_issue = "" if action else _action_problem(text, code)
+                if native and not text:
+                    code = "invalid_function"
+                    self.action_issue = native.issue
+                if self.finish_only and (not action or action["kind"] != "done"):
+                    action, code, intent = None, "finish_required", ""
+                    self.action_issue = "收尾阶段只接受核对结论，本次请求未执行。"
                 if action:
                     summary = action.get("summary") or (
                         "请求调用 " + action.get("tool", "")

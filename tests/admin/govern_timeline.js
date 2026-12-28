@@ -40,6 +40,22 @@ function setup(){
 const event=(seq,kind,more={})=>({seq,batch:1,round:1,kind,label:kind==="tool"?"读取知识材料":"分析本批材料",tool:kind==="tool"?"read_material":"",status:"ok",at:"2026-12-27T01:00:00Z",elapsed_ms:125,summary:"已记录合成结果",intent:"",has_detail:true,...more});
 const run=(more={})=>({id:"synthetic-A",status:"completed",events:[event(1,"model",{intent:"先核对版本，再阅读长文。",model:"actual-configured-model",provider:"local-gateway"}),event(2,"tool"),event(3,"tool",{tool:"read_sources",label:"读取关联原话"}),event(4,"notice",{summary:"还有材料没有读完",has_detail:false})],...more});
 const scenario={};
+scenario.limit_is_optional_and_independent_of_legacy_batch_cap=async()=>{
+  const s=setup();
+  const budget={calls:7,seconds:80,total_seconds:240,tokens:null,total_tokens:null};
+  s.activity.render(run({budget}));
+  const label=()=>q(s.host,".ga-budget").textContent;
+  assert(label().includes("累计用量仅统计") && !label().includes("NaN"));
+  s.activity.render(run({id:"legacy",budget:{...budget,tokens:35000,total_tokens:150000}}));
+  assert(label().includes("每批上限 35,000 token") && label().includes("累计上限 150,000 token"));
+  s.activity.render(run({id:"limited",budget:{...budget,total_tokens:850000}}));
+  assert(label().includes("累计上限 850,000 token") && !label().includes("每批上限"));
+  click(q(s.host,'[data-event="1"] button'));
+  s.pending[0].resolve({event:{seq:1},input:{batch_tokens_left:null,task_tokens_left:811001},output:{}});
+  await settle();
+  const payload=q(s.host,'[data-event="1"] .ga-payload');
+  assert(payload.textContent.includes("811,001 token（本次）") && !payload.textContent.includes("token（本批）"));
+};
 scenario.compact_order_and_tool_group=async()=>{
   const s=setup();s.activity.render(run());
   assert.equal(s.host.querySelector(".ga-toggle"),null,"only the parent task owns the overall disclosure");

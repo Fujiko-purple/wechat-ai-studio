@@ -10,10 +10,11 @@ from ..core.logging import credentials, public_text
 from ..llm import routing
 from ..llm.catalog import overlay
 from ..llm.providers import purpose_extra, resolve_api_key
-from ..llm.types import CompletionRequest, ProviderSpec
+from ..llm.types import CompletionRequest, ContextWindowExceeded, ProviderSpec
 from ..pipeline import preferences
 from ..storage import worklog
 from .manifest import ACCOUNT, MODEL, Problem
+from .workspace import dumps
 
 
 def local_ready(service):
@@ -182,6 +183,24 @@ class Attempt:
     effort: str = "default"
 
 
+def request_output(window: int, output: int, messages) -> int:
+    """Estimate room for this turn without trimming input or changing the approved model."""
+    estimate = 12
+    for message in messages:
+        content = message.get("content") or ""
+        if not isinstance(content, str):
+            content = dumps(content)
+        if message.get("tool_calls"):
+            content += dumps(message["tool_calls"])
+        if message.get("tool_call_id"):
+            content += message["tool_call_id"]
+        # The word estimator alone treats a long opaque identifier as a single word.
+        estimate += 8 + max(estimate_tokens(content), (len(content) + 3) // 4)
+    room = window - estimate
+    # Leave space for a short JSON action, respecting even smaller explicit output limits.
+    return min(output, room) if room >= min(64, output) else 0
+
+
 class Approved:
     def __init__(self, service, world, scope, spec, client, pinned):
         self.service = service
@@ -226,17 +245,19 @@ class Approved:
     @staticmethod
     def fits(choice, messages):
         target = choice.target
-        if not target:
-            return True
-        estimate = 12 + sum(
-            estimate_tokens(x.get("content") or "") + 8 for x in messages
-        )
-        return estimate + min(4000, target.max_output_tokens) < target.context_window
+        return target is None or request_output(
+            target.context_window, target.max_output_tokens, messages
+        ) > 0
 
     def complete(self, choice, messages, remaining):
-        if choice.target is None or self.service.llm:
+        if choice.target is None:
             return self.pinned(messages)
         target = choice.target
+        output = request_output(target.context_window, target.max_output_tokens, messages)
+        if not output:
+            raise ContextWindowExceeded("当前请求没有足够的输出空间。", provider=target.name)
+        if self.service.llm:
+            return self.pinned(messages)
         extra = {**purpose_extra("curator"), "response_format": {"type": "json_object"}}
         req = routing.requested_effort(
             CompletionRequest(
@@ -244,7 +265,7 @@ class Approved:
                 spec=target,
                 purpose="curator",
                 temperature=0,
-                max_output_tokens=min(4000, target.max_output_tokens),
+                max_output_tokens=output,
                 extra=extra,
                 timeout_s=min(target.timeout_s, max(0.1, remaining)),
             ),
