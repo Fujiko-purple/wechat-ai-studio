@@ -11,6 +11,7 @@
 - [管理台交互与回归指南](design/compact-console.md) · [离线图库与旧表情预览](runbooks/private-runtime.md#查看已导入的表情) · [预览索引边界](adr/ADR-035-display-only-sticker-previews.md)
 - [知识管家执行过程](design/governance-reading-timeline.md) · [地图筛选与来源契约](contracts/manual-governance.md#知识地图更新和样本复查) · [治理与地图回归](reports/governance-trace-map.md)
 - [人设与模型调用链](design/assistant-settings-usability.md) · [待审核与来源](design/review-lineage-usability.md) · [从失败调用查到上下文](design/operations-usability.md) · [管理台实操回归](reports/agent-console.md)
+- [管家执行流与连续跟进验收](reports/govern-task-flow.md) · [工具、阅读与结果显示](design/governance-reading-timeline.md)
 - [评估工具](../tools/eval/README.md) · [安全边界](../SECURITY.md) · [开发验证](../CONTRIBUTING.md)
 - [用同一份代码评估仓库外的数据副本](runbooks/private-runtime.md)
 

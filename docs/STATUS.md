@@ -4,6 +4,10 @@
 
 ## 当前阶段
 
+开发分支 `feat/govern-task-flow` 基于[管理台改版](https://github.com/Fujiko-purple/wechat-ai-studio/pull/7)。知识管家采用全宽执行流、按需展开的工具回执和紧凑的跟进输入框。可查看上轮结论、分类样本与待核对分歧，保留人工确认。模型协议补充批量查询、错误定位与简短结论提示。最终复查 260 份文件，2,946 项通过。见[执行流验收](reports/govern-task-flow.md)。
+
+## 上一阶段
+
 本轮管理台收尾验证覆盖 259 份测试文件，2,936 项通过。独立六场景两种视口共 1,234 个检查点通过。合成数据与人工核对边界见[验证报告](reports/agent-console.md#验证结果)。
 
 开发分支 `feat/agent-console` 基于[治理与地图联动](https://github.com/Fujiko-purple/wechat-ai-studio/pull/6)。[知识管家](design/governance-reading-timeline.md)支持按任务切换对话、执行轨迹和成果，展开上轮摘要并继续核对。[账号设置](design/assistant-settings-usability.md)支持按段编辑和按阶段调整备用顺序。[审核与来源](design/review-lineage-usability.md)支持筛选批选、长文对比和按名追溯通用记录。[排查调用](design/operations-usability.md)可以定位失败和备用恢复，并查看对应上下文。详见[管理台实操回归](reports/agent-console.md)。账号设置仍须使用普通管理台。
