@@ -284,6 +284,7 @@ def test_malformed_action_is_never_executed_logged_or_copied_to_retry():
     from wxbot_studio.curator import session
 
     for malformed, hint in [('{"tool":"find"}{"tool":"observe"}', "多余内容"),
+                            ('{"tool":"find","arguments":{}},"purpose":"未执行"}', "闭合位置"),
                             ('{"tool":"fi', "未闭合"), ('{"x":1,"x":2}', "重复字段"),
                             ('[]', "单个 JSON 对象"), ('bad', "第 1 行")]:
         assert not session.parse(malformed)[0]
@@ -308,6 +309,65 @@ def test_malformed_action_is_never_executed_logged_or_copied_to_retry():
         detail = service.request("event", dict(related(job), seq=event["seq"]))
         assert set(detail["output"]) == {"code", "chars"} and detail["output"]["code"] == "invalid_json"
         assert "不可回显的响应" not in str([detail, job])
+        assert not w.execute("SELECT 1 FROM proposals").fetchone()
+
+
+def test_multiple_names_use_one_authorized_lookup_after_invalid_action():
+    with sample() as (cfg, w):
+        turns = []
+
+        def model(messages):
+            turns.append(messages)
+            assert "不要执行的请求" not in str(messages)
+            if len(turns) == 1:
+                return {"content": '{"tool":"find","arguments":{"query":"不要执行的请求"}}{}'}
+            if len(turns) == 2:
+                assert '"any"' in str(messages[2]["content"])
+                assert "停止输出" in messages[-1]["content"] and "inspect_many" in messages[-1]["content"]
+                return {"content": json.dumps(dict(tool="catalog", arguments=dict(any=["蓝灯", "黄灯"], limit=8)))}
+            return {"content": json.dumps(DONE)}
+
+        agent = manual.Manual(cfg, spawn=lambda fn: fn(), llm=model)
+        job = launch(agent, dict(SCOPE, model=MODEL, mode="catalog", task="核对两个名称"))
+        assert job["status"] == "completed" and len(turns) == 3
+        assert [e["tool"] for e in job["events"] if e["kind"] == "tool"] == ["catalog"]
+        assert "不要执行的请求" not in str(job)
+        assert not w.execute("SELECT 1 FROM proposals").fetchone()
+
+
+def test_long_summary_is_rejected_without_echo_and_corrected_within_budget():
+    with sample() as (cfg, w):
+        def retry(messages):
+            assert "1200" in messages[-1]["content"] and "600" in messages[-1]["content"]
+            assert "越界段落" not in str(messages)
+            return DONE
+
+        run = service(cfg, dict(done=True, summary="越界段落" * 301), retry)
+        job = launch(run, dict(SCOPE, model=MODEL, mode="catalog", task="逐项简述差异"))
+        assert job["status"] == "completed" and job["usage"]["calls"] == 2
+        assert "越界段落" not in str(job)
+        assert not any(e["kind"] == "tool" for e in job["events"])
+        assert not w.execute("SELECT 1 FROM proposals").fetchone()
+
+
+def test_nested_intent_gets_corrective_feedback_without_logging_or_using_arguments():
+    from wxbot_studio.curator import session
+
+    for tool in ("catalog", "inspect_many", "find", "inspect"):
+        raw = dict(tool=tool, arguments={"ids": [2], "purpose": "放错位置的说明"})
+        assert session.parse(json.dumps(raw)) == (None, "nested_purpose", "")
+    with sample() as (cfg, w):
+        def repair(messages):
+            assert "把 purpose 移出 arguments" in str(messages)
+            assert "放错位置的说明" not in str(messages)
+            return dict(tool="catalog", arguments={"any": ["蓝灯"]}, purpose="核对词条")
+
+        run = service(cfg, dict(tool="inspect_many", arguments=dict(ids=[2], purpose="放错位置的说明")),
+                      repair, DONE)
+        job = launch(run, dict(SCOPE, mode="catalog", model=MODEL, task="核实词条"))
+        assert job["status"] == "completed"
+        assert "放错位置的说明" not in str(job)
+        assert [e["tool"] for e in job["events"] if e["kind"] == "tool"] == ["catalog"]
         assert not w.execute("SELECT 1 FROM proposals").fetchone()
 
 
@@ -346,6 +406,8 @@ def test_class_is_private_and_followup_is_group_scoped():
 
         def follow(messages):
             assert "活动口令" in str(messages)
+            assert "上轮提出的分类草案" in messages[0]["content"]
+            assert "list_views" in messages[0]["content"]
             return DONE
 
         m2 = service(cfg, follow)
