@@ -16,7 +16,12 @@
 
   const statuses = {running:"执行中",ok:"完成",error:"出错",stopped:"已停止",rejected:"未执行",failed:"失败",past:"已记录"};
   const labels = {context:"上下文",model:"模型",tool:"工具",checkpoint:"进度",finish:"结束",notice:"提示"};
-  const types = {context:"layers",model:"bot",tool:"trace",checkpoint:"check",finish:"check",notice:"help"};
+  const types = {context:"layers",model:"spark",tool:"trace",checkpoint:"check",finish:"check",notice:"help"};
+  const toolIcons = new Map([
+    ["read_material","book"],["read_sources","records"],["reading_status","activity"],
+    ["read_classifications","layers"],["read_field_templates","file"],["read_records","stack"],
+    ["search","search"],["compare_topics","lineage"],["test_view","lab"],["topic_material","stack"],
+  ]);
   const live = run => ["queued","running"].includes(run.status);
   function elapsed(ms) {
     if (!Number.isFinite(ms) || ms < 0) return "";
@@ -198,8 +203,10 @@
     one("search").oninput = () => selectFilter(filter);
     const issue = e => ["error","stopped","failed","rejected"].includes(statusOf(e,run));
     function matches(event) {
-      if (search && ![event.label,event.tool,event.intent,event.subject,event.target_label,
-          event.model,event.provider,event.summary,"#"+event.seq].some(v=>visible(v).toLowerCase().includes(search))) return false;
+      if (/^#\d+$/.test(search)) {
+        if ("#"+event.seq!==search) return false;
+      } else if (search && ![event.label,event.tool,event.intent,event.subject,event.target_label,
+          event.model,event.provider,event.summary].some(v=>visible(v).toLowerCase().includes(search))) return false;
       if (filter==="model") return event.kind==="model";
       if (filter==="tool") return event.kind==="tool" || (event.kind==="checkpoint" && event.label.startsWith("重验"));
       if (filter==="error") return issue(event);
@@ -372,9 +379,7 @@
       }
       if (event.intent) lines.push(["公开目标",event.intent]);
       if (event.kind==="tool" && event.summary) lines.push(["执行结果",event.summary]);
-      if (event.usage) lines.push(["本次用量",usage(event.usage)]);
-      if (event.at) lines.push(["开始时间",time(event.at)]);
-      if (event.requested_by) lines.push(["发起方",event.requested_by==="policy"?"按任务设置执行":"模型请求"]);
+      // Step number, time, usage and initiator are already in the row metadata.
       if (!lines.length) return null;
       const facts = document.createElement("dl");
       for (const [label,value] of lines) {
@@ -505,9 +510,14 @@
     }
 
     async function detailsFor(button,event,target) {
+      // Keep keyboard focus on this row during the request. Repeated clicks
+      // cannot start another load or revive a row from a previous task.
+      if (button.dataset.read==="loading") return;
       const id = run.id, ticket = generation;
-      button.disabled = true;
-      button.textContent = "正在读取…";
+      button.setAttribute("aria-busy","true");
+      const action = button.querySelector(".ga-action");
+      action.textContent = "正在读取…";
+      button.dataset.read = "loading";
       try {
         const data = await load(id,event.seq);
         if (generation!==ticket || !button.isConnected || run?.id!==id) return;
@@ -591,28 +601,25 @@
           section.append(label,code);
           technical.append(section);
         }
-        if (!pieces.length && event.summary) {
-          const summary = document.createElement("p");
-          summary.textContent = visible(event.summary);
-          pieces.push(summary);
-        }
         if (technical.childElementCount>1) pieces.push(technical);
         target.replaceChildren(...pieces);
-        if (!pieces.length) target.append("未记录输入或输出。");
+        if (!pieces.length) target.append("这一步只保存了执行摘要。");
         if (data.truncated) target.append("内容较长，当前仅显示已保存的部分。");
         target.hidden = false;
-        button.textContent = "收起详情";
+        action.textContent = button.title = "收起详情";
+        button.dataset.read = "loaded";
         button.setAttribute("aria-expanded","true");
         button.onclick = ()=>{
           target.hidden = !target.hidden;
-          button.textContent = target.hidden ? button.dataset.hint : "收起详情";
+          action.textContent = button.title = target.hidden ? button.dataset.hint : "收起详情";
           button.setAttribute("aria-expanded",!target.hidden);
         };
       } catch (err) {
         if (generation!==ticket || !button.isConnected || run?.id!==id || onError(err)) return;
-        button.textContent = "读取失败，点击重试";
+        action.textContent = button.title = "读取失败，点击重试";
+        button.dataset.read = "retry";
       } finally {
-        button.disabled = false;
+        button.setAttribute("aria-busy","false");
       }
     }
     function renderEvent(parent,event,sharedIntent="") {
@@ -627,40 +634,51 @@
       element.dataset.kind = event.kind || "past";
       const state = statusOf(event,run);
       element.dataset.status = state;
-      const signature = JSON.stringify([event,state,sharedIntent]);
+      // A filter can hide the model or siblings that supplied this intent.
+      // Preserve open receipts when the surrounding rows change.
+      element.dataset.shared = String(Boolean(event.intent && sharedIntent===event.intent));
+      const signature = JSON.stringify([event,state]);
       if (identity.get(element)===signature) return;
       identity.set(element,signature);
-      const opened = element.querySelector("button[aria-expanded=true]") || element.querySelector("button:disabled");
+      const priorToggle = element.querySelector(".ga-detail-toggle");
+      const opened = priorToggle && (priorToggle.getAttribute("aria-expanded")==="true" || priorToggle.dataset.read==="loading");
       const model=event.kind==="model", tool=event.kind==="tool";
       const request=model && event.summary?.startsWith("请求调用 ");
       const title=event.label || labels[event.kind] || "已记录步骤";
       const subject=event.subject || event.target_label || "";
-      const purpose=event.intent && event.intent!==sharedIntent ? event.intent : "";
-      const showRequest=request && !purpose;
+      const purpose=event.intent || "";
       const summary=event.summary && event.summary!==purpose && event.summary!==title &&
-        (!request || showRequest) ? event.summary : "";
-      const line=model && request ? (purpose || summary) : title;
+        (!request || !purpose) ? event.summary : "";
       const legacyScope=run.mode==="catalog" && event.kind==="context" && event.label==="确定任务范围" &&
         summary.startsWith("本次选择 0 条，");
-      const outcome=legacyScope ? "本次核对已有知识，选中的群聊消息为 0 条。" : model && request ? "" : summary;
+      const outcome=legacyScope ? "本次核对已有知识，选中的群聊消息为 0 条。" : summary;
       const attribution=event.model ? event.model+(event.provider?" · "+event.provider:"") : "";
       const detailId="ga-detail-"+event.seq;
-      const meta=[time(event.at),usage(event.usage)].filter(Boolean).join(" · ");
+      const meta=[time(event.at),usage(event.usage),event.requested_by &&
+        (event.requested_by==="policy"?"按设置执行":"模型请求")].filter(Boolean).join(" · ");
       const duration=event.elapsed_ms===0 && state!=="running" ? "" : timer(event);
       const hint=tool ? "参数与结果" : model ? "模型详情" : "查看详情";
-      element.innerHTML = `<div class="ga-event-line">
-        ${icon(types[event.kind] || "clock")}
-        <span class="ga-event-heading" id="${detailId}-heading"><b>${safe(line)}</b>${subject?`<span>${safe(subject)}</span>`:""}
-          ${tool && event.tool?`<code>${safe(event.tool)}</code>`:""}
-          ${tool && event.requested_by==="policy"?"<span>按设置执行</span>":""}
+      const symbol = issue(event) ? "warning" : (tool && toolIcons.get(event.tool)) || types[event.kind] || "clock";
+      const lineStart = event.has_detail ?
+        `<button class="ga-event-line ga-detail-toggle" type="button" title="${hint}" aria-controls="${detailId}" aria-expanded="false">` :
+        '<div class="ga-event-line">';
+      element.innerHTML = `${lineStart}
+        ${icon(symbol)}
+        <span class="ga-event-heading"><b>${safe(title)}</b>${subject?`<span>${safe(subject)}</span>`:""}
+          ${purpose && purpose!==title && purpose!==subject ? `<span class="ga-intent">${safe(purpose)}</span>`:""}
+          ${outcome && outcome!==subject ? `<span class="ga-summary">${safe(outcome)}</span>`:""}
         </span>
-        ${state==="ok" || state==="past"?"":badge(state)}
-        ${duration?`<small class="ga-duration">${duration}</small>`:""}
-        ${event.has_detail?`<button type="button" class="ga-detail-toggle" aria-controls="${detailId}" aria-describedby="${detailId}-heading" aria-expanded="false">${hint}</button>`:""}
+        <span class="ga-event-end">
+          ${state==="ok" || state==="past"?"":badge(state)}
+          ${duration?`<small class="ga-duration">${duration}</small>`:""}
+          ${event.has_detail?icon("next"):""}
+        </span>
+        ${event.has_detail?`<span class="ga-action">${hint}</span></button>`:"</div>"}
+      <div class="ga-event-meta">
+        <small>第 ${num(event.seq)} 步${meta?" · "+meta:""}</small>
+        ${model && attribution ? `<span>${safe(attribution)}</span>` : ""}
+        ${tool && event.tool && !event.has_detail?`<code>${safe(event.tool)}</code>`:""}
       </div>
-      ${purpose && purpose!==line ? `<p class="ga-intent">${safe(purpose)}</p>`:""}
-      ${outcome?`<p class="ga-summary">${safe(outcome)}</p>`:""}
-      <div class="ga-event-meta">${model && attribution ? `<span>${safe(attribution)}</span>` : ""}<small>第 ${num(event.seq)} 步${meta?" · "+meta:""}</small></div>
       ${event.has_detail?`<div id="${detailId}" class="ga-payload" hidden></div>`:""}`;
       const button = element.querySelector(".ga-detail-toggle");
       if (button) {
@@ -821,6 +839,6 @@
       });
       return true;
     }
-    return {render,reset,locate};
+    return {render,reset,locate,visible};
   };
 })();

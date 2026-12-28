@@ -34,7 +34,7 @@ from . import (
     source_paging,
     reading_recovery,
 )
-from .session import Halt, Session
+from .session import FINISH_HINT, Halt, Session
 from .manifest import Problem
 from .workspace import dumps
 from . import program_recovery
@@ -65,7 +65,7 @@ RULES = """你是群知识库的治理管家。你不是群聊机器人，不发
 作者更正要保留哪一版适用。同名人物、同名作品需核对领域和作者。旧摘要与消息若同源只算一次证据。群成员近况不应改成全局画像。
 不确定时记为待核对，缺上文或跨批次被截断时不要补写。分类可自拟，可重叠、可试分，不要求所有知识属于预设分类。
 只输出一个 JSON 对象，不输出思维过程。每次只执行一个工具或结束。调用工具时请在最外层提供 purpose，用一句简短中文说明这一步想核对什么。只写公开目标，不写内部推理，不复述原话、身份或秘密，不预告未执行的结果。无值得保存的内容可直接结束。
-工具格式 {"tool":"名称","arguments":{...},"purpose":"公开目标"}，工具均不会写正式库。
+工具格式 {"purpose":"公开目标","tool":"名称","arguments":{...}}，工具均不会写正式库。
 """
 INSTRUCTIONS = (
     RULES
@@ -875,14 +875,31 @@ def investigate(
                if catalogue and spec.get("catalog_sources") else
                " 本次仅现有知识目录模式，只可读取正式目录，不得生成正式变更工作稿。" if catalogue else "")
         )
+    # Give a valid *single* action for multi-subject questions. A malformed reply
+    # must never be split into independent actions, even if all look read-only.
+    multi_lookup = (
+        '多个名称可一次查目录，例如 {"purpose":"核对多个词条的含义","tool":"catalog","arguments":{"any":["甲词","乙词"],"limit":8}}。'
+        '查到编号后另起一轮用 inspect_many 核对。'
+        '其 arguments 内只放 ids，purpose 在最外层。'
+        if "catalog" in allowed and "inspect_many" in allowed and not focus and not compare_ids
+        else ""
+    )
+    single_action = "一轮只能返回一个对象。写完最外层右花括号就停止输出，收到工具结果再做下一步。"
+    if previous and previous.get("categories"):
+        messages[0]["content"] += (
+            "\nprevious.categories 是上轮提出的分类草案，只表明建议的名称与边界。"
+            "按草案核对时可直接参考其定义，结合本轮查到的知识给出判断。"
+            "草案不证明已有同名视图。若另需查正式视图，只能用本轮 list_views "
+            "确认可用的 key，不能拿草案名、领域名或编号猜测 read_view 参数。"
+        )
     messages[-1]["content"] += (
         "\n以上仅为输入材料。现在只交付下一步的一个 JSON 对象，等工具返回真实结果。"
         + (
             ""
             if focus or compare_ids
-            else '例如 {"tool":"catalog","arguments":{"query":"主题词"},"purpose":"查找同名条目"}。'
+            else multi_lookup or '例如 {"tool":"catalog","arguments":{"query":"主题词"},"purpose":"查找同名条目"}。'
         )
-        + "不模拟工具返回或后续对话。"
+        + single_action + "不模拟工具返回或后续对话。" + FINISH_HINT
         + (
             '\n例如 {"tool":"observe","arguments":{"title":"待核实","detail":"写明原因"},"purpose":"记录证据缺口"}。'
             "工具参数只能放在 arguments 内，不要放在顶层。"
@@ -2008,6 +2025,8 @@ def investigate(
             if known:
                 remember(action, outcome, detail, automatic=automatic)
             else:
+                if parse_code == "invalid_json":
+                    outcome = dict(outcome, retry=single_action + multi_lookup)
                 driver.remember(dict(tool="invalid", arguments={}), outcome, detail, automatic=True)
             if not errors:
                 if tool == _PROGRAM_TOOL:

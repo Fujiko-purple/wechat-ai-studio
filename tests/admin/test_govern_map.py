@@ -83,6 +83,11 @@ class TaskMap(unittest.TestCase):
             return route.abort()
         if response.status_code != 200:
             self.errors.append((path, response.status_code))
+        if path == "/api/govern/detail" and hasattr(self, "running_events"):
+            # A stable saved task supplies the real receipt. Only the poll responses
+            # differ, so the test controls exactly when the next step arrives.
+            return route.fulfill(status=200, json=dict(response.json(), status="running",
+                                 events=self.running_events, summary="", findings=[], classes=[]))
         route.fulfill(status=response.status_code, body=response.content,
                       content_type=response.headers["content-type"])
 
@@ -130,6 +135,8 @@ class TaskMap(unittest.TestCase):
             page.locator("[data-run-filter=all]").click()
             self.assertEqual(page.locator("#gov-runs a:visible").count(), 3)
             task = page.locator("#gov-task")
+            self.assertIn("备注", page.locator("#gov-composer-title").inner_text())
+            self.assertLessEqual(page.locator("#gov-editor").bounding_box()["height"], 108)
             task.fill("保留未提交的说明")
             page.locator(".gov-load-round").click()
             page.locator(".gov-prior").wait_for()
@@ -137,7 +144,7 @@ class TaskMap(unittest.TestCase):
             self.assertEqual(self.actions["/api/govern/detail"], 2)
             self.assertIn(second["task"], page.locator("#gov-request").inner_text())
             self.assertEqual(page.locator("#gov-model").input_value(), "local")
-            self.assertIn("备注", page.locator("#gov-composer-title").inner_text())
+            self.assertIn("备注", task.get_attribute("placeholder"))
             page.set_viewport_size(dict(width=375, height=812))
             for key in ("activity", "results", "chat"):
                 button = page.locator("#gov-panes [data-pane=" + key + "]")
@@ -149,7 +156,11 @@ class TaskMap(unittest.TestCase):
             page.locator("#gov-back").click()
             page.locator("#gov-follow #gov-continue").click()
             self.assertEqual(task.input_value(), "保留未提交的说明")
-            self.assertEqual(page.locator("#gov-continue").count(), 0)
+            self.assertEqual(page.locator("button#gov-continue").count(), 0)
+            self.assertLessEqual(page.locator("#gov-editor").bounding_box()["height"], 108)
+            page.locator("#gov-panes [data-pane=activity]").click()
+            self.assertTrue(task.is_hidden())
+            page.locator("#gov-panes [data-pane=chat]").click()
             page.locator("#gov-previous a").click()
             page.locator("#gov-previous").wait_for(state="hidden")
             page.locator("#gov-editor").wait_for()
@@ -160,6 +171,84 @@ class TaskMap(unittest.TestCase):
             self.assertTrue(page.locator("#gov-panes").is_hidden())
             self.assertEqual(page.locator("#gov-window").input_value(), "catalog")
             self.assertEqual(page.locator("#gov-presets button").count(), 4)
+        self.browse(check)
+
+    @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
+    def test_followup_editor_and_step_shortcuts(self):
+        def check(page):
+            task = "https://studio.invalid/govern?" + urlencode(dict(SCOPE, run=self.job["id"]))
+            page.goto(task)
+            page.locator("#gov-recap .gov-action-line").first.wait_for()
+            self.assertEqual(page.locator(".gov-answer > svg").count(), 0)
+            self.assertEqual(page.locator("#gov-recap .gov-action-line").count(), 5)
+            page.locator("#gov-panes [data-pane=activity]").click()
+            page.locator(".ga-search").fill("不在本次记录中的工具")
+            self.assertEqual(page.locator(".ga-activity:visible").count(), 0)
+            page.locator("#gov-panes [data-pane=chat]").click()
+            page.locator(".gov-older-steps").click()
+            self.assertEqual(page.locator(".ga-search").input_value(), "")
+            self.assertTrue(page.locator(".ga-located").is_visible())
+            page.locator("#gov-panes [data-pane=chat]").click()
+            self.assertFalse(self.actions["/api/govern/event"])
+            page.locator("#gov-recap [data-step='%s']" % self.compare["seq"]).click()
+            page.locator(".ga-located .ga-results li").first.wait_for()
+            self.assertEqual(self.actions["/api/govern/event"], 1)
+            page.locator("#gov-panes [data-pane=chat]").click()
+            page.locator("#gov-recap [data-step='%s']" % self.compare["seq"]).click()
+            page.locator(".ga-located .ga-results li").first.wait_for()
+            self.assertEqual(self.actions["/api/govern/event"], 1)
+            page.locator("#gov-panes [data-pane=chat]").click()
+            for width, height in ((1280, 720), (375, 812), (320, 568)):
+                page.set_viewport_size(dict(width=width, height=height))
+                editor = page.locator("#gov-editor")
+                self.assertLessEqual(editor.bounding_box()["height"], 108)
+                page.locator("#gov-window").select_option("range")
+                page.locator("#gov-panel").wait_for()
+                page.locator("#gov-from").fill("2026-01-01")
+                page.locator("#gov-to").fill("2026-01-02")
+                page.keyboard.press("Escape")
+                self.assertTrue(page.locator("#gov-dates").is_hidden())
+                self.assertIn("01-02", page.locator("#gov-window").get_attribute("title"))
+                self.assertLessEqual(editor.bounding_box()["height"], 108)
+                page.locator("#gov-options > summary").click()
+                self.assertEqual(page.locator("#gov-from").input_value(), "2026-01-01")
+                page.locator("#gov-batches").fill("")
+                page.locator("#gov-done").click()
+                page.locator("#gov-window").select_option("catalog")
+                self.assertTrue(page.locator("#gov-batches").is_disabled())
+                page.locator("#gov-task").fill("核对已有知识")
+                self.assertTrue(editor.evaluate("el=>el.checkValidity()"))
+                page.locator("#gov-task").fill("")
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                self.assertTrue(page.locator(".gov-bottom").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+                self.assertTrue(page.locator("#gov-preview").is_visible())
+        self.browse(check)
+
+    @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
+    def test_live_reading_pauses_outer_follow_and_keeps_filter_controls(self):
+        self.running_events = [e for e in self.job["events"] if e["seq"] <= self.compare["seq"]]
+        def check(page):
+            page.set_viewport_size(dict(width=375, height=670))
+            page.goto("https://studio.invalid/govern?" + urlencode(dict(SCOPE, run=self.job["id"])))
+            page.locator("#gov-panes [data-pane=activity]").click()
+            search = page.locator(".ga-search")
+            search.fill("不存在的工具")
+            page.locator("#gov-panes [data-pane=chat]").click()
+            self.assertTrue(search.is_visible())
+            search.fill("")
+            toggle = page.locator(f'[data-event="{self.compare["seq"]}"] .ga-detail-toggle')
+            toggle.click()
+            page.locator(".ga-results li").first.wait_for()
+            start = toggle.bounding_box()["y"]
+            with page.expect_response("**/api/govern/detail"):
+                self.running_events.append(dict(self.compare, seq=self.compare["seq"]+1,
+                                                label="到达的新活动", has_detail=False))
+            page.locator(".ga-activity").filter(has_text="到达的新活动").wait_for()
+            self.assertAlmostEqual(toggle.bounding_box()["y"], start, delta=3)
+            page.locator("#gov-latest").click()
+            self.assertTrue(page.locator("#gov-stream").evaluate(
+                "el=>el.scrollHeight-el.scrollTop-el.clientHeight<3"))
+            self.assertEqual(self.actions["/api/govern/event"], 1)
         self.browse(check)
 
     def exercise(self, page):

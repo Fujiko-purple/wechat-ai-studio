@@ -86,6 +86,12 @@ def main():
                     check("compact grouped tools", page.locator(".ga-tool-group").count() == 2)
                     check("no repeated overall fold", page.locator(".ga-toggle").count() == 0)
                     check("payloads lazy", page.evaluate("payloadCalls") == 0)
+                    heading = page.locator('[data-event="3"] .ga-event-heading')
+                    row = page.locator('[data-event="3"] .ga-detail-toggle')
+                    check("article text is inside the receipt button", "发布交接规则" in row.inner_text())
+                    check("one line or two compact mobile lines", heading.evaluate(
+                        "el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * "
+                        "(innerWidth > 500 ? 1 : 2) + 1"))
                     check("reading and source details start collapsed", not page.locator(".ga-reading").evaluate("e=>e.open") and not page.locator(".ga-source-progress").evaluate("e=>e.open"))
                     if args.screenshots:
                         args.screenshots.mkdir(parents=True, exist_ok=True)
@@ -97,10 +103,17 @@ def main():
                     if args.screenshots:
                         args.screenshots.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(args.screenshots / (label + "-coverage-expanded.png")), full_page=True)
-                    page.locator('[data-event="3"] .ga-detail-toggle').click()
+                    row.focus()
+                    page.keyboard.press("Enter")
                     page.locator('[data-event="3"] .ga-payload').wait_for(state="visible")
+                    check("keyboard focus remains on opened row", row.evaluate("el=>document.activeElement===el"))
                     check("readable result first", "合成原文" in page.locator('[data-event="3"] .ga-payload').inner_text())
                     check("technical json folded", not page.locator('.ga-technical').evaluate("e=>e.open"))
+                    page.keyboard.press("Space")
+                    page.locator('[data-event="3"] .ga-payload').wait_for(state="hidden")
+                    heading.click()
+                    check("tap the label to reopen the same receipt",
+                          row.get_attribute("aria-expanded") == "true" and page.evaluate("payloadCalls") == 1)
                     check("no horizontal overflow", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                     page.locator('[data-filter="error"]').click()
                     check("empty errors truthful", page.locator(".ga-empty").is_visible())

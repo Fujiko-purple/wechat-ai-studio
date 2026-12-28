@@ -69,6 +69,7 @@ def _action_problem(text, code):
     if code != "invalid_json":
         return {
             "bad_purpose": "公开目标须为不超过 180 字的文本。",
+            "nested_purpose": "本次未执行。请保留原查询条件，把 purpose 移出 arguments，与 tool、arguments 并列。",
             "sensitive_field": "请求带有敏感字段，已拦截。",
             "unknown_fields": "请求包含未约定的字段。",
             "bad_arguments": "工具参数须放在 arguments 对象中。",
@@ -78,6 +79,8 @@ def _action_problem(text, code):
         _decode(text)
     except json.JSONDecodeError as exc:
         if exc.msg == "Extra data":
+            if exc.doc[exc.pos:exc.pos + 1] in (",", "}"):
+                return "JSON 对象后有多余内容。检查闭合位置，先在最外层写 purpose，再写 tool，最后一个字段是 arguments。"
             return "JSON 对象后有多余内容。一次只能请求一个操作。"
         if exc.msg.startswith("Unterminated string"):
             return "JSON 字符串未闭合，尝试缩短本次输出。"
@@ -100,6 +103,12 @@ def parse(text):
                 or activity.safe_text(purpose) != purpose
             ):
                 return None, "sensitive_field", ""
+            # These read tools do not accept an intent as a filter. Reject before
+            # recording arguments rather than misdiagnosing the selected object IDs.
+            if (parsed.get("tool") in ("catalog", "inspect_many", "find", "inspect")
+                    and isinstance(parsed.get("arguments"), dict)
+                    and "purpose" in parsed["arguments"]):
+                return None, "nested_purpose", ""
             text = dumps(parsed)
             text.encode("utf-8")
             purpose.encode("utf-8")
@@ -246,6 +255,13 @@ def _compact_history(turns):
     return records
 
 
+FINISH_HINT = (
+    '结束时仅输出 {"done":true,"summary":"简明结论"}。'
+    "summary 最长 1200 字，建议控制在 600 字内。多项核对请在同一字符串里逐项换行，"
+    "每项只写结论、依据和不确定处。不要逐字复述资料，不另加字段或第二个对象。"
+)
+
+
 class Session:
     def __init__(self, llm, trace, budget, usage, checkpoint, initial):
         self.llm, self.trace, self.budget, self.usage = llm, trace, budget, usage
@@ -309,8 +325,15 @@ class Session:
             messages.append(_result(result, tool))
         if self.turns and self.turns[-1][1] == "invalid":
             messages[-1]["content"] += (
-                '\n本轮只允许一个 {"tool":"名称","arguments":{},"purpose":"公开目标"} 或 {"done":true,"summary":"简短结论"}。'
-                "结束时仅写 done 和 summary，待核对事项写在 summary 内，不另加 pending 等字段。"
+                '\n上一步未执行。若还需工具，本轮只允许一个 {"purpose":"公开目标","tool":"名称","arguments":{}}。'
+                "待核对事项也写在 summary 内。"
+                + FINISH_HINT
+            )
+        elif self.turns and self.turns[-1][1] in ("catalog", "find", "inspect_many", "inspect"):
+            messages[-1]["content"] += (
+                "\n以上是已返回的资料。一轮只做一个动作。若信息足够，直接结束。"
+                "还需工具时，按 purpose、tool、arguments 的顺序写一个 JSON，最后两个右花括号后停止。"
+                + FINISH_HINT
             )
         left = self.budget["calls"] - self.calls
         remaining = min(
@@ -335,6 +358,7 @@ class Session:
                             "已连续查阅四次。请优先用已见对象完成本次判断或验证，避免循环浏览。"
                             "若任务是建类，先用 test_view 检查正反对象，再用 classify 留下草案。"
                             "若仍缺依据，明确缺口再定向查找。工具只能按本次已授权范围使用。"
+                            + FINISH_HINT
                         ),
                     )
                 )
@@ -346,6 +370,7 @@ class Session:
                         f"运行器提醒：本批最多还可调用模型 {left} 次，剩余用量约 {remaining} token。"
                         "classify 和 check_support 各需额外一次模型检查。已有结果请马上给出 done 和 summary。"
                         "若尚缺依据，明确列出未覆盖部分，不要声称已查完。"
+                        + FINISH_HINT
                     ),
                 )
             )

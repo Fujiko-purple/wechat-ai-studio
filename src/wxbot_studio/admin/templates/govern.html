@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="/static/govern-activity.css?v={{ asset_version|default('2') }}">
 <link rel="stylesheet" href="/static/govern-workbench.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/govern-conversation.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/govern-outcomes.css?v={{ asset_version }}">
 {% endblock %}
 {% block scripts %}
 <script src="/static/view-checks.js?v={{ asset_version }}" defer></script>
@@ -18,6 +19,7 @@
 <script src="/static/govern-archive.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern-workbench.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern-conversation.js?v={{ asset_version }}" defer></script>
+<script src="/static/govern-outcomes.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern.js?v={{ asset_version|default('2') }}" defer></script>
 {% endblock %}
 {% block content %}
@@ -77,6 +79,7 @@
       <button type="button" data-pane="activity" aria-pressed="false">{{ icon("trace") }}执行轨迹 <span id="gov-step-count"></span></button>
       <button type="button" data-pane="results" aria-pressed="false">{{ icon("layers") }}成果 <span id="gov-result-count"></span></button>
       <small id="gov-state" role="status"></small>
+      <small id="gov-elapsed" hidden></small>
     </div>
     <div id="gov-alert" role="alert" hidden></div>
     <div id="gov-stream" tabindex="-1" aria-label="整理任务内容">
@@ -90,17 +93,19 @@
       <div id="gov-result" hidden>
         <section id="gov-previous" aria-label="先前对话" hidden></section>
         <div id="gov-request" class="gov-request"></div>
-        <div class="gov-answer">{{ icon("bot") }}
+        <div class="gov-answer">
           <div>
             <div class="gov-line" id="gov-outcome"></div>
             <div id="gov-meter" class="gov-meter"></div>
-            <div id="gov-conclusion"></div>
             <details id="gov-execution" class="gov-execution">
-              <summary>执行过程 <small id="gov-execution-summary"></small></summary>
+              <summary>{{ icon("trace") }} <span>执行过程</span><small id="gov-execution-summary"></small>{{ icon("down") }}</summary>
               <div id="gov-activity" hidden></div>
               <section id="gov-program-receipts" class="gov-receipts" aria-label="程序回执" hidden></section>
             </details>
+            <div id="gov-recap" aria-label="最近执行进度" hidden></div>
+            <div id="gov-conclusion"></div>
             <section id="gov-results" aria-label="整理成果">
+              <div id="gov-outcome-index" hidden></div>
               <section id="gov-work-items" aria-label="待核对成果" hidden></section>
               <div id="gov-outputs"></div>
             </section>
@@ -108,42 +113,17 @@
         </div>
       </div>
     </div>
+    <div class="gov-jump"><button id="gov-latest" type="button" hidden>{{ icon("down") }} 回到最新</button></div>
     <div id="gov-follow" hidden></div>
     <form id="gov-editor" autocomplete="off" hidden>
-      <div id="gov-composer-title" hidden></div>
       <div class="gov-input">
         <div id="gov-ref" hidden></div>
-        <textarea required id="gov-task" aria-label="任务说明" maxlength="1200" rows="2" placeholder="输入整理目标，或从下方选择任务…"></textarea>
-        <div id="gov-dates" hidden>
-          <label>从 <input type="date" id="gov-from" aria-label="起始日期" required></label>
-          <label>至 <input type="date" id="gov-to" aria-label="结束日期（含当天）" required></label>
-          <small id="gov-zone"></small>
+        <div class="gov-writing">
+          <div id="gov-composer-title" hidden></div>
+          <textarea required id="gov-task" aria-label="任务说明" maxlength="1200" rows="1" placeholder="输入整理目标，或从下方选择任务…"></textarea>
         </div>
-        <details id="gov-options" class="gov-options">
-          <summary>{{ icon("settings") }} 整理选项 <small id="gov-options-summary"></small>{{ icon("down") }}</summary>
-          <div class="gov-controls">
-            <label title="最多处理的批次数，每批单独分析">最多 <input type="number" id="gov-batches" aria-label="最多处理批次" min="1" value="3" required> 批</label>
-            <label id="gov-depth-field" hidden>{{ icon("activity") }}
-              <select id="gov-depth" aria-label="分析预算"><option value="standard">标准 · 每批 12 次</option><option value="extended">扩展 · 每批 28 次</option></select>
-            </label>
-            <button type="button" id="gov-boundary" hidden>{{ icon('stack') }} <span>指定分类样本</span></button>
-          </div>
-        <label id="gov-catalog-sources-field" hidden><input id="gov-catalog-sources" type="checkbox">核对知识已关联的原话 <small>预览后确认本次关联来源范围，管家按需分页阅读；页面首批预览不代表全部原话。</small></label>
-        <label id="gov-probe-field" hidden><input id="gov-probe" type="checkbox">试查引用知识 <small>至少两种正例和一个相似反例</small></label>
-        <label id="gov-semantic-field" hidden><input id="gov-semantic" type="checkbox">加做语义选材对照 <small>含按需分类补查，最多增加 6 次请求</small></label>
-        <label id="gov-contrast-field" hidden><input id="gov-contrast" type="checkbox">同句换语境 <small>用两段模拟上文测试同一句追问</small></label>
-        <label id="gov-fixed-field" hidden>指定追问<input id="gov-fixed" type="text" maxlength="150" placeholder="选填，留空由管家拟写"></label>
-        <details id="gov-contexts" hidden>
-          <summary>指定两段上文 <small>可选，留空由管家拟写</small></summary>
-          <label>应关联<input id="gov-positive" type="text" maxlength="240" placeholder="例如，刚才说的双人联调，二号手柄出了毛病。"></label>
-          <label>不关联<input id="gov-negative" type="text" maxlength="240" placeholder="例如，大家在聊中午换的那家面馆。"></label>
-          <small>两段都只写发问前的对话，不要写答案或敏感信息。</small>
-        </details>
-        <label id="gov-screen-field" hidden><input id="gov-screen" type="checkbox" checked>先筛查长期价值 <small>先看整批，再查重。对个人信息和缺依据的内容保留核对提示。</small></label>
-        <label id="gov-check-field" hidden><input id="gov-verify" type="checkbox">对知识草案独立核验证据 <small>每份最多追加 1 次模型调用</small></label>
-        </details>
         <div class="gov-bottom">
-          <button type="button" id="gov-add" title="引用一条已有知识">{{ icon('book') }}<span>引用知识</span></button>
+          <button type="button" id="gov-add" aria-label="引用知识" title="引用一条已有知识"><span aria-hidden="true">+</span></button>
           <label title="选择整理范围">{{ icon("clock") }}
             <select id="gov-window" aria-label="整理范围">
               <option value="catalog">仅现有知识</option>
@@ -153,12 +133,45 @@
               <option value="incremental">未整理增量</option>
             </select>
           </label>
+          <details id="gov-options" class="gov-options">
+            <summary aria-label="日期与整理选项" title="日期与整理选项">{{ icon("filter") }}<span>选项</span></summary>
+            <div id="gov-panel">
+              <div class="gov-between"><b>整理选项</b><button type="button" id="gov-done" class="text-link">完成</button></div>
+              <small id="gov-options-summary"></small>
+              <div id="gov-dates" hidden>
+                <label>从 <input type="date" id="gov-from" aria-label="起始日期" required></label>
+                <label>至 <input type="date" id="gov-to" aria-label="结束日期（含当天）" required></label>
+                <small id="gov-zone"></small>
+              </div>
+                <div class="gov-controls">
+                  <label title="最多处理的批次数，每批单独分析">最多 <input type="number" id="gov-batches" aria-label="最多处理批次" min="1" value="3" required> 批</label>
+                  <label id="gov-depth-field" hidden>{{ icon("activity") }}
+                    <select id="gov-depth" aria-label="分析预算"><option value="standard">标准 · 每批 12 次</option><option value="extended">扩展 · 每批 28 次</option></select>
+                  </label>
+                  <button type="button" id="gov-boundary" hidden>{{ icon('stack') }} <span>指定分类样本</span></button>
+                </div>
+              <label id="gov-catalog-sources-field" hidden><input id="gov-catalog-sources" type="checkbox">核对知识已关联的原话 <small>预览后确认本次关联来源范围，管家按需分页阅读；页面首批预览不代表全部原话。</small></label>
+              <label id="gov-probe-field" hidden><input id="gov-probe" type="checkbox">试查引用知识 <small>至少两种正例和一个相似反例</small></label>
+              <label id="gov-semantic-field" hidden><input id="gov-semantic" type="checkbox">加做语义选材对照 <small>含按需分类补查，最多增加 6 次请求</small></label>
+              <label id="gov-contrast-field" hidden><input id="gov-contrast" type="checkbox">同句换语境 <small>用两段模拟上文测试同一句追问</small></label>
+              <label id="gov-fixed-field" hidden>指定追问<input id="gov-fixed" type="text" maxlength="150" placeholder="选填，留空由管家拟写"></label>
+              <details id="gov-contexts" hidden>
+                <summary>指定两段上文 <small>可选，留空由管家拟写</small></summary>
+                <label>应关联<input id="gov-positive" type="text" maxlength="240" placeholder="例如，刚才说的双人联调，二号手柄出了毛病。"></label>
+                <label>不关联<input id="gov-negative" type="text" maxlength="240" placeholder="例如，大家在聊中午换的那家面馆。"></label>
+                <small>两段都只写发问前的对话，不要写答案或敏感信息。</small>
+              </details>
+              <label id="gov-screen-field" hidden><input id="gov-screen" type="checkbox" checked>先筛查长期价值 <small>先看整批，再查重。对个人信息和缺依据的内容保留核对提示。</small></label>
+              <label id="gov-check-field" hidden><input id="gov-verify" type="checkbox">对知识草案独立核验证据 <small>每份最多追加 1 次模型调用</small></label>
+              <small id="gov-hint"></small>
+            </div>
+          </details>
           <label class="gov-model-label" title="选择执行方式">{{ icon('bot') }}<select id="gov-model" aria-label="执行方式"></select></label>
-          <button type="button" id="gov-back" hidden>收起</button>
-          <button type="submit" class="btn btn-primary" id="gov-preview" title="预览范围 · Ctrl / ⌘ + Enter" aria-keyshortcuts="Control+Enter Meta+Enter">预览范围 {{ icon('up') }}</button>
+          <button type="button" id="gov-back" title="收起输入框" aria-label="收起输入框" hidden>{{ icon("down") }}</button>
+          <button type="submit" class="btn btn-primary" id="gov-preview" aria-label="预览范围" title="预览范围 · Ctrl / ⌘ + Enter" aria-keyshortcuts="Control+Enter Meta+Enter">预览范围 {{ icon('up') }}</button>
         </div>
       </div>
-      <div class="gov-caption"><small id="gov-hint"></small><span>Ctrl / ⌘ + Enter 预览</span></div>
+      <div class="gov-caption"><small id="gov-mode-note"></small><span>Ctrl / ⌘ + Enter 预览</span></div>
     </form>
     <div class="gov-prompts" id="gov-presets" role="group" aria-label="快捷任务">
       <button type="button" data-prompt="audit" title="在本机盘点已有知识和来源">{{ icon('lineage') }}盘点来源</button>

@@ -1,13 +1,209 @@
 // Presentation only. The server still owns task scope, model consent and review.
 (() => {
   "use strict";
-  window.createGovernConversation = ({root, api, esc, icon, num, link, revoked, states}) => {
+  window.createGovernConversation = ({root, api, esc, icon, num, link, revoked, states, locate, visible}) => {
     const $ = id => document.getElementById("gov-"+id);
     const paneButtons = Array.from($("panes").querySelectorAll("[data-pane]"));
     const historyButtons = Array.from(root.querySelectorAll("[data-run-filter]"));
     const positions = {chat:0,activity:0,results:0};
     let folded = false, generation = 0, current = null, recentFilter = "all";
     const seen = new Set();
+
+    // Keep the preceding turn already shown in this task. Older turns still require
+    // an explicit, authorized detail read. Never copy tool material into the next request.
+    let pendingParent=null, follow=false, live=false, reading=false, frame=0;
+    let anchor=null;
+    const stream=$("stream"), options=$("options"), panel=$("panel");
+    const rangeSelect=$("window"), dateMode=rangeSelect.querySelector('[value="range"]');
+    function syncComposer() {
+      const local=$("model").value==="local";
+      $("mode-note").textContent = local ? "本机体检仅盘点来源与重复线索，输入仅作备注。" : "先核对范围和模型，再确认开始。";
+      const from=$("from").value, to=$("to").value;
+      const dates=from && to ? (from===to ? from : from+" – "+to) : "自选日期";
+      dateMode.textContent=rangeSelect.value==="range"?dates:"自选日期";
+      rangeSelect.title=rangeSelect.selectedOptions[0]?.textContent || "";
+      $("model").title=$("model").selectedOptions[0]?.textContent || "";
+      options.classList.toggle("tuned", $("depth").value==="extended" && !local || !$("dates").hidden ||
+        ($("catalog-sources").checked && rangeSelect.value==="catalog" && !local));
+    }
+
+    function placePanel() {
+      if(!options.open || !options.getClientRects().length) return;
+      const box=$("editor").querySelector(".gov-input").getBoundingClientRect();
+      const bounds=options.closest(".gov-main").getBoundingClientRect();
+      const above=box.top-Math.max(bounds.top,0)-16;
+      const below=Math.min(bounds.bottom,innerHeight)-box.bottom-16;
+      const down=below>above && above<260;
+      panel.classList.toggle("below",down);
+      panel.style.maxHeight=Math.max(140,down?below:above)+"px";
+    }
+    function closeOptions() {
+      options.open=false;
+      options.querySelector("summary").focus({preventScroll:true});
+    }
+    function editDates(){
+      options.open=true;
+      placePanel();
+      panel.scrollTop=0;
+      const start=$("from").disabled ? $("to") : $("from");
+      start.focus({preventScroll:true});
+    }
+    options.ontoggle=()=>{placePanel();if(options.open)panel.scrollTop=0;};
+    $("done").onclick=closeOptions;
+    document.addEventListener("pointerdown",event=>{
+      if(options.open && !options.contains(event.target) && !event.target.closest("dialog")) options.open=false;
+    });
+    document.addEventListener("keydown",event=>{
+      if(event.key==="Escape" && options.open && !event.isComposing && !document.querySelector("dialog[open]")){
+        event.preventDefault();
+        closeOptions();
+      }
+    });
+    $("editor").addEventListener("invalid",event=>{
+      if(panel.contains(event.target)) { options.open=true;placePanel(); }
+    },true);
+    window.addEventListener("resize",placePanel);
+    new ResizeObserver(placePanel).observe($("editor"));
+
+    function retain(prior) {
+      pendingParent=prior?{id:prior.id,task:prior.task,status:prior.status,summary:prior.summary,
+        parent:prior.parent,scope:link("")}:null;
+    }
+
+    function priorTurn(prior,button) {
+      seen.add(prior.id);
+      const turn=document.createElement("article");
+      turn.className="gov-prior";
+      turn.innerHTML=`<div class="gov-request">${esc(prior.task)}</div>
+        <div class="gov-line"><small>上轮 · ${esc(states[prior.status]||"")}</small>
+          <a class="text-link" href="${esc(link(prior.id))}" data-run="${esc(prior.id)}">打开此轮 ${icon("arrow")}</a>
+        </div><p>${esc(visible(prior.summary || "这轮没有保存结论。"))}</p>`;
+      if(button) button.replaceWith(turn); else $("previous").prepend(turn);
+      if(prior.parent && !seen.has(prior.parent)) earlierButton(prior.parent);
+    }
+
+    function bottom() {
+      reading=false;
+      follow=true;
+      $("latest").hidden=true;
+      stream.scrollTop=stream.scrollHeight;
+    }
+    $("latest").onclick=bottom;
+    stream.addEventListener("scroll",()=>{
+      if(!current || root.dataset.pane!=="chat")return;
+      follow=!reading && stream.scrollHeight-stream.scrollTop-stream.clientHeight<=28;
+      $("latest").hidden=follow || !live;
+    },{passive:true});
+    function pause(){
+      if (!live || root.dataset.pane!=="chat") return;
+      follow=false;
+      cancelAnimationFrame(frame);
+      $("latest").hidden=false;
+    }
+    stream.addEventListener("click",event=>{
+      if (live && root.dataset.pane==="chat" && event.target.closest("button,summary")){
+        // The receipt arrives asynchronously. A focus-induced scroll while it
+        // loads must not re-arm follow before the user can read the new content.
+        reading=true;
+        pause();
+      }
+    },true);
+    stream.addEventListener("wheel",e=>{if(e.deltaY<0)pause();},{passive:true});
+    stream.addEventListener("touchstart",pause,{passive:true});
+    stream.addEventListener("keydown",e=>{if(["ArrowUp","PageUp","Home"].includes(e.key))pause();});
+    function afterRender(job){
+      if(anchor && anchor.element.isConnected && anchor.element.getClientRects().length){
+        // A second adjacent tool can add a group heading above an open receipt.
+        // Keep the operator's place even when the event itself hasn't changed.
+        stream.scrollTop += anchor.element.getBoundingClientRect().top-anchor.top;
+      }
+      anchor=null;
+      const running=["queued","running"].includes(job.status);
+      const ended=live && !running;
+      live=running;
+      const id=job.id;
+      if(!live) $("latest").hidden=true;
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        if(id!==current || root.dataset.pane!=="chat")return;
+        if(!follow) {
+          $("latest").hidden=!running || (!reading && stream.scrollHeight<=stream.clientHeight+stream.scrollTop+28);
+          return;
+        }
+        if(ended) {
+          const delta=$("conclusion").getBoundingClientRect().top-stream.getBoundingClientRect().top;
+          if(delta>stream.clientHeight-85) stream.scrollTop+=delta-34;
+        } else if(live) bottom();
+      });
+    }
+
+    // The summary uses the same public events as the detailed timeline. Clicking a row
+    // opens its saved receipt on demand, without replaying the tool or model.
+    function recap(job) {
+      const host=$("recap");
+      const events=job.events || [];
+      if(!events.length || ["queued","running"].includes(job.status)){
+        host.hidden=true;
+        return;
+      }
+      if(host.dataset.job===job.id) return;
+      host.dataset.job=job.id;
+      const groups=[];
+      const problem=e=>["error","failed","rejected","stopped","cancelled"].includes(e.status);
+      for(const [index,event] of events.entries()) {
+        if(!["tool","model","plan","verify","checkpoint","recovery"].includes(event.kind) && !problem(event))continue;
+        // Keep a recorded plan, skip a bare tool name repeated by the next row
+        // and the verbatim final answer. Both remain in the full event log.
+        if(event.kind==="model" && !problem(event) && !event.intent && event.summary &&
+          (event.summary===job.summary || (events[index+1]?.kind==="finish" && job.status==="completed") ||
+           (event.summary.startsWith("请求调用 ") && events[index+1]?.kind==="tool")))continue;
+        const previous=groups.at(-1)?.at(-1);
+        if(event.kind==="tool" && previous?.kind==="tool" && previous.batch===event.batch &&
+            previous.round===event.round && previous.seq+1===event.seq && !problem(previous) && !problem(event)){
+          groups.at(-1).push(event);
+        }else groups.push([event]);
+      }
+      function line(events) {
+        const event=events[0], tool=event.kind==="tool", model=event.kind==="model";
+        const problemEvent=problem(event);
+        const head=events.length>1 ? "工具调用 ×"+num(events.length) :
+          visible(event.label) || (model?"分析":tool?"调用工具":"执行步骤");
+        const detail=events.length>1?events.map(e=>e.label||e.tool).join("、"):
+          problemEvent?event.summary:tool?([event.subject,event.summary].filter(Boolean).join(" · ") || event.intent || event.tool):
+            event.intent || event.subject || event.summary;
+        const text=detail && detail!==head?visible(detail).replace(/\s+/g," ").trim():"";
+        const glyph=problemEvent?"warning":model?"spark":tool?"trace":"check";
+        return `<button type="button" class="gov-action-line${problemEvent?" has-issue":""}" data-step="${Number(event.seq)}"
+          aria-label="查看执行步骤 ${num(event.seq)} · ${esc(head)}"
+          title="${esc(text || head)}">${icon(glyph)}<span>${esc(head)}</span>${text?`<small>${esc(text)}</small>`:""}${icon("next")}</button>`;
+      }
+      const last=groups.slice(-5);
+      const older=groups.slice(0,-last.length);
+      host.innerHTML=(older.length?`<button type="button" class="gov-older-steps" data-step="${Number(events[0].seq)}">${icon("clock")} 从头查看${older.some(g=>g.some(problem))?" · 含异常":""}</button>`:"")+last.map(line).join("");
+      host.hidden=!groups.length;
+    }
+
+    $("recap").onclick=event=>{
+      const button=event.target.closest("button");
+      if(!button)return;
+      showPane("activity");
+      const seq=Number(button.dataset.step);
+      if(!seq || !locate(seq) || button.classList.contains("gov-older-steps"))return;
+      const toggle=$("activity").querySelector(`[data-event="${seq}"] .ga-detail-toggle`);
+      if(toggle && !toggle.disabled && toggle.getAttribute("aria-expanded")!=="true")toggle.click();
+    };
+
+    // Only structure plain text. Do not turn model-provided links, object IDs
+    // or HTML into actions or mark them as verified evidence.
+    function summary(text){
+      const lines=visible(text).split(/\n+|(?=[①-⑳])|(?<=[。！？])\s*(?=(?:分类建议|核对建议|待核对|结论|总结)[：:])/u);
+      return '<div class="gov-statement">'+lines.map(line=>{
+        const value=line.trim();
+        if(!value)return "";
+        const head=value.match(/^(?:[①-⑳]\s*[^：:\n]{1,28}|分类建议|核对建议|待核对|结论|总结)[：:]/u)?.[0] || "";
+        return "<p>"+(head?"<strong>"+esc(head)+"</strong>":"")+esc(value.slice(head.length))+"</p>";
+      }).join("")+"</div>";
+    }
 
     function showPane(key) {
       const old = root.dataset.pane || "chat";
@@ -19,6 +215,8 @@
         $("execution").open = true;
       }
       root.dataset.pane = key;
+      $("latest").hidden=true;
+      $("options").open=false;
       for (const button of paneButtons) button.setAttribute("aria-pressed",String(button.dataset.pane===key));
       $("stream").scrollTop = positions[key];
     }
@@ -67,15 +265,7 @@
           const prior=await api("detail",{id});
           if(ticket!==generation || !button.isConnected) return;
           if(prior.id!==id || seen.has(id)) throw new Error();
-          seen.add(id);
-          const turn=document.createElement("article");
-          turn.className="gov-prior";
-          turn.innerHTML=`<div class="gov-request">${esc(prior.task)}</div>
-            <div class="gov-line">${icon("bot")}<b>知识管家</b><small>${esc(states[prior.status] || "")}</small>
-              <a class="text-link" href="${esc(link(id))}" data-run="${esc(id)}">打开此轮 ${icon("arrow")}</a>
-            </div><p>${esc(prior.summary || "这轮没有保存结论。")}</p>`;
-          button.replaceWith(turn);
-          if(prior.parent && !seen.has(prior.parent)) earlierButton(prior.parent);
+          priorTurn(prior,button);
           $("stream").scrollTop=0;
         } catch(err) {
           if(ticket!==generation || !button.isConnected || revoked(err)) return;
@@ -84,8 +274,16 @@
         }
       };
     }
-    function reset() {
+    function reset(clear=false) {
       generation++;
+      cancelAnimationFrame(frame);
+      if(clear) pendingParent=null;
+      follow=live=reading=false;
+      anchor=null;
+      $("latest").hidden=true;
+      $("recap").replaceChildren();
+      $("recap").hidden=true;
+      delete $("recap").dataset.job;
       current=null;
       seen.clear();
       $("previous").replaceChildren();
@@ -96,14 +294,29 @@
       $("options").open=false;
     }
     function render(job) {
+      if(current===job.id && live && !follow && root.dataset.pane==="chat"){
+        const viewport=stream.getBoundingClientRect();
+        const shown=el=>{
+          const box=el.getBoundingClientRect();
+          return box.bottom>viewport.top && box.top<viewport.bottom && box.height;
+        };
+        const element=Array.from($("activity").querySelectorAll(".ga-activity:has(.ga-detail-toggle[aria-expanded=true])")).find(shown)
+          || Array.from($("activity").querySelectorAll(".ga-activity:not([hidden])")).find(shown);
+        if(element)anchor={element,top:element.getBoundingClientRect().top};
+      }
       if (current!==job.id) {
         current=job.id;
         seen.add(job.id);
         if(job.parent && !seen.has(job.parent)) {
           $("previous").hidden=false;
-          earlierButton(job.parent);
+          if(pendingParent?.id===job.parent && pendingParent.scope===link("")) priorTurn(pendingParent);
+          else earlierButton(job.parent);
         }
+        pendingParent=null;
+        follow=["running","queued"].includes(job.status);
       }
+      root.dataset.status=job.status;
+      recap(job);
       $("panes").hidden=false;
       const steps=job.events?.length || job.steps?.length || 0;
       const count=(job.work_items?.length||0)+(job.classes?.length||0)+(job.drafts?.length||0);
@@ -111,10 +324,18 @@
       $("result-count").textContent=count?num(count):"";
       $("state").textContent=states[job.status] || "";
       $("state").dataset.state=job.status;
+      const last=job.events?.at(-1);
+      const elapsed=Date.parse(last?.at)-Date.parse(job.created_at);
+      const seconds=Math.round(elapsed/1000);
+      $("elapsed").hidden=last?.kind!=="finish" || !(seconds>0) || ["running","queued"].includes(job.status);
+      if(!$("elapsed").hidden){
+        $("elapsed").textContent=seconds<60?seconds+" 秒":Math.floor(seconds/60)+" 分 "+seconds%60+" 秒";
+        $("elapsed").title="从任务创建到结束步骤";
+      }
       paneButtons[1].disabled=!steps && !job.program_receipts?.items?.length;
       paneButtons[2].disabled=!count && !job.summary && !job.findings?.length;
       if(paneButtons.some(b=>b.disabled && b.dataset.pane===root.dataset.pane)) showPane("chat");
     }
-    return {reset,render,filterRecent,showPane};
+    return {reset,render,filterRecent,showPane,retain,afterRender,syncComposer,editDates,summary};
   };
 })();

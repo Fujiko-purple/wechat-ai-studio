@@ -1,0 +1,40 @@
+/* The same ordered drafts are shown in the task and in the focused results pane. */
+#gov-results{container-type:inline-size}
+#gov-results h3{font-size:15px}
+#gov-results h3 small{color:var(--muted);font-size:13px;font-weight:400}
+#gov-outcome-index{margin-top:16px}
+.go-overlap{list-style:none;padding:0;margin:6px 0 0}
+.go-overlap li{display:grid;grid-template-columns:fit-content(36%) 16px minmax(0,1fr);gap:10px;align-items:center;font-size:14px;line-height:1.5;padding:7px 0}
+.go-overlap li+li{border-top:1px solid var(--line)}
+.go-overlap b{font-weight:500;overflow-wrap:anywhere}
+.go-overlap .icon{width:16px;height:16px;color:var(--muted)}
+.go-overlap li>div{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.go-overlap button{min-width:0;padding:4px 9px;overflow-wrap:anywhere;color:#2050ab;background:#eff4ff;border-radius:5px;font-size:13px}
+.go-overlap button:hover,.go-overlap button:focus-visible{background:#e1ecff}
+.go-more{font-size:13px;padding:5px 0}
+#gov-results .gov-unresolved{padding:4px 0 4px 12px;border-left:2px solid #e6ad59}
+#gov-results .gov-unresolved summary{color:#845012}
+#gov-results .gov-unresolved li{padding:4px 0}
+#gov-results .gov-unresolved li>div{min-width:0;flex:1}
+#gov-results .gov-unresolved li small{line-height:1.55}
+#gov-results .gov-cards{gap:0;margin-top:16px}
+#gov-results .gov-cards h3{padding:0 0 8px}
+#gov-results .gov-card{border:0;border-top:1px solid var(--line);padding:10px 6px;border-radius:0}
+#gov-results .gov-card b{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#gov-results .gov-card small{color:var(--secondary);font-size:12px;margin-top:2px}
+#gov-results .gov-card[aria-pressed=true]{box-shadow:inset 3px 0 var(--action);background:#f3f7ff}
+.go-examples{display:block;font-size:13px;color:var(--secondary);line-height:1.6;margin-top:3px;overflow-wrap:anywhere}
+#govern[data-pane=chat] .go-examples{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@container(min-width:560px){
+  #gov-results .gov-unresolved li>div{display:grid;grid-template-columns:1.1fr 1fr 1.1fr;align-items:baseline;gap:8px}
+  #gov-results .gov-unresolved li small{margin:0}
+  #gov-results .gov-card>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 12px}
+  #gov-results .gov-card small{margin-top:0}
+  .go-examples{grid-column:1/-1}
+}
+@container(max-width:460px){
+  .go-overlap li{grid-template-columns:16px minmax(0,1fr);gap:4px 7px}
+  .go-overlap li b{grid-column:1/-1}
+  .go-overlap li button{min-height:32px}
+  #gov-results .gov-card{padding:10px 3px;gap:7px}
+}
