@@ -280,6 +280,56 @@ def test_inflight_stop_and_failure_discard_partial_draft():
         assert not w.execute("SELECT 1 FROM proposals").fetchone()
 
 
+def test_malformed_action_is_never_executed_logged_or_copied_to_retry():
+    from wxbot_studio.curator import session
+
+    for malformed, hint in [('{"tool":"find"}{"tool":"observe"}', "多余内容"),
+                            ('{"tool":"fi', "未闭合"), ('{"x":1,"x":2}', "重复字段"),
+                            ('[]', "单个 JSON 对象"), ('bad', "第 1 行")]:
+        assert not session.parse(malformed)[0]
+        assert hint in session._action_problem(malformed, "invalid_json")
+    with sample() as (cfg, w):
+        calls = []
+
+        def model(messages):
+            calls.append(messages)
+            assert "不可回显的响应" not in str(messages)
+            if len(calls) == 1:
+                return {"content": '{"tool":"find","arguments":{"query":"不可回显的响应"}}{}'}
+            assert "多余内容" in str(messages)
+            return {"content": json.dumps(DONE)}
+
+        service = manual.Manual(cfg, spawn=lambda fn: fn(), llm=model)
+        job = launch(service, dict(REQ, mode="range"))
+        assert job["status"] == "completed" and len(calls) == 2
+        assert all(e["kind"] != "tool" for e in job["events"])
+        event = next(e for e in job["events"] if e["kind"] == "model" and e["status"] == "error")
+        assert "多余内容" in event["summary"]
+        detail = service.request("event", dict(related(job), seq=event["seq"]))
+        assert set(detail["output"]) == {"code", "chars"} and detail["output"]["code"] == "invalid_json"
+        assert "不可回显的响应" not in str([detail, job])
+        assert not w.execute("SELECT 1 FROM proposals").fetchone()
+
+
+def test_activity_target_is_structural_and_does_not_promote_arguments():
+    from wxbot_studio.curator.activity import Activity
+
+    events = []
+    trace = Activity({"events": events}, lambda _: None)
+    with trace.running("tool", "核对", tool="inspect_many", intent="核对近似条目",
+                       inputs={"ids": [8, 13], "query": "只在详情可用"}) as record:
+        record.result("返回两项", {"items": []})
+    assert events[0]["subject"] == "#8、#13" and events[0]["intent"] == "核对近似条目"
+    assert "只在详情可用" not in str(events)
+    with trace.running("tool", "阅读", tool="read_material", inputs={"id": 4, "version": 2, "page": 3}):
+        pass
+    assert events[-1]["subject"] == "#4 · v2 · 第 3 页"
+    for params in ({"ids": [1, True]}, {"id": "非编号"}, {"id": -1}, {"id": 2**54}, {"query": "不展示"}):
+        with trace.running("tool", "读取", tool="inspect", inputs=params):
+            pass
+        assert "subject" not in events[-1]
+
+
 def test_class_is_private_and_followup_is_group_scoped():
     with sample() as (cfg, w):
 

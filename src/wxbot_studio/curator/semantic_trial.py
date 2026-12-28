@@ -35,46 +35,45 @@ class Review:
 
 
 def parse(value: str, count: int, topic_count: int) -> Review:
-    """Reject partial or invented responses instead of silently dropping invalid IDs."""
+    """Reject the whole selection. Only stable error categories may enter the task record."""
     try:
         obj = session._decode(value)
-        if not isinstance(obj, dict) or set(obj) != {"action", "picks", "views"}:
-            raise ValueError()
-        action, picks, topics = obj["action"], obj["picks"], obj["views"]
-        if action not in ("use", "partial", "gap", "clarify", "skip"):
-            raise ValueError()
-        if (
-            not isinstance(picks, list)
-            or len(picks) > count
-            or bool(picks) != (action in ("use", "partial"))
-        ):
-            raise ValueError()
-        if (
-            not isinstance(topics, list)
-            or len(topics) > 2
-            or (topics and action not in ("gap", "partial"))
-        ):
-            raise ValueError()
-        result = {}
-        for row in picks:
-            if not isinstance(row, dict) or set(row) != {"id", "reason"}:
-                raise ValueError()
-            n = row["id"]
-            if (
-                type(n) is not int
-                or not 1 <= n <= count
-                or n in result
-                or row["reason"] not in _REASONS
-            ):
-                raise ValueError()
-            result[n] = row["reason"]
-        if any(type(n) is not int or not 1 <= n <= topic_count for n in topics) or len(
-            set(topics)
-        ) != len(topics):
-            raise ValueError()
-        return Review(action, tuple(result.items()), tuple(topics))
     except (TypeError, ValueError, RecursionError, AttributeError) as exc:
-        raise ValueError("材料筛选结果不合规，保留原检索报告。") from exc
+        raise session.InvalidReview("json") from exc
+    if not isinstance(obj, dict) or set(obj) != {"action", "picks", "views"}:
+        raise session.InvalidReview("fields")
+    action, picks, topics = obj["action"], obj["picks"], obj["views"]
+    if action not in ("use", "partial", "gap", "clarify", "skip"):
+        raise session.InvalidReview("selection_action")
+    if (
+        not isinstance(picks, list)
+        or len(picks) > count
+        or bool(picks) != (action in ("use", "partial"))
+    ):
+        raise session.InvalidReview("selection_picks")
+    if (
+        not isinstance(topics, list)
+        or len(topics) > 2
+        or (topics and action not in ("gap", "partial"))
+        or any(type(n) is not int or not 1 <= n <= topic_count for n in topics)
+        or len(set(topics)) != len(topics)
+    ):
+        raise session.InvalidReview("selection_views")
+    result = {}
+    for pos, row in enumerate(picks, 1):
+        if not isinstance(row, dict) or set(row) != {"id", "reason"}:
+            raise session.InvalidReview("selection_picks", pos)
+        n = row["id"]
+        if (
+            type(n) is not int
+            or not 1 <= n <= count
+            or n in result
+            or not isinstance(row["reason"], str)
+            or row["reason"] not in _REASONS
+        ):
+            raise session.InvalidReview("selection_picks", pos)
+        result[n] = row["reason"]
+    return Review(action, tuple(result.items()), tuple(topics))
 
 
 def _rank_views(entries, question, recent, candidates):

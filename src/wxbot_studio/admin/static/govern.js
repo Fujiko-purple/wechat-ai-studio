@@ -645,8 +645,8 @@
       <p class="gov-tip">保存后可用于浏览、地图和试查，不会自动发布知识或改变群聊检索。</p>
     </div>
     <div class="gov-review">${["completed","partial"].includes(job.status) ? `
-      <a class="btn" href="/views/map?run=${encodeURIComponent(job.id)}&amp;class=${selected.index}">${icon("lineage")} 地图对照</a>
-      <a class="btn btn-primary" href="/views?run=${encodeURIComponent(job.id)}&amp;class=${selected.index}">预览知识视图 ${icon("arrow")}</a>`
+      <a class="btn" href="/views/map?${esc(new URLSearchParams({account:group.account,room:group.room,run:job.id,class:selected.index}).toString())}">${icon("lineage")} 地图对照</a>
+      <a class="btn btn-primary" href="/views?${esc(new URLSearchParams({account:group.account,room:group.room,run:job.id,class:selected.index}).toString())}">预览知识视图 ${icon("arrow")}</a>`
       :"<small>完成整理后可预览知识视图</small>"}</div>`;
   }
 
@@ -880,8 +880,46 @@
       <small>这里只显示节选。片段可能属于同一条知识。本次只检查选材，未生成回复。请结合完整资料判断是否可用。</small></div>`;
   }
 
+  function topicSummary(r) {
+    const report=r.findings?.find(f=>f.discovery)?.discovery;
+    if(r.status!=="completed" || !Array.isArray(report?.rows)) return "";
+    const rows=report.rows;
+    const assigned=rows.filter(row=>row.accepted?.length);
+    const disputed=rows.filter(row=>row.disputed?.length);
+    const retained=disputed.filter(row=>row.accepted?.length);
+    const checks=report.checks || [];
+    const passed=checks.filter(test=>test.outcome==="passed").length;
+    const unsure=checks.filter(test=>test.outcome==="unsure").length;
+    return `<div class="gov-topic-summary">
+      <span>核对 <b>${num(rows.length)}</b> 条知识</span>
+      <span><b>${num(assigned.length)}</b> 条归入 <b>${num(r.classes?.length || 0)}</b> 个主题</span>
+      <span><b>${num(rows.length-assigned.length)}</b> 条暂未归类</span>
+      ${disputed.length?`<small>${num(disputed.length)} 条有分歧${retained.length?"，其中 "+num(retained.length)+" 条保留了双方都认可的归属":""}。</small>`:""}
+      ${checks.length?`<small>留出对照 ${num(checks.length)} 对　符合预期 ${num(passed)}　不符 ${num(checks.length-passed-unsure)}　无法判定 ${num(unsure)}</small>`:""}
+    </div>${r.summary?`<details class="gov-comparison-note"><summary>查看方案对照</summary><p>${esc(r.summary)}</p></details>`:""}`;
+  }
+
+  function pendingTopics(r, resultPath) {
+    const report=r.findings?.find(f=>f.discovery)?.discovery;
+    if (!Array.isArray(report?.rows)) return "";
+    const review=report.rows.filter(row=>row.disputed?.length || !row.accepted?.length);
+    if(!review.length) return "";
+    const check=row=>`<li>
+      <div><b>${esc(row.title)}</b>
+        <small>${row.accepted?.length?"保留 · "+esc(row.accepted.join("、")):"暂不归类"}</small>
+        ${row.disputed?.length?`<small>有分歧 · ${esc(row.disputed.join("、"))}</small>`:""}
+      </div>
+      ${Number.isSafeInteger(row.id)?`<button type="button" class="text-link" data-source="${row.id}">查找原话</button>`:""}
+    </li>`;
+    return `<details class="gov-unresolved" ${review.length<=3?"open":""}>
+      <summary>需要核对的归属 · ${num(review.length)} 条</summary>
+      <ul>${review.slice(0,6).map(check).join("")}</ul>
+      <a class="text-link" href="${esc(resultPath+"&compare=1")}">${review.length>6?"查看全部分歧和依据":"对照初判与复核"} ${icon("arrow")}</a>
+    </details>`;
+  }
+
   function findings(r) {
-    const rows = (r.findings || []).filter((f,i)=>i < r.inventory_count || f.experiment || f.detail!==r.summary);
+    const rows = (r.findings || []).filter((f,i)=>!f.discovery && (i < r.inventory_count || f.experiment || f.detail!==r.summary));
     const lead=f=>{
       const item=f.archive_candidate;
       if(!item)return "";
@@ -1134,13 +1172,20 @@
     activity.render(r);
     renderProgramReceipts();
     workbench?.render(r);
-    if ($("execution-summary")) $("execution-summary").textContent = (r.events?.length || r.steps?.length || 0) + " 步";
+    if ($("execution-summary")) {
+      const steps=r.events?.length || r.steps?.length || 0;
+      const tools=r.events?.filter(e=>e.kind==="tool").length || 0;
+      const issues=r.events?.filter(e=>["error","rejected","stopped","failed"].includes(e.status)).length || 0;
+      $("execution-summary").textContent=[num(steps)+" 步",tools && num(tools)+" 次工具",
+        issues && num(issues)+" 个异常步骤",issues && r.status==="completed" && "后续已完成"].filter(Boolean).join(" · ");
+    }
     const unsupported = r.test_target && !live && (r.findings || []).some(f=>f.experiment?.status==="unavailable");
     const summary = live ? latest?.label || "正在准备本次任务…" : r.summary || "没有保存任务摘要";
     const sent=r.drafts.filter(d=>Number.isSafeInteger(d.proposal_id)).length;
     const reviewState=!live && r.drafts.length
       ? `<div class="gov-review-state">本次生成 ${num(r.drafts.length)} 份草案 · ${sent?"已送审 "+num(sent)+" 份":"尚未送审"}${sent?" · 审批结果见提案":""}</div>`:"";
-    update("conclusion",`${reviewState}<p class="${live?"gov-working":r.status==="failed"?"gov-failure":""}">${esc(summary)}</p>
+    const headline=topicSummary(r) || `<p class="${live?"gov-working":r.status==="failed"?"gov-failure":""}">${esc(summary)}</p>`;
+    update("conclusion",`${reviewState}${headline}
       ${r.sequence?`<p class="gov-tip${r.source_stale?" caution":""}">${r.source_stale?"原帖或相邻目录发生了变化，需重新对齐。":"仅核对选中原帖与相邻两段。作者和版本需人工确认，不记入增量。"}</p>`:""}
       ${r.source_refs?.length?`<p class="gov-tip${r.source_stale?" caution":""}">${r.source_stale?"引用、目标或所选背景已变化，请重新查找。":"本次仅核对 "+num(r.source_refs.length)+" 条所选消息片段，未检查整天消息。"} </p>`:""}
       ${r.samples_stale?'<p class="gov-tip caution">指定样本已变化，请重新选择并预览。当前任务不能用于生成新版视图。</p>':samplesSummary(r.operator_samples)}
@@ -1151,8 +1196,13 @@
       ${r.continued_by?`<a class="gov-successor" data-run="${esc(r.continued_by)}" href="${esc(link(r.continued_by))}">断点已转到续跑任务，查看进度和结果 ${icon("next")}</a>`:""}
       ${!live && !day && !r.source_refs?.length && !r.continued_by && !local && r.remaining?`<p class="gov-tip caution">仍有 ${num(r.remaining)} 条未完整处理。${r.mode==="incremental"?"补跑会排除已完成的分段。":"补跑只检查当前任务中未完成的分段，不影响全群增量。"}</p>`:""}`);
     const resultPath="/views?"+new URLSearchParams({account:group.account,room:group.room,ideas:1,focus:r.id});
-    const topics=!live&&r.classes?.length?`<a class="text-link" href="${resultPath}">在知识库查看本次主题 ${icon("arrow")}</a>`:"";
-    update("outputs",`${memberDay.result(r)}${cards("drafts",r.drafts)}${topics}${cards("classes",r.classes)}
+    const mapPath="/views/map?"+new URLSearchParams({account:group.account,room:group.room,
+      ...(r.classes?.length>1?{batch:r.id}:{run:r.id,class:0})});
+    const topics=!live && r.classes?.length ? `<div class="gov-topic-actions">
+      ${["completed","partial"].includes(r.status)?`<a class="btn btn-primary" href="${esc(mapPath)}#topics">${icon("lineage")} 查看本次知识地图</a>`:""}
+      <a class="text-link" href="${esc(resultPath)}">在知识库查看本次主题 ${icon("arrow")}</a>
+      <small>${r.discover?"只展示两次判断共同支持的归属。":""}查看草案不会发布。</small></div>` : "";
+    update("outputs",`${memberDay.result(r)}${cards("drafts",r.drafts)}${topics}${pendingTopics(r,resultPath)}${cards("classes",r.classes)}
       ${discarded(r.discarded)}
       ${findings(r)}`);
     if (selected) inspect(selected.type,selected.index,null,true);
@@ -1165,7 +1215,9 @@
       update("follow",`<small>申请只会在单独送审和批准后生效。</small><a class="btn" href="/inbox">查看待审核 ${icon("arrow")}</a>`);
     } else if (r.probe_topics) {
       const back="/views?"+new URLSearchParams({account:group.account,room:group.room,ideas:1,focus:r.probe_topics.run});
-      update("follow",`<small>没有修改分类或知识。</small><a class="btn" href="${back}">返回本批主题 ${icon("arrow")}</a>`);
+      const map="/views/map?"+new URLSearchParams({account:group.account,room:group.room,batch:r.probe_topics.run});
+      update("follow",`<small>没有修改分类或知识。</small>
+        <a class="btn" href="${esc(map)}#topics">本批地图</a><a class="btn" href="${esc(back)}">返回本批主题 ${icon("arrow")}</a>`);
     } else if (r.sequence) {
       update("follow",`<small>请对照群聊原文后再决定是否送审。</small><a class="btn" href="/studio#lab/history">返回群友原话</a>`);
     } else if (r.discover) {

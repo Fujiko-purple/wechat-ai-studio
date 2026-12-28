@@ -74,6 +74,22 @@ def _sources(world, scope, ids):
     return result
 
 
+def _sourced(world, scope, rows):
+    """Count the same non-empty, authorized messages as _sources, without reading their text."""
+    return {
+        oid for (oid,) in world.execute(
+            """
+            SELECT DISTINCT os.object_id
+            FROM object_sources os JOIN objects o ON o.id=os.object_id
+            JOIN messages m ON m.msg_uid=os.msg_uid AND m.group_scope_id=:room
+            WHERE o.status='active' AND length(trim(m.content))>0
+              AND (o.scope_id IN (:room,:account) OR (o.scope_id=:shared AND os.sharing_approved=1))
+            """,
+            dict(room=scope.group_scope_id, account=scope.account_scope_id, shared=scope.global_scope_id),
+        ) if oid in rows
+    }
+
+
 def _relations(world, scope, ids):
     """只使用正式关系及已存在的父作品、作者。主题共现不建立边。"""
     edges, adjacent = {}, defaultdict(set)
@@ -177,7 +193,7 @@ def _window(ids, rows, neighbors, focus, page, *, topics=None):
     if focus is not None:
         if type(focus) is not int or focus not in ids:
             raise Problem("找不到当前范围内的知识。", 404)
-        ordered = sorted(neighbors.get(focus, ()))
+        ordered = sorted(neighbors.get(focus, ()), key=lambda oid: (oid not in ids, oid))
         size = PAGE - 1
     else:
         ordered = _order(ids, rows, neighbors)
@@ -192,6 +208,50 @@ def _window(ids, rows, neighbors, focus, page, *, topics=None):
     return page, pages, selected
 
 
+def _structure(world, scope, ids, catalog, topic_members, topic, lens, adjacent, edges):
+    """Facet counts are before pagination. A shared theme alone never creates a relationship."""
+    tags = defaultdict(list)
+    for entry in catalog:
+        if entry["key"] != "unclassified":
+            for oid in topic_members[entry["key"]]:
+                tags[oid].append(entry["id"])
+    sourced = _sourced(world, scope, ids) if ids else set()
+    filters = {
+        "all": ids,
+        "linked": ids.intersection(adjacent),
+        "overlap": {oid for oid, values in tags.items() if len(values) > 1},
+        "sourced": sourced,
+        "missing": ids - sourced,
+    }
+    within = topic_members[topic] if topic else ids
+    counts = {key: len(group & within) for key, group in filters.items()}
+    for entry in catalog:
+        members = topic_members[entry["key"]] & filters[lens]
+        entry["count"] = len(members)
+        entry["overlap"] = len(members & filters["overlap"])
+    selected = within & filters[lens]
+    # Keep the exact set of memberships on each side. Do not multiply a single edge by
+    # the cartesian product of its topics or count each relation label as another pair.
+    paths = Counter()
+    pairs = 0
+    for (left, right), labels in edges.items():
+        if left not in selected or right not in selected:
+            continue
+        pairs += 1
+        if tags[left] and tags[right] and tags[left] != tags[right]:
+            paths[tuple(tags[left]), tuple(tags[right]), "、".join(sorted(labels))] += 1
+    return selected, dict(
+        lens=lens,
+        counts=counts,
+        pairs=pairs,
+        paths=[
+            dict(left=left, right=right, label=label, count=count)
+            for (left, right, label), count in paths.most_common(5)
+        ],
+        pathTotal=len(paths),
+    )
+
+
 def atlas(world, scope, log, bucket, body, *, draft=None, batch=None):
     """一个请求只做一次可见目录扫描，历史差异按当前权限和当前资料重算。"""
     key, page, phase = (
@@ -201,8 +261,10 @@ def atlas(world, scope, log, bucket, body, *, draft=None, batch=None):
     )
     query, focus = body.get("query", ""), body.get("focus")
     topic = body.get("topic", "")
+    lens = body.get("lens", "all")
     if (
         not isinstance(key, str)
+        or lens not in ("all", "linked", "overlap", "sourced", "missing")
         or not isinstance(topic, str)
         or len(topic) > 200
         or not isinstance(query, str)
@@ -286,12 +348,11 @@ def atlas(world, scope, log, bucket, body, *, draft=None, batch=None):
     if unclassified or topic == "unclassified":
         catalog.append(dict(id="unclassified", key="unclassified", name="尚未归入具体主题",
                             description="可交给知识管家核对内容、补充主题或保留原样。", count=len(unclassified)))
-    if topic:
-        if topic not in topic_members:
-            raise Problem("当前范围找不到这个主题，请重新选择。", 404)
-        ids &= topic_members[topic]
+    if topic and topic not in topic_members:
+        raise Problem("当前范围找不到这个主题，请重新选择。", 404)
     active_topic = next((entry["id"] for entry in catalog if entry["key"] == topic), "")
     edges, adjacent, capped = _relations(world, scope, rows if ids else {})
+    ids, structure = _structure(world, scope, ids, catalog, topic_members, topic, lens, adjacent, edges)
     page, pages, selected_ids = _window(ids, rows, adjacent, focus, page,topics=groups if batch else None)
     visible = set(selected_ids)
     sources = _sources(world, scope, selected_ids)
@@ -360,6 +421,7 @@ def atlas(world, scope, log, bucket, body, *, draft=None, batch=None):
                 sources=quotes,
                 sourceTotal=quotes[0]["total"] if quotes else 0,
                 degree=len(adjacent[oid]),
+                withinDegree=len(adjacent[oid] & ids),
                 within=oid in ids,
                 change=(
                     "范围外关联" if oid not in ids else delta if comparison else ""
@@ -389,13 +451,15 @@ def atlas(world, scope, log, bucket, body, *, draft=None, batch=None):
         counts={name: len(group) for name, group in subsets.items()},
         phase=phase,
         total=len(ids),
-        focus=(dict(oid=focus, title=rows[focus]["name"], neighbors=len(adjacent[focus]))
+        focus=(dict(oid=focus, title=rows[focus]["name"], neighbors=len(adjacent[focus]),
+                    within=len(adjacent[focus] & ids))
                if focus is not None else None),
         page=page,
         pages=pages,
         topics=topics,
         catalog=catalog,
         activeTopic=active_topic,
+        structure=structure,
         scope=dict(account=scope.account_scope_id, room=scope.group_scope_id),
         items=items,
         links=links,

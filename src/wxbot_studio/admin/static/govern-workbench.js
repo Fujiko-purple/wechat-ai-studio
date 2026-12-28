@@ -42,6 +42,11 @@
     function render(job) {
       if(context!==taskKey()){generation++;context=taskKey();}
       items=Array.isArray(job.work_items)?job.work_items:[];
+      if(!items.length && (job.discover || job.classes?.length || job.drafts?.length || job.findings?.length)) {
+        host.replaceChildren();
+        host.hidden=true;
+        return;
+      }
       host.hidden=false;
       if(!items.length){host.innerHTML=`<h3>整理成果</h3><p class="gw-empty">${["queued","running"].includes(job.status)?"正在整理，完成的建议会显示在这里。":"本任务尚无正式分类、模板、记录或重组建议。已有知识草案和视图保留在下方。"}</p>`;return;}
       host.innerHTML=`<header><h3>整理成果 <small>${items.length} 项</small></h3><p>逐项核对变化与来源，再决定下一步。</p></header><div class="gw-list">${items.map((item,i)=>`<button type="button" class="gw-card" data-work-item="${i}"><span class="gw-kind">${esc(kinds[item.kind]||item.kind)} · ${esc(actions[item.action]||item.action)}</span><strong>${esc(item.title)}</strong><span>${esc(item.rationale||item.summary||"")}</span><small>${esc(stateLabel(item))} · ${Number(item.evidence_count)||0} 条来源</small><span class="gw-open">核对详情 →</span></button>`).join("")}</div>`;

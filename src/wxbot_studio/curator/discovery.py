@@ -1006,7 +1006,8 @@ def run(inventory, spec, llm, trace, usage, checkpoint, log, bucket):
                     )
                 )
             step.result(
-                f"已核对 {len(out)} 条，其中 {sum(bool(r['disputed']) for r in out)} 条存在分歧。",
+                f"核对 {len(out)} 条，{sum(bool(r['accepted']) for r in out)} 条有共同归属，"
+                f"{sum(bool(r['disputed']) for r in out)} 条存在分歧。",
                 out,
             )
             completed.extend(out)

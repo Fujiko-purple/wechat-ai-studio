@@ -132,6 +132,8 @@ body.library-reading .frame{margin:0}
 }
 @media(max-width:620px){
   .library .library-directory,.library-object .panel{padding:15px}
+  .library-facets{flex-wrap:wrap;gap:4px 12px;margin-bottom:12px;padding-bottom:6px;overflow:visible}
+  .library-facets button{padding:6px 0;min-height:36px;font-size:13px}
   .library .library-tools{gap:8px}
   .library .library-tools select,.library .library-tools .btn{font-size:13px;flex-basis:calc(50% - 4px);min-width:0}
   .library-tools .btn{flex-grow:1}
