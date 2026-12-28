@@ -129,6 +129,76 @@ scenario.source_fragment_and_catalog_are_readable_without_json=async()=>{
   s.pending[0].resolve({event:{seq:3},output:{messages:[{uid:"synthetic-message",offset:50,end:60,length:500,text:"实际交付的合成片段"}],data:{items:[{id:2,definition:{name:"合成分类"},version:3}]}}});await settle();
   assert(q(s.host,".ga-source-fragments").textContent.includes("第 51–60 字"));assert(q(s.host,".ga-results").textContent.includes("合成分类"));assert.equal(q(s.host,".ga-technical").open,false);
 };
+scenario.search_and_model_filter_clear_on_locate_and_job_change=async()=>{
+  const s=setup();s.activity.render(run());
+  const input=q(s.host,".ga-search");
+  input.value="READ_SOURCES";input.oninput();
+  assert.equal(q(s.host,".ga-progress").textContent,"匹配 1 步");
+  assert.equal(q(s.host,'[data-event="2"]').hidden,true);
+  assert.equal(q(s.host,'[data-event="3"]').hidden,false);
+  assert.equal(s.pending.length,0);
+  click(q(s.host,'[data-filter="model"]'));
+  assert.equal(q(s.host,".ga-empty").hidden,false);
+  assert(s.activity.locate(2));assert.equal(input.value,"");
+  assert.equal(q(s.host,'[data-event="2"]').hidden,false);
+  input.value="old-scope";input.oninput();s.activity.render(run({id:"synthetic-B"}));
+  assert.equal(input.value,"");assert(!s.host.textContent.includes("old-scope"));
+};
+scenario.tool_detail_contrasts_evidence_and_preserves_disputes=async()=>{
+  const s=setup();
+  const events=[event(1,"tool",{tool:"compare_topics",label:"核对引用",subject:"4 条知识",intent:"只取共同支持的归属"})];
+  s.activity.render(run({events}));
+  assert(s.host.textContent.includes("4 条知识"));
+  click(q(s.host,'[data-event="1"] button'));
+  s.pending[0].resolve({event:{seq:1},input:{ids:[3]},output:[
+    {id:3,title:"黄昏",accepted:["观察时间"],disputed:["天文现象"],proposed:{topics:["观察时间","天文现象"],why:"含时间",quote:"<img src=x>"},
+      review:{topics:["观察时间"],why:"同名书稿",quote:"<think>must-not-show</think>"}}
+  ]});await settle();
+  const result=q(s.host,".ga-results");
+  assert(result.textContent.includes("共同支持 · 观察时间"));
+  assert(result.textContent.includes("有分歧 · 天文现象"));
+  assert(result.textContent.includes("初判 · 观察时间、天文现象"));
+  assert(result.textContent.includes("复核 · 观察时间"));
+  assert.equal(result.querySelector("img"),null);
+  assert(!s.host.textContent.includes("must-not-show"));
+  assert.equal(q(s.host,".ga-technical").open,false);
+};
+scenario.catalog_rows_and_unscored_examples_remain_distinct=async()=>{
+  const s=setup();
+  const events=[event(1,"tool",{tool:"catalog"}),event(2,"tool",{tool:"test_view"})];
+  s.activity.render(run({events}));
+  click(q(s.host,'[data-event="1"] button'));
+  s.pending[0].resolve({event:{seq:1},output:{columns:["id","title","summary"],found:[[9,"夜空","设备测试"]]}});
+  await settle();
+  assert(q(s.host,'[data-event="1"] .ga-results').textContent.includes("设备测试"));
+  click(q(s.host,'[data-event="2"] button'));
+  s.pending[1].resolve({event:{seq:2},output:{tests:[
+    {id:9,title:"夜空",passed:true,expected:true,actual:true},
+    {id:7,title:"暗房",passed:false,expected:false,actual:true},
+    {id:5,title:"景色",manual:true,passed:null,expected:false,actual:false}
+  ]}});await settle();
+  const table=q(s.host,'[data-event="2"] .ga-results');
+  assert(table.textContent.includes("不符合预期 · 应排除 · 已命中"));
+  assert(table.textContent.includes("手选例外，不计分"));assert.equal(table.querySelectorAll(".ga-agreed").length,1);
+};
+scenario.large_result_expands_locally_and_shows_selected_materials=async()=>{
+  const s=setup();s.activity.render(run());
+  click(q(s.host,'[data-event="2"] button'));
+  s.pending[0].resolve({event:{seq:2},output:Array.from({length:9},(_,i)=>({id:i+1,title:"资料"+i,snippet:"合成节选"+i,extra:true}))});
+  await settle();
+  const list=q(s.host,".ga-results"), toggle=q(s.host,".ga-show-more");
+  const visible=()=>list.querySelectorAll("li").filter(li=>!li.hidden).length;
+  assert.equal(visible(),6);assert(list.textContent.includes("合成节选"));
+  click(toggle);assert.equal(visible(),9);click(toggle);assert.equal(visible(),6);
+  assert.equal(s.pending.length,1);
+  click(q(s.host,'[data-event="1"] button'));
+  s.pending[1].resolve({event:{seq:1},input:{materials:{question:"怎么用",context:"上文",candidates:9,topics:[{name:"操作指引"}]}},
+    output:{action:"partial",views:[1],picks:[{id:3,reason:"direct"}]}});
+  await settle();
+  const facts=q(s.host,'[data-event="1"] .ga-payload dl');
+  assert(facts.textContent.includes("部分有依据") && facts.textContent.includes("操作指引"));
+  assert(facts.textContent.includes("候选 3 · 直接依据"));
+};
 async function main(){
   const args=process.argv.slice(2);if(args[0]==="--list"){console.log(Object.keys(scenario).join("\n"));return;}
   for(const name of args.length?args:Object.keys(scenario)){assert(scenario[name],"unknown scenario");await scenario[name]();console.log("ok - "+name);}

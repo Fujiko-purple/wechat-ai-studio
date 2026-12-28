@@ -1,0 +1,161 @@
+"""A real task, its authorized receipts and its draft map, with synthetic data only."""
+
+from __future__ import annotations
+
+from collections import Counter
+import os
+from pathlib import Path
+import sys
+import unittest
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / name) for name in ("src", "tests/curator", "tools/eval")]
+
+from fastapi.testclient import TestClient
+from test_discovery import SCOPE, run_guided, sample, seed
+from wxbot_studio.admin.app import AdminSecurityPolicy, create_app
+from wxbot_studio.storage.schema_world import utc_now_iso
+
+
+class TaskMap(unittest.TestCase):
+    def setUp(self):
+        cfg, world = self.enterContext(sample())
+        self.ids = seed(world)
+        world.execute(
+            "INSERT INTO links(src_object_id,dst_object_id,relation,created_at) VALUES(?,?,'mentions',?)",
+            (self.ids[2], self.ids[0], utc_now_iso()),
+        )
+        world.execute(
+            "INSERT INTO object_sources(object_id,msg_uid,created_at) VALUES(?,'m1',?)",
+            (self.ids[1], utc_now_iso()),
+        )
+        self.world = world
+        self.version = world.execute("PRAGMA data_version").fetchone()[0]
+        self.job = run_guided(cfg)
+        self.assertEqual(self.job["status"], "completed")
+        self.compare = next(e for e in self.job["events"] if e["tool"] == "compare_topics")
+        policy = AdminSecurityPolicy.from_config(cfg)
+        self.origin = "http://127.0.0.1:" + str(policy.port)
+        self.client = TestClient(create_app(cfg, offline_govern=True, policy=policy), base_url=self.origin)
+        self.addCleanup(self.client.close)
+        self.actions = Counter()
+        self.errors = []
+
+    def test_batch_excludes_disputed_only_row_and_keeps_overlap(self):
+        self.client.get("/govern")
+        policy = AdminSecurityPolicy.from_config(self.client.app.state.cfg)
+        headers = {"origin": self.origin, "x-csrf-token": self.client.cookies.get(policy.csrf_cookie)}
+        response = self.client.post("/api/views/map", headers=headers, json=dict(SCOPE, batch=self.job["id"]))
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(self.compare["subject"], "4 条知识")
+        self.assertTrue(self.compare["intent"])
+        self.assertNotIn("本次选择 0 条", self.job["events"][0]["summary"])
+        self.assertEqual(result["batch"], dict(themes=2, overlap=1))
+        self.assertEqual(result["structure"]["counts"], dict(all=3, linked=2, overlap=1, sourced=1, missing=2))
+        self.assertEqual(result["structure"]["pairs"], 1)
+        self.assertEqual({item["oid"] for item in result["items"]}, set(self.ids[:3]))
+        self.assertEqual(self.version, self.world.execute("PRAGMA data_version").fetchone()[0])
+
+    def serve(self, route):
+        request = route.request
+        url = urlsplit(request.url)
+        path = url.path
+        reads = {
+            "/api/studio/groups", "/api/views/catalog", "/api/views/map", "/api/views/suggestions",
+            "/api/views/revision", "/api/govern/options", "/api/govern/history", "/api/govern/detail",
+            "/api/govern/event", "/api/govern/catalog_coverage",
+        }
+        if url.netloc != "studio.invalid":
+            self.errors.append("external request")
+            return route.abort()
+        if request.method == "GET" and (path in ("/govern", "/views/map") or path.startswith("/static/")):
+            response = self.client.get(path)
+        elif request.method == "POST" and path in reads:
+            self.actions[path] += 1
+            response = self.client.post(path, json=request.post_data_json, headers={
+                "origin": self.origin, "x-csrf-token": request.headers["x-csrf-token"],
+            })
+        else:
+            self.errors.append(path)
+            return route.abort()
+        if response.status_code != 200:
+            self.errors.append((path, response.status_code))
+        route.fulfill(status=response.status_code, body=response.content,
+                      content_type=response.headers["content-type"])
+
+    @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
+    def test_receipts_map_sources_and_return(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True, args=[
+                "--disable-background-networking", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND",
+            ])
+            try:
+                page = browser.new_page(viewport={"width": 1440, "height": 910}, service_workers="block")
+                page.set_default_timeout(6500)
+                page.route("**/*", self.serve)
+                page.on("pageerror", lambda err: self.errors.append(str(err)))
+                self.exercise(page)
+                self.assertFalse(self.errors)
+            finally:
+                browser.close()
+        self.assertEqual(self.version, self.world.execute("PRAGMA data_version").fetchone()[0])
+
+    def exercise(self, page):
+        task = "https://studio.invalid/govern?" + urlencode(dict(SCOPE, run=self.job["id"]))
+        page.goto(task)
+        page.locator(".gov-topic-summary").wait_for()
+        self.assertIn("1 条暂未归类", page.locator(".gov-topic-summary").inner_text())
+        self.assertEqual(page.locator(".gov-unresolved li").count(), 1)
+        self.assertIn("黄昏", page.locator(".gov-unresolved li").inner_text())
+        self.assertFalse(page.locator("#gov-execution").evaluate("el=>el.open"))
+        page.locator("#gov-execution > summary").click()
+        page.locator(".ga-search").fill("compare_topics")
+        self.assertEqual(page.locator(".ga-activity:visible").count(), 1)
+        self.assertFalse(self.actions["/api/govern/event"])
+        page.locator(".ga-activity:visible .ga-detail-toggle").click()
+        page.locator(".ga-results li").first.wait_for()
+        self.assertEqual(page.locator(".ga-results li").count(), 4)
+        self.assertEqual(page.locator(".ga-disputed").count(), 1)
+        self.assertFalse(page.locator(".ga-technical").evaluate("el=>el.open"))
+        self.assertEqual(self.actions["/api/govern/event"], 1)
+        page.locator(".gov-topic-actions a[href^='/views/map']").click()
+        page.locator(".al-entry").first.wait_for()
+        self.assertEqual(parse_qs(urlsplit(page.url).query),
+                         {k: [str(v)] for k, v in dict(SCOPE, batch=self.job["id"]).items()})
+        self.assertEqual(page.locator(".al-entry").count(), 3)
+        self.assertEqual(page.locator(".al-example").count(), 1)
+        self.assertNotIn("黄昏", page.locator(".al-browser").inner_text())
+        page.locator(".al-example").click()
+        page.locator(".al-tree").wait_for()
+        self.assertEqual(page.locator(".al-branch .al-relation-row").count(), 1)
+        self.assertIn("观测台 提及 夜空", page.locator(".al-branch .al-relation-row").get_attribute("aria-label"))
+        self.assertIn("望远镜", page.locator(".al-same-topic").inner_text())
+        page.locator(".al-branch .al-relation-row").click()
+        self.assertEqual(page.locator(".al-predicate").get_attribute("data-incoming"), "true")
+        page.set_viewport_size({"width": 375, "height": 812})
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+        page.locator("[data-mode=topics]").click()
+        for lens in ("overlap", "sourced"):
+            page.locator(f"[data-lens={lens}]").click()
+            page.locator(f'[data-lens={lens}][aria-pressed="true"]').wait_for()
+            self.assertEqual(page.locator(".al-entry").count(), 1)
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+        page.locator(".al-row-actions [data-jump=flow]").click()
+        page.locator(".af-root").wait_for()
+        self.assertIn("望远镜", page.locator(".af-fact").inner_text())
+        self.assertIn("读书会", page.locator(".af-quotes").inner_text())
+        page.locator("#al-switch").click()
+        page.locator("#al-task").click()
+        page.locator(".gov-topic-summary").wait_for()
+        self.assertEqual(parse_qs(urlsplit(page.url).query)["run"], [self.job["id"]])
+        page.goto(task + "&step=" + str(self.compare["seq"]))
+        page.locator(".ga-located").wait_for()
+        self.assertTrue(page.locator("#gov-execution").evaluate("el=>el.open"))
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+
+
+if __name__ == "__main__":
+    unittest.main()

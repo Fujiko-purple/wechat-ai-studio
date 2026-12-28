@@ -14,7 +14,7 @@
       typeof v === "string" ? visible(v) : v, 2);
   }
 
-  const statuses = {running:"执行中",ok:"完成",error:"出错",stopped:"已停止",past:"已记录"};
+  const statuses = {running:"执行中",ok:"完成",error:"出错",stopped:"已停止",rejected:"未执行",failed:"失败",past:"已记录"};
   const labels = {context:"上下文",model:"模型",tool:"工具",checkpoint:"进度",finish:"结束",notice:"提示"};
   const types = {context:"layers",model:"bot",tool:"trace",checkpoint:"check",finish:"check",notice:"help"};
   const live = run => ["queued","running"].includes(run.status);
@@ -75,7 +75,7 @@
 
   window.createGovernActivity = ({host,esc,icon,num,load,material,onError,timezone}) => {
     const safe = value => esc(visible(value));
-    let filter = "all";
+    let filter = "all", search = "";
     let run, clock, clockTimer = 0, scrolling = false, follow = false, unread = 0;
     let count = 0, painted = "", frame = 0, generation = 0;
     const identity = new Map();
@@ -100,7 +100,7 @@
     }
 
     host.innerHTML = `<div class="ga-header">
-      <div class="ga-heading"><b>执行轨迹</b><span class="ga-count"></span></div>
+      <div class="ga-heading"><span class="ga-count"></span></div>
       <button type="button" class="ga-follow" aria-pressed="false"></button>
     </div>
     <div id="gov-steps">
@@ -109,7 +109,9 @@
       <div class="ga-controls" role="group" aria-label="筛选执行记录">
         <button type="button" data-filter="all" aria-pressed="true">全部</button>
         <button type="button" data-filter="tool" aria-pressed="false">工具调用</button>
+        <button type="button" data-filter="model" aria-pressed="false">模型</button>
         <button type="button" data-filter="error" aria-pressed="false">异常与停止</button>
+        <input class="ga-search" type="search" placeholder="搜索工具、目标或步骤" aria-label="搜索执行摘要与工具名">
         <span class="ga-progress"></span>
       </div>
       <div class="ga-empty" hidden></div>
@@ -126,6 +128,7 @@
       clockTimer = count = unread = 0;
       run = null;
       filter = "all";
+      search = one("search").value = "";
       for (const b of host.querySelectorAll("[data-filter]")) b.setAttribute("aria-pressed", b.dataset.filter===filter);
       follow = scrolling = false;
       painted = "";
@@ -164,7 +167,7 @@
       body.hidden = false;
     }
     function resume() {
-      if (filter!=="all") selectFilter("all");
+      if (filter!=="all" || search) { one("search").value=""; selectFilter("all"); }
       expand(true);
       const last = list.lastElementChild;
       if (last) last.open = true;
@@ -185,15 +188,21 @@
       if (!run) return;
       pause();
       filter = value;
+      search = one("search").value.trim().toLowerCase();
       for (const b of host.querySelectorAll("[data-filter]")) b.setAttribute("aria-pressed", b.dataset.filter===filter);
       painted = "";
       render(run);
       list.scrollTop = 0;
     }
     for (const b of host.querySelectorAll("[data-filter]")) b.onclick = () => selectFilter(b.dataset.filter);
+    one("search").oninput = () => selectFilter(filter);
+    const issue = e => ["error","stopped","failed","rejected"].includes(statusOf(e,run));
     function matches(event) {
+      if (search && ![event.label,event.tool,event.intent,event.subject,event.target_label,
+          event.model,event.provider,event.summary,"#"+event.seq].some(v=>visible(v).toLowerCase().includes(search))) return false;
+      if (filter==="model") return event.kind==="model";
       if (filter==="tool") return event.kind==="tool" || (event.kind==="checkpoint" && event.label.startsWith("重验"));
-      if (filter==="error") return ["error","stopped"].includes(statusOf(event,run));
+      if (filter==="error") return issue(event);
       return true;
     }
     function usage(u) {
@@ -205,6 +214,8 @@
     }
     const fieldLabels = {content:"正文",detail:"详情",summary:"摘要",overview:"概览",chapter_summary:"章节摘要",worldview_summary:"世界观",definition:"定义",values:"记录字段",title:"标题",name:"名称",canonical_name:"名称",term:"名称",meaning:"含义",origin_summary:"来历",usage_context:"用法",status:"状态",aliases:"别名"};
     const materialKinds = {object:"知识",classification:"分类",field_template:"模板",record:"记录"};
+    const selections = {use:"有可用依据",partial:"部分有依据",gap:"依据不足",clarify:"需要澄清",skip:"上文已足够"};
+    const reasons = {direct:"直接依据",earlier:"早期版本",correction:"更正",conflict:"冲突"};
     const knownNumber = value => Number.isFinite(value) && value >= 0;
     function readingHtml(progress) {
       const candidates = progress?.objects || progress?.items;
@@ -289,10 +300,23 @@
         if (Number.isFinite(input.batch_tokens_left)) lines.push(["调用前余量",num(input.batch_tokens_left)+" token（本批） · "+num(input.task_tokens_left)+" token（本次）"]);
         if (input.compacted) lines.push(["历史处理","前 "+num(input.compacted)+" 次工具结果已压缩"]);
         if (input.model) lines.push(["实际模型",input.model]);
+        if (output.tool) lines.push(["请求工具",output.tool]);
+        if (output.summary) lines.push(["模型结论",output.summary]);
+        if (output.note) lines.push(["划分依据",output.note]);
+        if (output.code) lines.push(["校验结果",output.code]);
         if (input.materials?.question) {
           lines.push(["本题",input.materials.question]);
+          if(input.materials.context) lines.push(["试问上文",input.materials.context]);
           if(input.materials.simulated_context) lines.push(["测试上文",input.materials.simulated_context]);
           if(input.materials.catalogue?.limited) lines.push(["可用视图",num(input.materials.catalogue.eligible)+" 个，本题初选 "+num(input.materials.catalogue.shown)+" 个"]);
+          if(Number.isInteger(input.materials.candidates)) lines.push(["提供材料",num(input.materials.candidates)+" 个候选片段"]);
+          if(Object.hasOwn(selections,output.action)) lines.push(["选材判断",selections[output.action]]);
+          if(Array.isArray(output.views) && output.views.length) {
+            lines.push(["请求补查",output.views.map(n=>input.materials.topics?.[n-1]?.name || "主题 "+n).join("、")]);
+          }
+          if(Array.isArray(output.picks)) {
+            lines.push(["建议选用",output.picks.map(p=>"候选 "+p.id+" · "+(reasons[p.reason] || "已选择")).join("、") || "暂无"]);
+          }
         }
         if(input.source?.quote) lines.push(["知识原句",input.source.claim],["原话引文",input.source.quote]);
         if (input.support) lines.push(["检查范围","仅问题和入选的目标材料节选，未给正反例标签"]);
@@ -310,7 +334,24 @@
         if (output.tools && typeof output.tools==="object") lines.push(["可用工具",Object.values(output.tools).join("、")]);
       }
       if (event.kind==="tool" || event.kind==="checkpoint") {
+        if (event.tool) lines.push(["工具", event.tool]);
+        if (event.tool==="query_topics" && Array.isArray(input)) lines.push(["补查主题",input.join("、")]);
+        if (event.tool==="search_catalogue" && input.ask?.question) lines.push(["本题",input.ask.question]);
         if (input.query) lines.push(["查询",input.query]);
+        if (output.name) lines.push(["返回对象",output.name]);
+        if (Number.isSafeInteger(output.version)) lines.push(["对象版本","v"+output.version]);
+        if (output.fields && typeof output.fields==="object") {
+          for (const [key,name] of Object.entries(fieldLabels)) {
+            if(typeof output.fields[key]==="string" && output.fields[key] && output.fields[key]!==output.name)
+              lines.push([name,output.fields[key]]);
+          }
+        }
+        if (Array.isArray(output.ids) && output.ids.every(Number.isSafeInteger))
+          lines.push(["选中编号",output.ids.map(id=>"#"+id).join("、")]);
+        if (Number.isSafeInteger(input.id)) lines.push(["目标","#"+input.id]);
+        if (input.field) lines.push(["读取字段",fieldLabels[input.field] || input.field]);
+        if (input.title) lines.push(["事项",input.title]);
+        if (input.detail && event.tool==="observe") lines.push(["核对发现",input.detail]);
         if (input.ids) lines.push(["核对编号",input.ids.join?.("、") || String(input.ids)]);
         if (Number.isFinite(output.total)) lines.push(["匹配",num(output.total)+(output.groups?" 组":" 条")]);
         if (Number.isFinite(output.unique_sources)) lines.push(["关联消息","共 "+num(output.unique_sources)+" 条不同消息"]);
@@ -329,6 +370,11 @@
         if (knownNumber(output.next_offset)) lines.push(["续读位置",`从第 ${num(output.next_offset+1)} 字继续；完整度以累计核对为准`]);
         if (output.refused) lines.push(["未执行",output.refused]);
       }
+      if (event.intent) lines.push(["公开目标",event.intent]);
+      if (event.kind==="tool" && event.summary) lines.push(["执行结果",event.summary]);
+      if (event.usage) lines.push(["本次用量",usage(event.usage)]);
+      if (event.at) lines.push(["开始时间",time(event.at)]);
+      if (event.requested_by) lines.push(["发起方",event.requested_by==="policy"?"按任务设置执行":"模型请求"]);
       if (!lines.length) return null;
       const facts = document.createElement("dl");
       for (const [label,value] of lines) {
@@ -381,32 +427,81 @@
       return box;
     }
 
-    function resultsFor(rows) {
+    function resultsFor(rows,columns) {
       const list = document.createElement("ul");
       list.className = "ga-results";
-      for (const row of rows) {
+      for (const item of rows) {
+        const row=Array.isArray(item) && Array.isArray(columns)
+          ? Object.fromEntries(columns.map((key,i)=>[key,item[i]])) : item;
         const id=row?.id ?? row?.object_id;
         const name=row?.name || row?.title || row?.definition?.name;
+        if (Number.isSafeInteger(row?.ref) && Array.isArray(row.topics) && row.why) {
+          const li=document.createElement("li");
+          const title=document.createElement("b"), reason=document.createElement("p");
+          title.textContent=visible("材料 "+row.ref+" · "+(row.topics.join("、") || "暂不归类"));
+          reason.textContent=visible(row.why+(row.quote?"　“"+row.quote+"”":""));
+          li.append(title,reason);
+          list.append(li);
+          continue;
+        }
         if (!Number.isSafeInteger(id) || !name) continue;
         const li = document.createElement("li");
         const title = document.createElement("b");
         title.textContent = visible("#"+id+"  "+name);
         li.append(title);
         const source = ({missing:"来源待核",indirect:"相关线索",direct:"直接原话"})[row.source] || row.source;
-        const fields = [row.domain,row.category,source,row.version && "v"+row.version].filter(Boolean);
+        const fields = [row.domain,row.category,source,row.version && "v"+row.version,
+          row.title_match && "标题定位",row.extra && "分类补查",row.clipped && "节选"].filter(Boolean);
         if (fields.length) {
           const meta = document.createElement("small");
           meta.textContent = visible(fields.join(" · "));
           li.append(meta);
         }
-        if (row.excerpt || row.summary) {
+        if (Array.isArray(row.accepted) && Array.isArray(row.disputed)) {
+          const result=document.createElement("p");
+          result.textContent=visible((row.accepted.length ? "共同支持 · "+row.accepted.join("、") : "暂不归类")
+            +(row.disputed.length ? "　有分歧 · "+row.disputed.join("、") : ""));
+          result.className=row.disputed.length?"ga-disputed":"ga-agreed";
+          li.append(result);
+          for(const [label,decision] of [["初判",row.proposed],["复核",row.review]]) {
+            if(!decision?.why) continue;
+            const reason=document.createElement("small");
+            const verdict=Array.isArray(decision.topics) ? decision.topics.join("、") || "暂不归类" : "";
+            reason.textContent=visible([label,verdict,decision.why].filter(Boolean).join(" · ")+(decision.quote?"　“"+decision.quote+"”":""));
+            li.append(reason);
+          }
+        }
+        const excerpt=row.excerpt || row.snippet || row.summary || row.fields?.summary || row.fields?.meaning ||
+          row.fields?.overview || row.fields?.chapter_summary || row.fields?.detail;
+        if (typeof excerpt==="string" && excerpt) {
           const detail = document.createElement("p");
-          detail.textContent = visible(row.excerpt || row.summary);
+          detail.textContent = visible(excerpt);
           li.append(detail);
+        }
+        if(Array.isArray(row.related) && row.related.length) {
+          const related=document.createElement("small");
+          related.className="ga-related";
+          related.textContent="返回的关联条目 · "+row.related.length;
+          li.append(related);
         }
         list.append(li);
       }
-      return list.childElementCount ? list : null;
+      if (!list.childElementCount) return null;
+      if (list.childElementCount <= 6) return list;
+      const section=document.createElement("div");
+      const toggle=document.createElement("button");
+      const more=[...list.querySelectorAll("li")].slice(6);
+      toggle.type="button";
+      toggle.className="ga-show-more";
+      function displayAll(open) {
+        for(const item of more) item.hidden=!open;
+        toggle.setAttribute("aria-expanded",String(open));
+        toggle.textContent=open?"收起其余条目":"再看 "+num(more.length)+" 条";
+      }
+      displayAll(false);
+      toggle.onclick=()=>displayAll(toggle.getAttribute("aria-expanded")!=="true");
+      section.append(list,toggle);
+      return section;
     }
 
     async function detailsFor(button,event,target) {
@@ -445,10 +540,41 @@
           }
         }
         const resultData = data.output?.data || data.output;
-        const table = resultData?.found || resultData?.items || resultData?.matched || resultData?.records || resultData?.classes || resultData?.templates;
-        if (Array.isArray(table)) {
-          const result = resultsFor(table);
+        const table = Array.isArray(resultData) ? resultData :
+          [resultData?.found,resultData?.items,resultData?.matched,resultData?.records,
+            resultData?.classes,resultData?.templates,resultData?.rows].find(Array.isArray);
+        if (table?.length) {
+          const result = resultsFor(table,resultData.columns);
           if (result) pieces.push(result);
+        }
+        if(Array.isArray(resultData?.topics)) {
+          const list=document.createElement("dl");
+          for (const topic of resultData.topics) {
+            if (!topic?.name) continue;
+            const name=document.createElement("dt"), scope=document.createElement("dd");
+            name.textContent=visible(topic.name);
+            scope.textContent=visible([topic.scope,topic.avoid && "排除 "+topic.avoid].filter(Boolean).join(" · "));
+            list.append(name,scope);
+          }
+          if(list.childElementCount) pieces.push(list);
+        }
+        if(Array.isArray(resultData?.tests)) {
+          const list=document.createElement("ul");
+          list.className="ga-results";
+          for(const test of resultData.tests) {
+            if(typeof test?.expected!=="boolean" || typeof test.actual!=="boolean") continue;
+            const item=document.createElement("li");
+            const subject=document.createElement("b"),result=document.createElement("small");
+            subject.textContent=visible([Number.isSafeInteger(test.id)?"#"+test.id:"",test.title].filter(Boolean).join(" "));
+            const outcome=[test.passed==null?(test.manual?"手选例外，不计分":"未计分"):test.passed?"符合预期":"不符合预期"];
+            if(typeof test.expected==="boolean") outcome.push(test.expected?"应命中":"应排除");
+            if(typeof test.actual==="boolean") outcome.push(test.actual?"已命中":"未命中");
+            result.textContent=outcome.join(" · ");
+            result.className=test.passed==null?"":test.passed?"ga-agreed":"ga-disputed";
+            item.append(subject,result);
+            list.append(item);
+          }
+          if(list.childElementCount) pieces.push(list);
         }
         const technical = document.createElement("details");
         technical.className = "ga-technical";
@@ -479,7 +605,7 @@
         button.setAttribute("aria-expanded","true");
         button.onclick = ()=>{
           target.hidden = !target.hidden;
-          button.textContent = target.hidden ? "查看详情" : "收起详情";
+          button.textContent = target.hidden ? button.dataset.hint : "收起详情";
           button.setAttribute("aria-expanded",!target.hidden);
         };
       } catch (err) {
@@ -489,7 +615,7 @@
         button.disabled = false;
       }
     }
-    function renderEvent(parent,event) {
+    function renderEvent(parent,event,sharedIntent="") {
       let element = parent.querySelector(`[data-event="${event.seq}"]`);
       if (!element) {
         element = document.createElement("div");
@@ -501,47 +627,48 @@
       element.dataset.kind = event.kind || "past";
       const state = statusOf(event,run);
       element.dataset.status = state;
-      const signature = JSON.stringify([event,state]);
+      const signature = JSON.stringify([event,state,sharedIntent]);
       if (identity.get(element)===signature) return;
       identity.set(element,signature);
       const opened = element.querySelector("button[aria-expanded=true]") || element.querySelector("button:disabled");
-      const title = event.label || labels[event.kind] || "已记录步骤";
-      const subject = event.subject || event.target_label || "";
-      const meta = [time(event.at),timer(event),usage(event.usage)].filter(Boolean).join(" · ");
-      const publicPurpose = event.intent || (event.kind==="model" ? event.summary : "");
-      const summary = event.summary && event.summary!==publicPurpose ? event.summary : "";
+      const model=event.kind==="model", tool=event.kind==="tool";
+      const request=model && event.summary?.startsWith("请求调用 ");
+      const title=event.label || labels[event.kind] || "已记录步骤";
+      const subject=event.subject || event.target_label || "";
+      const purpose=event.intent && event.intent!==sharedIntent ? event.intent : "";
+      const showRequest=request && !purpose;
+      const summary=event.summary && event.summary!==purpose && event.summary!==title &&
+        (!request || showRequest) ? event.summary : "";
+      const line=model && request ? (purpose || summary) : title;
+      const legacyScope=run.mode==="catalog" && event.kind==="context" && event.label==="确定任务范围" &&
+        summary.startsWith("本次选择 0 条，");
+      const outcome=legacyScope ? "本次核对已有知识，选中的群聊消息为 0 条。" : model && request ? "" : summary;
+      const attribution=event.model ? event.model+(event.provider?" · "+event.provider:"") : "";
+      const detailId="ga-detail-"+event.seq;
+      const meta=[time(event.at),usage(event.usage)].filter(Boolean).join(" · ");
+      const duration=event.elapsed_ms===0 && state!=="running" ? "" : timer(event);
+      const hint=tool ? "参数与结果" : model ? "模型详情" : "查看详情";
       element.innerHTML = `<div class="ga-event-line">
         ${icon(types[event.kind] || "clock")}
-        <span class="ga-event-heading"><b>${safe(event.kind==="model"?"任务进展":title)}</b>${subject?`<span>${safe(subject)}</span>`:""}</span>
+        <span class="ga-event-heading" id="${detailId}-heading"><b>${safe(line)}</b>${subject?`<span>${safe(subject)}</span>`:""}
+          ${tool && event.tool?`<code>${safe(event.tool)}</code>`:""}
+          ${tool && event.requested_by==="policy"?"<span>按设置执行</span>":""}
+        </span>
         ${state==="ok" || state==="past"?"":badge(state)}
-        ${event.has_detail?'<button type="button" class="ga-detail-toggle" aria-expanded="false">查看详情</button>':""}
+        ${duration?`<small class="ga-duration">${duration}</small>`:""}
+        ${event.has_detail?`<button type="button" class="ga-detail-toggle" aria-controls="${detailId}" aria-describedby="${detailId}-heading" aria-expanded="false">${hint}</button>`:""}
       </div>
-      ${publicPurpose?`<p class="ga-intent">${safe(publicPurpose)}</p>`:""}
-      ${summary?`<p class="ga-summary">${safe(summary)}</p>`:""}
-      <div class="ga-event-meta">${event.tool?`<code>${safe(event.tool)}</code>`:""}${event.kind==="model" && event.model?`<span>${safe(event.model)}${event.provider?` · ${safe(event.provider)}`:""}</span>`:""}${event.requested_by==="policy"?"<span>按本次设置执行</span>":""}${meta?`<small>${meta}</small>`:""}</div>
-      ${event.has_detail?'<div class="ga-payload" hidden></div>':""}`;
+      ${purpose && purpose!==line ? `<p class="ga-intent">${safe(purpose)}</p>`:""}
+      ${outcome?`<p class="ga-summary">${safe(outcome)}</p>`:""}
+      <div class="ga-event-meta">${model && attribution ? `<span>${safe(attribution)}</span>` : ""}<small>第 ${num(event.seq)} 步${meta?" · "+meta:""}</small></div>
+      ${event.has_detail?`<div id="${detailId}" class="ga-payload" hidden></div>`:""}`;
       const button = element.querySelector(".ga-detail-toggle");
       if (button) {
         const target = element.querySelector(".ga-payload");
+        button.dataset.hint=hint;
         button.onclick = ()=>detailsFor(button,event,target);
         if (opened) detailsFor(button,event,target);
       }
-    }
-
-    function roundDurations(events,main) {
-      if(events.length===1) return [timer(main)];
-      // A finishing note takes nearly zero time and is not the duration of its round.
-      // Tool and model spans may overlap. Report each kind separately.
-      const values=[];
-      for (const kind of ["model","tool"]) {
-        const parts=events.filter(e=>e.kind===kind);
-        if(!parts.length)continue;
-        const active=parts.find(e=>statusOf(e,run)==="running");
-        const known=parts.filter(e=>Number.isFinite(e.elapsed_ms));
-        const time=active?timer(active):known.length===parts.length?elapsed(known.reduce((sum,e)=>sum+e.elapsed_ms,0)):"";
-        if (time) values.push((active?"当前 ":"")+(kind==="model"?"模型 ":"工具 ")+time);
-      }
-      return values.length?values:[timer(main)];
     }
 
     function renderRound(parent,row) {
@@ -565,27 +692,37 @@
         }
         const tools=[];
         while(i<row.events.length && row.events[i].kind==="tool") tools.push(row.events[i++]);
-        const main=tools.findLast(e=>["running","error","stopped"].includes(statusOf(e,run))) || tools.at(-1);
-        const state=statusOf(main,run);
+        const shown=tools.filter(matches);
         const group=disclosure(node,"t"+tools[0].seq,"ga-tool-group",true);
-        group.hidden=!tools.some(matches);
-        const names=[...new Set(tools.map(e=>e.label).filter(Boolean))];
-        const label=names.length===1?names[0]:names.slice(0,2).join("、")+(names.length>2?"等":"");
-        const duration=roundDurations(tools,main).filter(Boolean).join(" · ");
-        replaceMarkup(group.firstElementChild,`${icon("next")}<span class="ga-tool-title">工具调用 <b>×${num(tools.length)}</b></span><span class="ga-tool-purpose">${safe(label)}</span>${["running","error","stopped"].includes(state)?badge(state):""}${duration?`<small>${duration}</small>`:""}`);
-        for(const tool of tools) renderEvent(group.lastElementChild,tool);
+        group.hidden=!shown.length;
+        if(!shown.length) continue;
+        const activeFilter=filter+"\n"+search;
+        if ((filter!=="all" || search) && group.appliedFilter!==activeFilter) group.open=true;
+        group.appliedFilter=activeFilter;
+        const status=shown.find(e=>statusOf(e,run)==="running") || shown.find(issue);
+        const previous=row.events[i-tools.length-1];
+        const previousIntent=previous?.kind==="model" && matches(previous) ? previous.intent : "";
+        const shared=shown[0].intent && shown.every(e=>e.intent===shown[0].intent) ? shown[0].intent : "";
+        const names=[...new Set(shown.map(e=>e.label).filter(Boolean))];
+        const label=shared && shared!==previousIntent ? shared : names.slice(0,2).join("、")+(names.length>2?"等":"");
+        group.dataset.single=String(shown.length===1);
+        // A lone call has a single row. Its result stays visible when a filtered group becomes a singleton.
+        if(shown.length===1) group.open=true;
+        replaceMarkup(group.firstElementChild,`${icon("next")}<span class="ga-tool-title">工具调用 <b>×${num(shown.length)}</b></span><span class="ga-tool-purpose">${safe(label)}</span>${status?badge(statusOf(status,run)):""}`);
+        for(const tool of tools) renderEvent(group.lastElementChild,tool,shown.length>1 ? shared : previousIntent);
       }
     }
 
     function renderBatch(group,last) {
-      const node = disclosure(list,"b"+group.seq,"ga-batch",last);
+      const node = disclosure(list,"b"+group.seq,"ga-batch",last || group.batch===0 || !live(run));
       node.hidden = !group.rows.some(row=>row.events.some(matches));
       if (node.hidden) return;
-      if (filter !== "all" && node.appliedFilter !== filter) node.open = true;
-      node.appliedFilter = filter;
+      const activeFilter=filter+"\n"+search;
+      if ((filter!=="all" || search) && node.appliedFilter!==activeFilter) node.open=true;
+      node.appliedFilter=activeFilter;
       const rounds = group.rows.filter(row=>row.round).length;
       const events = group.rows.flatMap(row=>row.events);
-      const errors = events.filter(e=>e.status==="error").length;
+      const errors = events.filter(issue).length;
       const total = events.reduce((sum,e)=>sum+(e.usage?.total || 0),0);
       const approx = events.some(e=>e.usage?.estimated);
       const stats = [rounds && num(rounds)+" 轮", num(events.length)+" 步", total && (approx?"约 ":"")+num(total)+" token"].filter(Boolean).join(" · ");
@@ -617,7 +754,7 @@
         follow=false;
       }
       renderCoverage(run.reading_progress,run.source_progress);
-      const signature = JSON.stringify([events,run.status,filter]);
+      const signature = JSON.stringify([events,run.status,filter,search]);
       if (signature===painted) return;
       painted = signature;
       const oldTop = list.scrollTop;
@@ -627,12 +764,15 @@
       count = events.length;
       for (const [i,group] of groups.entries()) renderBatch(group,i===groups.length-1);
       const tools = events.filter(e=>e.kind==="tool").length;
-      const errors = events.filter(e=>e.status==="error").length;
-      const stats = [num(count)+" 步", tools && num(tools)+" 次工具",errors && num(errors)+" 次异常"].filter(Boolean);
-      one("count").textContent = stats.join(" · ");
+      const errors = events.filter(issue).length;
+      const models=[...new Set(events.filter(e=>e.kind==="model" && e.model)
+        .map(e=>visible(e.model)+(e.provider?" · "+visible(e.provider):"")))];
+      const stats=[tools && num(tools)+" 次工具",errors && num(errors)+" 个异常步骤"].filter(Boolean);
+      one("count").textContent=models.length ? "调用模型　"+models.join(" / ") : stats.join(" · ");
+      one("heading").hidden=!one("count").textContent;
       const found = events.filter(matches).length;
       one("empty").hidden = found>0;
-      one("empty").textContent = filter==="error" ? "目前没有异常或停止的步骤。" : "没有相符的记录。";
+      one("empty").textContent = search ? "没有相符的步骤，试试工具名或步骤编号。" : filter==="error" ? "目前没有异常或停止的步骤。" : "没有相符的记录。";
       list.hidden = !found;
       const plan = events.findLast(e=>e.plan?.steps?.length)?.plan;
       one("plan").hidden = !plan;
@@ -642,7 +782,7 @@
       const current = events.at(-1)?.batch;
       const singleDay = run.mode==="member_day";
       const calls = events.filter(e=>(singleDay || e.batch===current) && e.kind==="model").length;
-      one("progress").textContent = filter!=="all" ? "匹配 "+num(found)+" 步" :
+      one("progress").textContent = filter!=="all" || search ? "匹配 "+num(found)+" 步" :
         (singleDay ? "本次调用 "+num(calls)+" / "+num(run.batch_count+1) :
          budget && current && run.model!=="local" ? "本批调用 "+num(calls)+" / "+num(budget.calls) : "");
       one("budget").textContent = singleDay && budget
@@ -661,10 +801,12 @@
     function locate(seq) {
       if (!Number.isSafeInteger(seq) || seq<1 || !run?.events?.some(e=>e.seq===seq)) return false;
       pause();
-      if (filter!=="all") selectFilter("all");
+      if (filter!=="all" || search) { one("search").value=""; selectFilter("all"); }
       const target=list.querySelector(`[data-event="${seq}"]`);
       if (!target) return false;
       expand(true);
+      const panel=host.closest?.("#gov-execution");
+      if(panel) panel.open=true;
       for(let node=target.parentElement;node && node!==list;node=node.parentElement) {
         if(node.tagName==="DETAILS") node.open=true;
       }
