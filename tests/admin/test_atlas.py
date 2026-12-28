@@ -335,6 +335,65 @@ def test_topic_directory_includes_later_views_and_respects_search_and_room():
     assert api(topic=topic["key"], room=4).status_code == 403
 
 
+def test_map_facets_count_real_links_and_visible_quotes_independently():
+    path, _, log, bucket, api = sample()
+    with closing(db.connect(path)) as w:
+        w.execute("UPDATE messages SET content='   ' WHERE msg_uid='m:test:2'")
+        for oid, uid in ((1, "m:foreign"), (2, "m:test:2"), (3, "m:test:1"), (4, "m:test:1")):
+            w.execute("INSERT INTO object_sources(object_id,msg_uid,created_at) VALUES(?,?,?)", (oid, uid, NOW))
+        for i in range(18):
+            repo.create_object(w, "entity", 2, dict(canonical_name=f"草稿{i}", entity_type="笔记"))
+    for name, members in (("首轮校稿", [2, 3, 4]), ("二轮校稿", [2, 4])):
+        view_store.save(log, bucket, "", 0, views.normalize(dict(name=name, match={"include": members})))
+    first = api().json()
+    stats = first["structure"]
+    assert first["pages"] == 2 and api(page=2).json()["structure"] == stats
+    assert stats["counts"] == dict(all=22, linked=3, overlap=2, sourced=2, missing=20)
+    assert stats["pairs"] == 2 and sum(path["count"] for path in stats["paths"]) == 2
+    assert stats["pathTotal"] == 2 and all(row["label"] == "属于" for row in stats["paths"])
+    # Two topics and the same quotation cannot create an edge between items.
+    for lens, expected in (("linked", {1, 2, 3}), ("overlap", {2, 4}), ("sourced", {3, 4})):
+        selected = api(lens=lens).json()
+        assert {item["oid"] for item in selected["items"]} == expected
+        assert selected["total"] == len(expected) and selected["structure"]["counts"] == stats["counts"]
+        if lens != "linked":
+            assert not selected["links"] and not selected["structure"]["paths"]
+    key = next(t["key"] for t in first["catalog"] if t["name"] == "首轮校稿")
+    topic = api(topic=key, lens="overlap").json()
+    assert topic["structure"]["counts"] == dict(all=3, linked=2, overlap=2, sourced=2, missing=1)
+    assert topic["structure"]["pairs"] == 0 and topic["total"] == 2
+    assert api(topic=key, lens="overlap", focus=3).status_code == 404
+    expanded = api(topic=key, lens="overlap", focus=2).json()
+    assert expanded["focus"]["within"] == 0 and expanded["focus"]["neighbors"] == 1
+    assert expanded["items"][0]["withinDegree"] == 0
+    assert not expanded["items"][1]["within"] and expanded["items"][1]["change"] == "范围外关联"
+    assert api(lens="sourced", query="草稿").json()["total"] == 0
+    for invalid in ("arbitrary", None, True, []):
+        assert api(lens=invalid).status_code == 400
+    with closing(db.connect(path)) as w:
+        w.execute("UPDATE messages SET content='' WHERE msg_uid='m:test:1'")
+    assert api(lens="sourced").json()["total"] == 0
+
+
+def test_focus_starts_with_in_scope_neighbors_and_preserves_full_counts():
+    path, _, log, bucket, api = sample()
+    with closing(db.connect(path)) as w:
+        for i in range(15):
+            last = repo.create_object(w, "entity", 2, dict(canonical_name=f"评注{i}", entity_type="笔记"))
+            w.execute("INSERT INTO links(src_object_id,dst_object_id,relation,created_at) VALUES(?,1,'mentions',?)",
+                      (last, NOW))
+    key = view_store.save(log, bucket, "", 0, views.normalize(dict(name="校读", match={"include": [1, last]})))["key"]
+    for page in (1, 2):
+        data = api(key=key, focus=1, page=page).json()
+        assert data["focus"]["within"] == 1 and data["focus"]["neighbors"] == 17
+        assert data["structure"]["pairs"] == 1
+        assert data["items"][0]["oid"] == 1 and len(data["items"]) <= 12
+        if page == 1:
+            assert data["items"][1]["oid"] == last and data["items"][1]["within"]
+        else:
+            assert all(not i["within"] for i in data["items"][1:])
+
+
 def test_same_name_chapters_display_only_their_visible_parent():
     path, _, _, _, api = sample()
     with closing(db.connect(path)) as w:

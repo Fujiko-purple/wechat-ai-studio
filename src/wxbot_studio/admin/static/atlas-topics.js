@@ -52,42 +52,83 @@
   </svg>`;
 
   function renderLiveTopics(el, ctx) {
-    const {items, selected, filter, choose, setFilter, esc, icon, snapshot} = ctx;
+    const {items, selected, filter, choose, setFilter, esc, icon, snapshot, jump} = ctx;
     const catalog = snapshot.catalog || [];
     const current = catalog.find(topic => topic.id === filter);
-    const listed = catalog.filter(topic => topic.count > 0);
+    const listed = catalog.filter(topic => topic.count > 0).sort((a,b)=>b.count-a.count);
     const focused = snapshot.focus;
-    const title = focused ? `「${focused.title}」及其关联` : current?.name || snapshot.name;
-    const description = focused ? `当前展开 ${focused.neighbors} 条可见关联知识，当前知识保留在每一页。` :
-      current ? current.description : "选择主题查看全部条目，点击知识查看内容和来源。";
+    const title = focused ? `「${focused.title}」的关联` : current?.name || snapshot.name;
     const tally = focused ? `本页 ${items.length - 1} / 共 ${focused.neighbors} 条关联` : `本页 ${items.length} / 共 ${snapshot.total} 条`;
-    const cards = !filter && !focused ? `<div class="al-topics" aria-label="当前范围的主题">
-      ${listed.map(topic => `<button type="button" class="al-topic-card" data-topic="${esc(topic.id)}">
-        <span class="al-topic-heading"><b>${esc(topic.name)}</b><span>${topic.count} 条 ${icon("next")}</span></span>
-        <span class="al-topic-description">${esc(topic.description || "查看这个主题的知识")}</span>
-      </button>`).join("")}
-    </div>` : "";
+    const topicName = id => catalog.find(t=>t.id===id)?.name || snapshot.topics.find(t=>t.id===id)?.name;
+    const chip = id => `<span class="al-chip" data-tone="${esc(id)}">${esc(topicName(id))}</span>`;
+    const pathSide = list => `<span>${list.map(chip).join("")}</span>`;
+    const paths = snapshot.structure?.paths || [];
+    const byId = new Map(items.map(item=>[item.id,item]));
+    const examples = new Map();
+    for(const link of snapshot.links) {
+      const left=byId.get(link.from),right=byId.get(link.to);
+      if(!left?.within || !right?.within) continue;
+      const key=[left.kind,link.label,right.kind].join("/");
+      if(!examples.has(key)) examples.set(key,{left,right,label:link.label});
+    }
+    const sample = ({left,right,label}) => `<button type="button" class="al-path al-example"
+      data-jump="map" data-for="${esc(left.id)}">
+      <span>${esc(left.title)}</span><b>${esc(label)} ${icon("arrow")}</b><span>${esc(right.title)}</span>${icon("next")}
+    </button>`;
+    const directory = rows=>`<div class="al-topics">${rows.map(topic=>`
+      <button type="button" class="al-topic-card" data-topic="${esc(topic.id)}" data-tone="${esc(topic.id)}"
+        title="${esc(topic.description || topic.name)}">
+        <span class="al-topic-heading"><b>${esc(topic.name)}</b>
+          <span>${topic.overlap?`<small>${topic.overlap} 条跨主题</small>`:""}${topic.count} 条 ${icon("next")}</span>
+        </span>
+        <span class="al-topic-bar" aria-hidden="true"><i></i></span>
+      </button>`).join("")}</div>`;
+    // Keep a large catalog from pushing all examples below the fold.
+    const overview = !filter && !focused && listed.length ? `
+      ${directory(listed.slice(0,8))}
+      ${listed.length>8 ? `<details class="al-more"><summary>还有 ${listed.length-8} 个主题</summary>${directory(listed.slice(8))}</details>`:""}
+      ${paths.length || examples.size ? `<section class="al-paths" aria-label="已有知识间的直接关系">
+        ${examples.size?`<div class="al-list-heading"><h3>本页关系举例</h3><span>选一对查看关联</span></div>
+          ${[...examples.values()].slice(0,3).map(sample).join("")}`:""}
+        ${paths.length?`<details class="al-counts" ${examples.size?"":"open"}>
+          <summary>跨主题关系统计 · ${snapshot.structure.pathTotal>paths.length?"数量最多的 "+paths.length+" 组":paths.length+" 组"}</summary>
+          <div class="al-path al-path-key"><span>起点所属主题</span><b>条目关系</b><span>终点所属主题</span><small>数量</small></div>
+          ${paths.map(path=>`<div class="al-path">${pathSide(path.left)}
+            <b>${esc(path.label)} ${icon("arrow")}</b>${pathSide(path.right)}<small>${path.count} 对</small></div>`).join("")}
+          </details>`:""}
+        </section>`:""}` : "";
     el.innerHTML = `<div class="al-browser">
       <div class="al-browser-heading"><div><h2>${esc(title)}</h2>
-        <p>${esc(description)}</p></div>
-        ${filter || focused ? '<button type="button" data-topic="" class="al-link">返回知识列表</button>' : ""}</div>
-      ${cards}
+        ${current?.description && !focused ? `<p>${esc(current.description)}</p>` : ""}</div>
+        ${filter && !focused ? '<button type="button" data-topic="" class="al-link">全部主题</button>' : ""}</div>
+      ${overview}
       <div class="al-list-heading"><h3>${focused ? "当前知识与关联条目" : filter ? "主题中的知识" : "知识条目"}</h3><span>${tally}</span></div>
       <div class="al-knowledge-list">
-        ${items.map(item => `<button type="button" class="al-knowledge-row" data-item="${esc(item.id)}" aria-pressed="${item.id === selected.id}">
-          <span class="al-row-title"><b>${esc(item.title)}</b>${icon("next")}</span>
-          ${item.parent ? `<span class="al-row-parent">所属资料 · ${esc(item.parent.title)}</span>` : ""}
-          <span class="al-row-summary">${esc(item.summary || "打开查看完整内容")}</span>
-          <span class="al-row-meta">${focused?.oid === item.oid ? "当前知识 · " : ""}${esc(item.kind)}<span>${item.sourceTotal} 条来源</span><span>${item.degree} 条关联</span>
-            ${item.change ? `<span>${esc(item.change)}</span>` : ""}</span>
-        </button>`).join("")}
+        ${items.map(item => `<div class="al-entry">
+          <button type="button" class="al-knowledge-row" data-item="${esc(item.id)}" aria-pressed="${item.id === selected.id}">
+            <span class="al-row-title"><b>${esc(item.title)}</b>
+              <span class="al-row-type">${esc(item.kind)}${item.change?" · "+esc(item.change):""}</span>
+              ${item.parent ? `<span class="al-row-parent">所属资料 · ${esc(item.parent.title)}</span>` : ""}
+            </span>
+            <span class="al-assigned">${item.topics.map(chip).join("")}</span>
+          </button>
+          <div class="al-row-actions">
+            <button type="button" data-jump="map" data-for="${esc(item.id)}" aria-label="查看${esc(item.title)}的关联">${icon("constellation")}${item.degree} 关联</button>
+            <button type="button" data-jump="flow" data-for="${esc(item.id)}" aria-label="查看${esc(item.title)}的来源">${icon("trace")}${item.sourceTotal ? item.sourceTotal+" 原话":"缺原话"}</button>
+          </div>
+        </div>`).join("")}
       </div>
     </div>`;
+    for (const bar of el.querySelectorAll(".al-topic-card")) {
+      const topic=catalog.find(t=>t.id===bar.dataset.topic);
+      bar.querySelector("i").style.width = 100*topic.count/listed[0].count+"%";
+    }
     el.onclick = event => {
       const button = event.target.closest("button");
       if (!button) return;
       if (button.hasAttribute("data-item")) choose(button.dataset.item);
       if (button.hasAttribute("data-topic")) setFilter(button.dataset.topic);
+      if (button.hasAttribute("data-jump")) jump(button.dataset.for,button.dataset.jump);
     };
     return () => { el.onclick = null; };
   }

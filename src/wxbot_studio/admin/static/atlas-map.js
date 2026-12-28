@@ -3,41 +3,75 @@
   "use strict";
   const sym=(id,x,y,size) => `<svg x="${x-size/2}" y="${y-size/2}" width="${size}" height="${size}" viewBox="0 0 24 24" class="am-icon" aria-hidden="true"><use href="#${id}"/></svg>`;
   function renderLiveRelations(el, ctx) {
-    const {items, selected, links, choose, esc, icon, focus} = ctx;
-    const relations = links.filter(link => link.from === selected.id || link.to === selected.id);
+    const {items, selected, links, choose, esc, icon, focus, snapshot, setFilter} = ctx;
     const lookup = new Map(items.map(item => [item.id, item]));
     const caption = item => item.parent ? `${item.title} · ${item.parent.title}` : item.title;
-    const neighborCount = new Set(relations.map(link => link.from === selected.id ? link.to : link.from)).size;
+    const direct = new Set(), groups = new Map();
+    for (const link of links) {
+      if (link.from!==selected.id && link.to!==selected.id) continue;
+      const incoming = link.to===selected.id;
+      const neighbor = lookup.get(incoming ? link.from : link.to);
+      const key = (incoming?"in":"out")+":"+link.label;
+      direct.add(neighbor.id);
+      if(!groups.has(key)) groups.set(key,{incoming,label:link.label,rows:[]});
+      groups.get(key).rows.push(neighbor);
+    }
+    const topicIds=new Set(snapshot.catalog.filter(t=>t.id!=="unclassified").map(t=>t.id));
+    const shared=items.filter(item=>item.id!==selected.id && !direct.has(item.id) &&
+      item.topics.some(id=>topicIds.has(id) && selected.topics.includes(id)));
+    const focused=snapshot.focus?.oid===selected.oid;
+    const others=selected.degree-direct.size;
+    const expand=selected.within && !focused && others>0;
+    const topics=selected.topics.map(id=>snapshot.catalog.find(t=>t.id===id)).filter(Boolean);
+    const row = (item,relation) => {
+      const phrase=relation && (relation.incoming
+        ? [caption(item),relation.label,selected.title] : [selected.title,relation.label,caption(item)]);
+      return `<button type="button" class="al-relation-row" data-item="${esc(item.id)}"
+          ${phrase?`aria-label="${esc(phrase.join(" "))}"`:""}>
+        <span><b>${esc(item.title)}</b>${item.parent && item.parent.oid!==selected.oid ? `<small>${esc(item.parent.title)}</small>`:""}</span>
+        <small>${esc(item.kind)}${item.change?" · "+esc(item.change):""}</small>
+        ${icon("next")}</button>`;
+    };
     el.innerHTML = `<div class="al-relations">
-      <label class="al-relation-picker">查看哪条知识的关联
+      <label class="al-relation-picker">当前知识
         <select aria-label="选择要查看关联的知识">${items.map(item => `<option value="${esc(item.id)}" ${item.id === selected.id ? "selected" : ""}>${esc(caption(item))}</option>`).join("")}</select>
       </label>
-      <article class="al-relation-subject"><span>当前知识</span><h2>${esc(selected.title)}</h2>
-        ${selected.parent ? `<p class="al-row-parent">所属资料 · ${esc(selected.parent.title)}</p>` : ""}
-        <p>${esc(selected.summary || "尚无摘要，可查看完整内容。")}</p>
-        <div>${esc(selected.kind)} · ${selected.sourceTotal} 条来源 · ${selected.degree} 条关联</div>
-      </article>
-      <div class="al-list-heading"><h3>与其他知识的联系</h3><span>本页 ${neighborCount} / 共 ${selected.degree} 条</span>
-        ${selected.within && selected.degree > neighborCount ? '<button type="button" data-expand class="al-link">展开全部关联</button>' : ""}
+      <div class="al-list-heading"><h3>直接关联</h3>
+        <span>本页 ${direct.size} / 共 ${selected.degree} 条${selected.withinDegree<selected.degree?"　·　范围内 "+selected.withinDegree+" 条":""}</span>
+        ${expand ? '<button type="button" data-expand class="al-link">展开全部关联</button>' : ""}
       </div>
-      <p class="al-relation-note">关系名称来自知识库记录，选择条目可查看内容和来源。</p>
-      <div class="al-relation-list">${relations.map(link => {
-        const incoming = link.to === selected.id;
-        const neighbor = lookup.get(incoming ? link.from : link.to);
-        const left = incoming ? caption(neighbor) : caption(selected);
-        const right = incoming ? caption(selected) : caption(neighbor);
-        return `<button type="button" class="al-relation-row" data-item="${esc(neighbor.id)}">
-          <span class="al-relation-sentence"><span>${esc(left)}</span><b>${esc(link.label)} ${icon("arrow")}</b><span>${esc(right)}</span></span>
-          <span class="al-row-summary">${esc(neighbor.summary || "打开查看这条知识")}</span>
-          <span class="al-row-meta">${esc(neighbor.kind)}<span>${neighbor.sourceTotal} 条来源</span><span>查看关联 ${icon("next")}</span></span>
-        </button>`;
-      }).join("") || `<div class="al-relations-empty">${selected.degree ? "关联条目在当前页以外，请展开全部关联。" : "这条知识还没有已记录的关联。可从右侧查看来源，或交给知识管家继续核对。"}</div>`}</div>
+      <div class="al-tree">
+        <article class="al-relation-subject">
+          <span>${esc(selected.kind)}</span><h2>${esc(selected.title)}</h2>
+          ${selected.parent ? `<p class="al-row-parent">所属资料 · ${esc(selected.parent.title)}</p>` : ""}
+          <a href="#flow">${icon("trace")} ${selected.sourceTotal ? selected.sourceTotal+" 条原话":"核对来源"} ${icon("arrow")}</a>
+        </article>
+        <div class="al-branches">${[...groups.values()].map(({incoming,label,rows})=>`
+          <section class="al-branch">
+            <div class="al-predicate" data-incoming="${incoming}">
+              <span>${incoming?icon("back"):""}${esc(label)}${incoming?"":icon("arrow")}</span>
+              <small>${rows.length} 条</small></div>
+            <div class="al-relation-list">${rows.map(item=>row(item,{incoming,label})).join("")}</div>
+          </section>`).join("") || `<div class="al-relations-empty">${selected.degree ?
+          (expand ? "本页没有对应条目，展开后可逐页查看。" : "关联条目未在当前页展示。") :
+          "暂无直接关系记录。"}</div>`}</div>
+      </div>
+      <p class="al-relation-note">${groups.size?"沿箭头方向读，两端是知识，中间是关系。":""}同主题或引用同一条原话都不会自动连线。</p>
+      ${shared.length || topics.length ? `<section class="al-same-topic">
+        <div class="al-list-heading"><h3>所属主题</h3><span>点主题查看全部条目</span></div>
+        <div class="al-assigned">${topics.map(t=>`<button type="button" class="al-chip" data-tone="${esc(t.id)}" data-topic="${esc(t.id)}">${esc(t.name)} ${icon("next")}</button>`).join("")}</div>
+        ${shared.length?`<p>同主题、无直接连线 · 本页 ${shared.length} 条</p><div class="al-relation-list">${shared.map(item=>row(item)).join("")}</div>`:""}
+      </section>`:""}
     </div>`;
     el.querySelector("select").onchange = event => choose(event.target.value);
     el.onclick = event => {
       const button = event.target.closest("button");
       if (button?.hasAttribute("data-item")) choose(button.dataset.item);
       if (button?.hasAttribute("data-expand")) focus(selected.oid);
+      if (button?.hasAttribute("data-topic")) {
+        setFilter(button.dataset.topic);
+        location.hash="topics";
+      }
     };
     return () => { el.onclick = null; };
   }

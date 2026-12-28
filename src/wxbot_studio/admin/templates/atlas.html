@@ -66,26 +66,30 @@
   </div>
   {% if live %}
   <section class="al-panel" aria-label="地图范围">
-    <div class="al-controls">
+    <button type="button" id="al-switch" hidden aria-controls="al-controls" aria-expanded="false">
+      <span></span>切换范围 {{ icon("down") }}
+    </button>
+    <div class="al-controls" id="al-controls">
       <label>账号与群<select id="al-group" disabled></select></label>
       <label>整理范围<select id="al-view" disabled></select></label>
       <div id="al-phases" role="group" aria-label="对照范围"></div>
-      <div class="al-shortcuts">
-        <button id="al-latest" type="button" class="al-link" hidden>查看最近整理结果</button>
-        <a id="al-task" class="al-link" hidden>查看整理任务</a>
-        <button id="al-refresh" type="button" class="al-link">刷新</button>
-      </div>
+    </div>
+    <div class="al-shortcuts">
+      <button id="al-latest" type="button" class="al-link" hidden>最近整理</button>
+      <a id="al-task" class="al-link" hidden>查看任务</a>
+      <button id="al-refresh" type="button" class="al-link">刷新</button>
     </div>
     <p id="al-note" hidden></p>
   </section>
-  <section id="al-coverage" class="al-coverage" aria-label="本群分类草案覆盖">
-    <div><h2>本群试分进度</h2><p id="al-coverage-status" role="status">正在核对访问范围…</p>
-      <p class="al-coverage-note">仅统计当前版本的试分结果，正式发布需另行审核。</p></div>
-    <div class="al-coverage-actions"><a id="al-coverage-govern" class="al-link">查看整理任务</a>
+  <details id="al-coverage" class="al-coverage" aria-label="本群分类草案覆盖">
+    <summary>本群试分进度 <span id="al-coverage-status" role="status">正在核对访问范围…</span></summary>
+    <div class="al-coverage-actions"><span>仅统计当前版本的试分结果，正式发布需另行审核。</span>
+      <a id="al-coverage-govern" class="al-link">查看整理任务</a>
       <button id="al-coverage-refresh" type="button" class="al-link" disabled>更新进度</button></div>
-  </section>
+  </details>
   <div id="al-window" hidden>
-    <div><span id="al-range"></span><button id="al-reset" class="al-link" hidden>退出聚焦</button></div>
+    <div><span id="al-range"></span><div id="al-lenses" role="group" aria-label="筛选知识关系和来源"></div>
+      <button id="al-reset" class="al-link" hidden>退出聚焦</button></div>
     <div id="al-pager">
       <button id="al-prev" disabled aria-label="上一页">{{ icon('back') }}</button>
       <span id="al-page"></span>

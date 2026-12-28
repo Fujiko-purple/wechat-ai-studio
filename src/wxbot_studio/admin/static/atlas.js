@@ -16,8 +16,10 @@
   const compact = matchMedia("(max-width:1039px)");
   function summary() {
     if (!live) return `${topics.length} 个主题<span>·</span>${items.length} 条知识<span>·</span>${links.length} 条关系`;
-    if (snapshot?.focus) return `关联范围<span>·</span>${snapshot.focus.neighbors} 条关联知识`;
-    return `${snapshot?.total || 0} 条知识<span>·</span>${snapshot?.catalog?.filter(t=>t.count && t.id!=="unclassified").length || 0} 个主题`;
+    if (snapshot?.focus) return `共 ${snapshot.focus.neighbors} 条关联知识`;
+    const pairs=snapshot?.structure?.pairs;
+    return `${snapshot?.total || 0} 条知识<span>·</span>${snapshot?.catalog?.filter(t=>t.count && t.id!=="unclassified").length || 0} 个主题`+
+      (pairs!=null?`<span>·</span>范围内 ${pairs} 对直接关联`:"");
   }
   function nearby(item) {
     return links.filter(l=>l.from===item.id || l.to===item.id).map(l=>({
@@ -33,6 +35,7 @@
   }
   function themeLabel(key) {
     const t=theme(key);
+    if (live && !snapshot.catalog?.some(row=>row.id===key)) return `<span class="tag" data-tone="${esc(key)}">${esc(t.name)}</span>`;
     return `<button class="tag" data-topic="${esc(key)}" data-tone="${esc(key)}">${icon(t.icon)}${esc(t.name)}</button>`;
   }
   function details() {
@@ -56,7 +59,7 @@
         <p class="sum">${esc(item.summary || "尚无摘要")}</p>
         ${live ? `<div class="al-actions"><a href="${esc(item.href)}">查看完整内容 ${icon("arrow")}</a><a href="/govern?${esc(new URLSearchParams({...snapshot.scope,object:item.oid}))}">交给知识管家 ${icon("arrow")}</a></div>` : ""}
         <div class="tags" aria-label="所属主题">${item.topics.map(themeLabel).join("")}</div>
-        <div class="block">
+        <div class="block"${live && mode()==="map"?" hidden":""}>
           <h3>${live?"关联的知识":"直接关联"} <small>${live ? `本页 ${neighborCount} / 共 ${item.degree} 条` : edges.length}</small></h3>
           ${live && item.within && !live.focused() && item.degree>neighborCount?`<button type="button" data-focus class="al-link">查看可见的 ${item.degree} 条关联</button>`:""}
           ${edges.map(l=>`<button class="link-row" data-choose="${l.target.id}" data-tone="${l.target.topics[0]}">
@@ -72,7 +75,8 @@
             <div><b>${esc(s.by)}</b><span>${esc(s.date)}</span><span class="${s.state==="已更正"?"old":""}">${esc(s.state)}</span></div>
             <p>${esc(s.text)}</p></div>`).join("")}
         </div>
-        <a class="open-flow" href="#flow">${icon("trace")}查看整理脉络 ${icon("arrow")}</a>
+        ${live && mode()==="topics" ? `<a class="open-flow" href="#map">${icon("constellation")}查看知识关联 ${icon("arrow")}</a>`:""}
+        <a class="open-flow" href="#flow">${icon("trace")}${live?"查看来源依据":"查看整理脉络"} ${icon("arrow")}</a>
       </div>`;
     colorize($("detail"));
     $("detail").scrollTop=0;
@@ -102,7 +106,7 @@
     if (live) {
       const active = live.focused() === selected.oid;
       $("isolate").setAttribute("aria-pressed",String(active));
-      $("isolate").disabled = !active && (!selected.degree || !selected.within);
+      $("isolate").hidden = name!=="map" || (!active && (!selected.within || !selected.degree || selected.degree>nearby(selected).length));
       $("isolate").textContent = active?"退出聚焦":"聚焦直接关联";
     } else $("isolate").setAttribute("aria-pressed",String(isolated));
     $("detail").hidden=flow;
@@ -111,18 +115,24 @@
     const draw=$("drawing");
     draw.replaceChildren();
     const renderMode={map:window.renderAtlasMap,topics:window.renderAtlasTopics,flow:window.renderAtlasFlow}[name];
-    cleanup=renderMode(draw, {topics,items,links,filter,selected,isolated,esc,icon,choose,setFilter,layout,live:!!live,draft:snapshot?.draft,snapshot,focus:live?.focus}) || null;
+    cleanup=renderMode(draw, {topics,items,links,filter,selected,isolated,esc,icon,choose,setFilter,layout,
+      live:!!live,draft:snapshot?.draft,snapshot,focus:live?.focus, jump:(id,name)=>{
+        if(!entry(id)) return;
+        selected=entry(id);
+        location.hash=name;
+      }}) || null;
+    if(live) colorize(draw);
     $("notice").textContent=[filter?theme(filter).name:"全部主题",selected.title,selected.summary].join("，");
   }
   function choose(id) {
     if(!entry(id)) return;
     const keyboard=document.activeElement?.matches(":focus-visible");
     selected=entry(id);
-    if(filter && !selected.topics.includes(filter)) filter="";
+    if(!live && filter && !selected.topics.includes(filter)) filter="";
     closeSearch();
     if(!live) $("atlas-search").value="";
     render();
-    if(compact.matches && mode()!=="flow") {
+    if(compact.matches && mode()!=="flow" && !(live && mode()==="map")) {
       $("detail").classList.add("expanded");
       $("mini-info").setAttribute("aria-expanded","true");
     }
@@ -197,7 +207,12 @@
       entries[(entries.indexOf(e.target)+(e.key==="ArrowDown"?1:-1)+entries.length)%entries.length].focus();
     }
   });
-  window.addEventListener("hashchange",()=>{ isolated=false; render(); window.scrollTo(0,0); });
+  window.addEventListener("hashchange",()=>{
+    isolated=false;
+    render();
+    if (live && compact.matches && selected) $("stage").scrollIntoView({block:"start"});
+    else window.scrollTo(0,0);
+  });
   compact.addEventListener("change",render);
   if (!live) return render();
   live.start((data,changed)=>{

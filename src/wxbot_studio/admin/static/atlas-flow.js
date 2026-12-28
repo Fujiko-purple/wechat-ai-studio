@@ -23,8 +23,9 @@
     }
     const uid = "af" + (++serial);
     const sources = item.sources || [];
-    const destinations = item.topics.map(key=>topics.find(t=>t.id===key)).filter(Boolean);
-    const pool = items.filter(row=>!filter || row.topics.includes(filter));
+    const destinations = item.topics.map(key=>topics.find(t=>t.id===key))
+      .filter(t=>t && (!ctx.live || (t.id!=="unclassified" && ctx.snapshot.catalog.some(entry=>entry.id===t.id))));
+    const pool = ctx.live ? items : items.filter(row=>!filter || row.topics.includes(filter));
     const at = pool.findIndex(row=>row.id===item.id);
     const focusState = item.status==="待核实" ? "待核实" : "确认";
     const sourceLabel = item.sourceTotal>sources.length ? `最近 ${sources.length} / 共 ${item.sourceTotal} 条` : sources.length+" 条";

@@ -18,7 +18,24 @@
   let selection = params.has("batch")?{batch:params.get("batch")}:params.has("run") || params.has("class")
     ? {run:params.get("run"),class:/^\d+$/.test(params.get("class") || "") ? Number(params.get("class")) : -1}
     : {key:params.get("view") || ""};
-  let phase = "current", page = 1, focus = null, topic = "";
+  let phase = "current", page = 1, focus = null, topic = "", lens = "all", returnPage = 1;
+  const lenses={all:"全部",linked:"有直接关联",overlap:"跨主题",sourced:"有原话",missing:"缺原话"};
+  function showLenses(snapshot) {
+    const row=$("lenses");
+    row.replaceChildren();
+    row.hidden=!!focus || !snapshot.structure;
+    if(row.hidden) return;
+    for (const [key,label] of Object.entries(lenses)) {
+      const button=document.createElement("button");
+      const count=snapshot.structure.counts[key];
+      button.type="button";
+      button.dataset.lens=key;
+      button.textContent=label+" "+count;
+      button.setAttribute("aria-pressed", String(key===lens));
+      button.disabled=!count && key!==lens;
+      row.append(button);
+    }
+  }
   const scopeKey = g => g.account + "/" + g.room;
   const isDraft = () => Object.hasOwn(selection,"run") || Object.hasOwn(selection,"batch");
 
@@ -71,9 +88,14 @@
     $("window").hidden = by("layout").hidden = true;
     $("latest").hidden = true;
     $("task").hidden = true;
+    $("switch").hidden = true;
+    $("switch").querySelector("span").textContent = "";
+    $("switch").setAttribute("aria-expanded","false");
     $("note").hidden = true;
     $("note").textContent = "";
     $("phases").replaceChildren();
+    $("lenses").replaceChildren();
+    $("range").textContent="";
     $("state").textContent = message;
     $("state").hidden = false;
     by("stats").replaceChildren();
@@ -100,6 +122,10 @@
       ++coverageSerial;
       $("coverage").hidden = true;
       $("coverage-status").textContent = "";
+      $("coverage-govern").removeAttribute("href");
+      $("task").removeAttribute("href");
+      by("atlas-return").href="/views";
+      draftGroups = [];
       views = [];
       search.value = "";
     }
@@ -130,6 +156,9 @@
     $("view").disabled = !options.length;
     if (!isDraft() && !selection.key && views.length) selection.key = views[0].key;
     $("view").value = value||selection.key||"";
+    $("switch").hidden = !options.length;
+    $("switch").querySelector("span").textContent = $("group").selectedOptions[0].textContent+
+      " · "+($("view").selectedOptions[0]?.textContent || "");
     const scope={account:group.account,room:group.room};
     const ref=selection.batch?{ideas:1,focus:selection.batch}:isDraft()?selection:{view:selection.key||""};
     by("atlas-return").href="/views?"+new URLSearchParams({...scope,...ref});
@@ -141,6 +170,7 @@
   function resetNavigation() {
     page = 1;
     phase = "current";
+    lens = "all";
     focus = null;
     topic = "";
     search.value = "";
@@ -152,13 +182,17 @@
   function comparison(snapshot) {
     $("phases").replaceChildren();
     const notes = [];
+    const trial=draftGroups.find(g=>g.id===selection.batch)?.discovery;
     if(snapshot.batch) {
-      notes.push("本次试分共 "+snapshot.batch.themes+" 个主题，"+snapshot.batch.overlap+" 条知识有多个归属。标签只表示试分结果，连线只显示原库已有关系。");
+      if(trial) {
+        const missing=trial.total-trial.assigned;
+        notes.push(`本次核对 ${trial.total} 条，${trial.assigned} 条有共同归属，${missing} 条未归入草案。${trial.disagree} 条有分歧，可能保留部分归属。`);
+      } else notes.push(`本次整理 ${snapshot.batch.themes} 个主题，${snapshot.batch.overlap} 条跨主题。`);
     }
     if (snapshot.draft) {
       const selected=$("view").selectedOptions[0];
       if(selected?.textContent==="管家建议 · 尚未保存") selected.textContent="草案 · "+snapshot.name;
-      notes.push("这是管家提出的草案预览，不会修改已保存的视图。");
+      notes.push("主题为草案，直接关系来自现有记录。");
     }
     if (snapshot.comparison) {
       const labels = {current:snapshot.draft?"拟归入":"当前",before:"重组前",added:"新增",removed:"移出",kept:"保留"};
@@ -177,7 +211,10 @@
     }
     if (snapshot.comparison && phase==="added") notes.push("新增指新纳入本视图，不代表新建了知识。");
     if (snapshot.relationLimit) notes.push("仅统计前 "+snapshot.relationLimit+" 条关联。");
-    if (focus) notes.push("已展开当前账号和群可见的直接关联，范围外条目不计入视图数量。");
+    if (focus) {
+      const {within,neighbors}=snapshot.focus;
+      notes.push("筛选范围内 "+within+" 条，范围外 "+(neighbors-within)+" 条。范围外条目不计入视图。");
+    }
     if (snapshot.otherThemes) notes.push("只标注前 8 个其他视图，可在上方切换查看。");
     $("note").hidden = !notes.length;
     $("note").textContent = notes.join(" ");
@@ -205,17 +242,18 @@
         }
         chooseView();
       }
-      const snapshot = await read("views/map",{...scope,...selection,phase,page,query:search.value.trim(),focus,topic});
+      const snapshot = await read("views/map",{...scope,...selection,phase,page,query:search.value.trim(),focus,topic,lens});
       if (id !== serial) return;
       if (snapshot.empty) return clear("暂无已启用的视图，请回到知识库新建或恢复一个视图。");
       chooseView();
       comparison(snapshot);
       data = snapshot;
       page = data.page;
+      showLenses(data);
       if (!data.items.length) {
         paint(null);
         by("layout").hidden = true;
-        $("window").hidden = !(topic || search.value.trim());
+        $("window").hidden = !(topic || lens!=="all" || search.value.trim());
         $("pager").hidden = true;
         $("reset").hidden = false;
         $("reset").textContent = "清除筛选";
@@ -229,9 +267,9 @@
       $("window").hidden = by("layout").hidden = false;
       $("state").hidden = true;
       $("range").textContent = focus ? "「"+data.items[0].title+"」的直接关联 · 共 "+data.items[0].degree+" 条" :
-        "共 "+data.total+" 条知识　·　本页展示 "+data.items.length+" 条";
-      $("reset").hidden = !focus && !topic;
-      $("reset").textContent = focus ? "返回知识列表" : "查看全部主题";
+        (data.structure ? "" : "共 "+data.total+" 条知识　·　本页展示 "+data.items.length+" 条");
+      $("reset").hidden = !focus && !topic && lens==="all" && !search.value.trim();
+      $("reset").textContent = focus ? "返回原范围" : "清除筛选";
       $("page").textContent = page+" / "+data.pages;
       $("prev").disabled = page===1;
       $("next").disabled = page===data.pages;
@@ -245,7 +283,7 @@
     } catch (err) {
       if (id!==serial) return;
       if (changed && err.status===404 && (focus || topic)) {
-        focus = null; topic = ""; page = 1;
+        focus = null; topic = ""; page = 1; lens = "all";
         return load(true);
       }
       fail(err);
@@ -283,6 +321,10 @@
   window.atlasLive = {
     start(render) {
       paint = render;
+      $("switch").onclick=()=>{
+        const expanded=$("switch").getAttribute("aria-expanded")==="true";
+        $("switch").setAttribute("aria-expanded",String(!expanded));
+      };
       window.addEventListener("pageshow",event=>{if(event.persisted && group) loadCoverage();});
       $("group").onchange = ()=>{
         clear("正在核对访问范围…");
@@ -298,6 +340,7 @@
       };
       $("view").onchange = ()=>{
         const value=$("view").value;
+        $("switch").setAttribute("aria-expanded","false");
         const parts=value.split("/");
         selection = parts[0]==="batch" ? {batch:parts[1]} : parts[0]==="draft" ? {run:parts[1],class:Number(parts[2])}:{key:value};
         resetNavigation();
@@ -307,6 +350,7 @@
       $("latest").onclick = ()=>{
         const latest = draftGroups.find(g=>!g.unavailable && g.cards.length);
         if (!latest) return;
+        $("switch").setAttribute("aria-expanded","false");
         selection = latest.cards.length > 1 ? {batch:latest.id} : {run:latest.id,class:latest.cards[0].number};
         resetNavigation();
         chooseView();
@@ -318,6 +362,7 @@
         const option = event.target.closest("[data-phase]");
         if (!option) return;
         phase = option.dataset.phase;
+        lens = "all";
         focus = null;
         topic = "";
         page = 1;
@@ -325,7 +370,22 @@
       };
       $("prev").onclick = ()=>{if (data && page>1) {page--; load();}};
       $("next").onclick = ()=>{if (data && page<data.pages) {page++; load();}};
-      $("reset").onclick = ()=>{focus=null; topic=""; search.value=""; page=1; load();};
+      $("reset").onclick = ()=>{
+        if (focus) {
+          focus=null;
+          page=returnPage;
+        }
+        else { topic=""; lens="all"; search.value=""; page=1; }
+        load();
+      };
+      $("lenses").onclick=event=>{
+        const key=event.target.closest("[data-lens]")?.dataset.lens;
+        if(!key || key===lens) return;
+        lens=key;
+        page=1;
+        focus=null;
+        load();
+      };
       search.oninput = event=>{
         if (event.isComposing) return;
         ++serial;
@@ -341,8 +401,9 @@
       start();
     },
     focus(id) {
+      if(!focus) returnPage=page;
       focus = id === focus ? null : id;
-      page = 1;
+      page = focus ? 1 : returnPage;
       load();
     },
     focused: () => focus,
