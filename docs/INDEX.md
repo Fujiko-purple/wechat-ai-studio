@@ -1,9 +1,12 @@
 # 工程地图
 
+日常使用先看[管理台入口](design/compact-console.md)、[分类与视图](contracts/manual-governance.md)和[知识库工作区验证](reports/knowledge-workspace.md)。
+
 从[自己的群存档](../README.md)进入，已有资料可直接使用[离线治理](runbooks/private-runtime.md)。开发接续先读[当前状态](STATUS.md)、[后续路线](ROADMAP.md)与[公开开发迁移报告](reports/public-development-migration.md)。本仓库是唯一主力源码仓库。早期设计中的端口、运行规模与计划不代表当前部署。
 
 - [架构总览](architecture/01-overview.md) · [知识对象](architecture/02-ontology-model.md) · [检索与上下文](architecture/03-retrieval-and-compiler.md)
 - [治理 Agent](architecture/04-curator-agent.md) · [人工治理](contracts/manual-governance.md) · [治理契约](contracts/governance.md)
+- [管家选模型与临时说明](adr/ADR-037-governance-model-selection.md) · [配置模型和档位](design/assistant-settings-usability.md)
 - [完整阅读与来源分页](contracts/governance-reading.md) · [执行过程界面](design/governance-reading-timeline.md)
 - [管家多轮调用决策](adr/ADR-036-governance-tool-protocol.md) · [纠错与模型用量回归](reports/curator-reliability.md)
 - [重组试查规模与写锁实测](reports/reorg-trial-cost.md)
