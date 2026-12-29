@@ -1,0 +1,14 @@
+#gov-model-services{container:profiles / inline-size;max-width:1140px;margin:0 auto;min-width:0}
+#gov-model-services>header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:18px 0}
+#gov-model-services h2{font-size:21px;margin:0}
+#gov-model-services p{font-size:14px;margin:5px 0 0;color:var(--secondary);overflow-wrap:anywhere}
+#gm-providers .model-vendor{background:white;padding:16px;border:1px solid var(--line);border-radius:12px}
+#gm-providers .model-tools{margin-bottom:0}
+#gm-providers .service-summary li{flex-wrap:wrap;gap:5px 10px}
+#gm-providers .service-summary b{margin-right:auto;overflow-wrap:anywhere}
+#settings-dialog[aria-busy=true]{pointer-events:none;opacity:.8}
+@container profiles (max-width:480px){
+  #gm-providers .model-vendor{padding:12px}
+  #gm-providers .service-summary li{display:flex;align-items:baseline}
+  #gm-providers .service-summary b{flex-basis:100%}
+}

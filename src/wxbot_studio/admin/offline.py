@@ -115,8 +115,27 @@ _LOCAL = {
 }
 
 
+def model_management(request: Request) -> bool:
+    """Only an explicit local opt-in, never a second settings route in normal mode."""
+    state = request.app.state
+    if not state.offline_govern or state.cfg.get("admin.manage_govern_models") is not True:
+        return False
+    try:
+        check_bind(state.policy.bind_host)
+        return bool(request.client and ip_address(request.client.host).is_loopback)
+    except (AdminSecurityError, ValueError):
+        return False
+
+
 async def guard(request: Request) -> None:
     route = request.scope["route"].path
+    if route in {"/govern", "/govern/models", "/api/govern-models/{action}"} and model_management(request):
+        request.state.manage_govern_models = True
+        if request.method == "GET" and route == "/govern/models":
+            return
+        if (request.method == "POST" and route == "/api/govern-models/{action}"
+                and request.path_params.get("action") in {"list", "save", "models"}):
+            return
     if request.app.state.cfg.get("admin.browse_media") is True:
         if request.method in {"GET", "HEAD"} and route == "/media":
             return

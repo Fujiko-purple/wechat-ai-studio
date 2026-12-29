@@ -48,6 +48,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Callable, Mapping
 from urllib.parse import urlsplit
 
+from ..core.logging import public_text
 from .streaming import SSEParser
 
 from .types import (
@@ -860,6 +861,51 @@ def _augment_stream_error(
 
 
 
+class _GovernanceMetadata:
+    """Per-attempt, bounded collector. Never retain ordinary content or provider payloads."""
+
+    def __init__(self):
+        self.parts = {"reasoning_summary": [], "reasoning_content": []}
+        self.lengths = dict.fromkeys(self.parts, 0)
+
+    def add(self, choices, *, streamed=False):
+        if len(choices) != 1 or choices[0].get("index", 0) != 0:
+            self.parts.clear()
+            return
+        choice = choices[0]
+        message = choice.get("delta") if streamed else choice.get("message")
+        if streamed and message is None:
+            message = choice.get("message")
+        if not isinstance(message, Mapping):
+            return
+        if message.get("role", "assistant") != "assistant":
+            self.parts.clear()
+            return
+        for name in tuple(self.parts):
+            text = message.get(name)
+            if text is None or text == "":
+                continue
+            if not isinstance(text, str) or self.lengths[name] + len(text) > 64_000:
+                # Never deliver a partial field, even when an invalid fragment arrives last.
+                del self.parts[name]
+                continue
+            self.parts[name].append(text)
+            self.lengths[name] += len(text)
+
+    def publish(self, callback, key):
+        message = {}
+        for name, parts in self.parts.items():
+            text = "".join(parts)
+            if text.strip():
+                message[name] = public_text(text, (key,))
+        if message:
+            try:
+                callback({"choices": [{"message": {"role": "assistant", **message}}]})
+            except Exception:
+                # Optional display failures must not repeat a paid model request.
+                return
+
+
 class OpenAICompatClient:
     """OpenAI 兼容 /chat/completions 客户端。
 
@@ -939,9 +985,24 @@ class OpenAICompatClient:
         """
         spec = request.spec
         self._verify(spec)
-        if resolve_streaming(request):
-            return self._complete_stream(request)
-        return self._complete_json(request)
+        stream = resolve_streaming(request)
+        callback = getattr(request, "on_governance_metadata", None)
+        if request.purpose != "curator" or not callable(callback):
+            return self._complete_stream(request) if stream else self._complete_json(request)
+        notes = _GovernanceMetadata()
+        key = resolve_api_key(spec, env=self._env)[0]
+        try:
+            result = self._complete_stream(request, notes=notes) if stream else self._complete_json(request)
+        except LLMError as exc:
+            # Do not allow an upstream error body or malformed chunk into a governance trace.
+            detail = dict(exc.detail) if isinstance(exc.detail, Mapping) else {}
+            detail.pop("body", None)
+            raise type(exc)("治理模型请求未完成。", provider=spec.name, detail=detail) from None
+        if result.finish_reason == "stop" and not (request.cancel and request.cancel.is_cancelled()):
+            if not result.streamed:
+                notes.add(result.raw["choices"])
+            notes.publish(callback, key)
+        return replace(result, raw={}, usage=replace(result.usage, raw={}))
 
     def _complete_json(self, request: CompletionRequest) -> CompletionResult:
         import httpx
@@ -997,7 +1058,7 @@ class OpenAICompatClient:
             ) from exc
         return parse_completion(body, spec=spec, latency_ms=latency_ms)
 
-    def _complete_stream(self, request: CompletionRequest) -> CompletionResult:
+    def _complete_stream(self, request: CompletionRequest, *, notes=None) -> CompletionResult:
         spec = request.spec
         cancel = request.cancel
         timeouts = resolve_timeouts(request)
@@ -1309,6 +1370,8 @@ class OpenAICompatClient:
                                     "bad_chunk_shape", partial_usage=True,
                                 )
                             if isinstance(delta, Mapping):
+                                if notes is not None:
+                                    notes.add(choices, streamed=True)
                                 piece = _delta_text(delta.get("content"))
                                 if piece:
                                     state.parts.append(piece)

@@ -366,7 +366,9 @@ def _probe_capabilities(cfg, path, body):
     return dict(view=_safe_status_view(raw), recorded=True)
 
 
-def dispatch(cfg, action, body):
+def dispatch(cfg, action, body, *, governance_scope=None):
+    if governance_scope is not None and action not in {"save", "models"}:
+        raise StudioError("不支持这项管理操作。", 403)
     if (
         action not in INPUTS
         or set(body) != INPUTS[action]
@@ -384,7 +386,17 @@ def dispatch(cfg, action, body):
         return _probe_capabilities(cfg, path, body)
     with open_readonly(path) as world:
         world.execute("BEGIN")
-        owner = worklog.identity(world, account)
+        if governance_scope is None:
+            owner = worklog.identity(world, account)
+        else:
+            # Check the selected room in the same snapshot used to resolve the owner.
+            room, expected_owner, expected_binding = governance_scope
+            try:
+                owner, binding = worklog.identity(world, account, room)
+            except ValueError:
+                raise StudioError("请重新选择已授权的账号和群。", 403) from None
+            if (owner, binding) != (expected_owner, expected_binding):
+                raise StudioError("账号或群已变化，请重新选择。", 403)
         if action == "save":
             with worklog.open_work(path, write=True) as conn:
                 version = catalog.save(
@@ -401,6 +413,8 @@ def dispatch(cfg, action, body):
         with worklog.open_work(path) as conn:
             combined = catalog.overlay(cfg, conn, owner, decrypt={name})
         registry = {s["name"]: s["version"] for s in combined.get("llm.managed", [])}
+        if governance_scope is not None and (combined is cfg or name not in registry):
+            raise StudioError("请选择当前账号已登记的服务。", 403)
         if registry.get(name, 0) != body["version"]:
             raise worklog.Conflict("服务已变更，请刷新后重新核对。")
         entries = preferences.providers(combined)
@@ -427,9 +441,12 @@ def dispatch(cfg, action, body):
     )
     with events.bind(account=account):
         if action == "models":
-            models = catalog.discover(spec)
-            return dict(
-                models=[m for m in models if routing.model_id(m, credentials(combined))]
-            )
+            limits = []
+            models = catalog.discover(spec, limits=limits)
+            keys = credentials(combined)
+            result = dict(models=[routing.model_id(m, keys) for m in models])
+            if limits:
+                result["limits"] = limits
+            return result
         catalog.verify_destination(spec.base_url)
         return _test(path, owner, uid, spec, selected)

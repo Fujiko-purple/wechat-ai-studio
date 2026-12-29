@@ -10,17 +10,20 @@ import socket
 from urllib.parse import urlsplit
 import httpx
 
-from .routing import model_id
+from .routing import EFFORTS, model_id
 from .types import ProviderSpec
 from .providers import resolve_api_key
 from ..core.config import deep_merge
-from ..core.logging import public_text, credentials
+from ..core.logging import public_text, credentials, redact_contacts
 from ..storage import local_secrets, worklog
 
 LOCAL = "http://127.0.0.1:7863/v1"
 TEST_MODEL = "cn:deepseek-v4.1-flash"
 BLOCKED_PORTS = {8789, 8799, 8889, 8891, 8892, 8897, 8899, 30001}
 MAX_LIST = 1500
+MAX_PROFILES = 128
+MAX_EFFORTS = 16
+_RESERVED = {"__proto__", "prototype", "constructor"}
 
 
 class CatalogError(ValueError):
@@ -99,26 +102,46 @@ def verify_destination(url):
     resolve_destination(url)
 
 
-def parse_models(payload, keys=()):
+def _model_limits(record):
+    """Use only explicit integer declarations. Ignore contradictory or ambiguous limits."""
+    limits = {}
+    for name, aliases, low, high in (
+        ("window", ("context_window", "context_length"), 256, 10_000_000),
+        ("output", ("max_output_tokens",), 1, 9_999_999),
+    ):
+        values = [record[key] for key in aliases if key in record]
+        if values and all(type(v) is int and v == values[0] and low <= v <= high for v in values):
+            limits[name] = values[0]
+    if limits.get("output", 0) >= limits.get("window", 10_000_000):
+        return {}
+    return limits
+
+
+def parse_models(payload, keys=(), *, limits=None):
     records = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(records, list):
         raise CatalogError("接口没有返回兼容的模型列表，可手动输入模型 ID。")
-    names = []
+    names = {}
     for record in records:
         try:
             key = model_id(record.get("id") if isinstance(record, dict) else None, keys)
-            if key not in names:
-                names.append(key)
+            if key in _RESERVED:
+                continue
+            metadata = _model_limits(record) if limits is not None else {}
+            if names.setdefault(key, metadata) != metadata:
+                names[key] = {}
         except ValueError:
             continue
         if len(names) >= MAX_LIST:
             break
     if not names:
         raise CatalogError("未读到可选的模型 ID，可以手动添加。")
-    return names
+    if limits is not None:
+        limits.extend(dict(id=key, **fields) for key, fields in names.items() if fields)
+    return list(names)
 
 
-def discover(spec, *, transport=None):
+def discover(spec, *, transport=None, limits=None):
     base = endpoint(spec.base_url)
     verify_destination(base)
     key, _source = resolve_api_key(spec)
@@ -139,7 +162,7 @@ def discover(spec, *, transport=None):
                     if len(content) + len(part) > 4 * 1024**2:
                         raise CatalogError("模型列表过大，请手动添加。")
                     content.extend(part)
-        return parse_models(json.loads(content), (key,) if key else ())
+        return parse_models(json.loads(content), (key,) if key else (), limits=limits)
     except (
         UnicodeError,
         json.JSONDecodeError,
@@ -209,9 +232,63 @@ def binding(owner, kind, name, base):
     return worklog.digest(["studio-service-1", owner, kind, name, base])
 
 
+def profiles(cfg, name):
+    """Validated local metadata from overlay, never an upstream request field."""
+    return next((s.get("profiles", []) for s in cfg.get("llm.managed", []) if s["name"] == name), [])
+
+
+def _limits(row):
+    if (type(row["window"]) is not int or not 256 <= row["window"] <= 10_000_000
+            or type(row["output"]) is not int or not 1 <= row["output"] < row["window"]):
+        raise CatalogError("窗口必须为 256 到 10,000,000 的整数，最大输出必须为小于窗口的正整数。")
+
+
+def _label(text, limit, keys):
+    if (not isinstance(text, str) or not 1 <= len(text) <= limit or text != text.strip()
+            or not re.fullmatch(r"[\w .+:@/()（）\[\]：·-]+", text) or text in _RESERVED
+            or "://" in text or public_text(text, keys) != text or redact_contacts(text) != text):
+        raise CatalogError(f"请填写 1 到 {limit} 字的显示名称，不含地址、凭据或特殊控制符。")
+    return text
+
+
+def _profiles(rows, keys):
+    if not isinstance(rows, list) or len(rows) > MAX_PROFILES:
+        raise CatalogError(f"每个服务最多登记 {MAX_PROFILES} 个模型。")
+    by_id = {}
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"id", "label", "window", "output", "inputs", "efforts"}:
+            raise CatalogError("模型资料字段不完整或包含不支持的参数。")
+        key = model_id(row["id"], keys)
+        if key in _RESERVED or key in by_id or redact_contacts(key) != key:
+            raise CatalogError("模型 ID 不可重复或包含保留名称和联系方式。")
+        _label(row["label"], 80, keys)
+        _limits(row)
+        if row["inputs"] not in (["text"], ["text", "image"]):
+            raise CatalogError("模型输入应为文本或文本和图片。")
+        steps = row["efforts"]
+        if not isinstance(steps, list) or len(steps) > MAX_EFFORTS:
+            raise CatalogError(f"每个模型最多登记 {MAX_EFFORTS} 个推理档位。")
+        names, values = set(), set()
+        for step in steps:
+            if not isinstance(step, dict) or set(step) != {"label", "value"}:
+                raise CatalogError("每个推理档位只能指定名称和发送值。")
+            label = _label(step["label"], 32, keys)
+            value = step["value"]
+            if (not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", value)
+                    or value in _RESERVED or value in ("default", "off")
+                    or public_text(value, keys) != value or redact_contacts(value) != value):
+                raise CatalogError("推理值请以小写字母开头，限 32 位小写字母、数字、短横线或下划线，避开保留值。")
+            if label in names or value in values:
+                raise CatalogError("同一模型的推理档位名称和发送值不能重复。")
+            names.add(label)
+            values.add(value)
+        by_id[key] = row
+    return by_id
+
+
 def values(cfg, body):
     """Public parameters, intentionally separate from credentials."""
-    if not isinstance(body, dict) or set(body) != {
+    if not isinstance(body, dict) or set(body) - {"profiles"} != {
         "address",
         "model",
         "timeout",
@@ -224,16 +301,13 @@ def values(cfg, body):
         body["model"].strip() if isinstance(body["model"], str) else None,
         credentials(cfg),
     )
-    for key, low, high in (
-        ("timeout", 1, 1800),
-        ("window", 256, 10000000),
-        ("output", 1, 9999999),
-    ):
-        if type(body[key]) is not int or not low <= body[key] <= high:
-            raise CatalogError("窗口、输出和超时必须是有效整数。")
-    if body["output"] >= body["window"]:
-        raise CatalogError("最大输出必须小于上下文窗口。")
-    return dict(body, address=base, model=model)
+    if type(body["timeout"]) is not int or not 1 <= body["timeout"] <= 1800:
+        raise CatalogError("超时必须为 1 到 1800 的整数。")
+    _limits(body)
+    models = _profiles(body.get("profiles", []), credentials(cfg))
+    if models and (model not in models or any(body[k] != models[model][k] for k in ("window", "output"))):
+        raise CatalogError("请选定已登记的默认模型，并保持窗口和输出与其一致。")
+    return dict(body, address=base, model=model, profiles=list(models.values()))
 
 
 def overlay(cfg, conn, owner, *, decrypt=()):
@@ -283,6 +357,10 @@ def overlay(cfg, conn, owner, *, decrypt=()):
 
 
 def referenced(conn, owner, name):
+    return next(_references(conn, owner, name), None) is not None
+
+
+def _references(conn, owner, name):
     for raw in (
         worklog.revision(conn, owner),
         worklog.revision(conn, owner, applied=True),
@@ -290,12 +368,10 @@ def referenced(conn, owner, name):
         if not raw or raw["action"] == "reset":
             continue
         for chain in raw["value"].values():
-            if isinstance(chain, list) and any(
-                v == name or isinstance(v, dict) and v.get("provider") == name
-                for v in chain
-            ):
-                return True
-    return False
+            if isinstance(chain, list):
+                for row in chain:
+                    if row == name or isinstance(row, dict) and row.get("provider") == name:
+                        yield row
 
 
 def save(conn, cfg, owner, *, name, version, settings, secret, enabled):
@@ -319,6 +395,9 @@ def save(conn, cfg, owner, *, name, version, settings, secret, enabled):
         old = json.loads(previous["settings"])
         if settings is None:
             settings = old
+        elif isinstance(settings, dict) and "profiles" not in settings and old.get("profiles"):
+            # An older editor can still update a service without erasing its model list.
+            settings = dict(settings, profiles=old["profiles"])
         if (
             not isinstance(settings, dict)
             or old["address"] != settings.get("address")
@@ -331,6 +410,16 @@ def save(conn, cfg, owner, *, name, version, settings, secret, enabled):
     elif not enabled:
         raise CatalogError("找不到该服务。")
     info = values(cfg, settings)
+    if previous and info["profiles"] != old.get("profiles", []):
+        choices = {(p["id"], e["value"]) for p in info["profiles"] for e in p["efforts"]}
+        for row in _references(conn, owner, name):
+            if (isinstance(row, dict) and row.get("effort", "default") not in EFFORTS
+                    and (row.get("model"), row["effort"]) not in choices):
+                raise CatalogError("这个推理档位仍在使用。请先修改生效版本和最新草稿中的调用链。")
+        if previous["protected"] and not secret:
+            current = local_secrets.unseal(previous["protected"], binding(owner, "model", name, info["address"]))
+            if current and current in str(info["profiles"]):
+                raise CatalogError("密钥不能出现在模型名称、标识或推理值里。")
     if secret and (secret in str(info) or secret in name):
         raise CatalogError("密钥不能出现在服务名称、模型或地址里。")
     cipher = previous["protected"] if previous else b""

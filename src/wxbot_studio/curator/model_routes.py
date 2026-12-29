@@ -31,15 +31,61 @@ def stage(spec):
     return "curator"
 
 
-def _read(service, world, scope, stages=(), *, runtime=False):
+def _catalogue(cfg, owner):
+    """Task targets are enabled account registrations, never browser-supplied addresses."""
+    for provider in cfg.get("llm.managed", []):
+        if not provider["enabled"]:
+            continue
+        name = provider["name"]
+        models = provider.get("profiles") or [
+            dict(id=provider["model"], label=provider["model"], window=provider["window"],
+                 output=provider["output"], efforts=[dict(label=e, value=e) for e in routing.EFFORTS[2:]])
+        ]
+        for model in models:
+            mid = model["id"]
+            token = worklog.digest(["task-target-1", owner, name, mid, provider["version"]])
+            yield dict(id=token, provider=name, model=mid, label=model["label"], window=model["window"],
+                       output=model["output"], efforts=model["efforts"]), provider["timeout"]
+
+
+def choices(service, world, scope):
+    owner = worklog.identity(world, scope.account_scope_id, scope.group_scope_id)[0]
+    try:
+        with worklog.open_work(service.world_path) as log:
+            cfg = overlay(service.cfg, log, owner)
+        return [] if cfg is service.cfg else [row for row, _ in _catalogue(cfg, owner)]
+    except (KeyError, ValueError, TypeError, AttributeError, OSError, RecursionError):
+        return []
+
+
+def _direct(cfg, owner, spec):
+    for row, timeout in _catalogue(cfg, owner):
+        if row["id"] != spec["target_id"]:
+            continue
+        effort = spec.get("effort", "default")
+        if effort not in ("default", "off") and not any(item["value"] == effort for item in row["efforts"]):
+            raise Problem("该模型没有此思考档位，请重新选择。")
+        values = dict(provider=row["provider"], model=row["model"], timeout=timeout,
+                      window=row["window"], output=row["output"], effort=effort)
+        return routing.normalize([values], preferences.providers(cfg), cfg)
+    raise Problem("所选模型已变更、停用或不属于当前账号。请刷新后重新选择。", 409)
+
+
+def _read(service, world, scope, stages=(), *, runtime=False, direct=None):
     owner = worklog.identity(world, scope.account_scope_id, scope.group_scope_id)[0]
     try:
         with worklog.open_work(service.world_path) as log:
             active = worklog.revision(log, owner, applied=True)
-            if not active or active["action"] != "activate":
+            if not direct and (not active or active["action"] != "activate"):
                 return {}, {}
             cfg = overlay(service.cfg, log, owner)
-            values = preferences.effective(preferences.normalize(active["value"], cfg, saved=True),cfg)
+            if direct:
+                if cfg is service.cfg:
+                    raise Problem("当前账号没有已登记的模型。", 409)
+                selected = _direct(cfg, owner, direct)
+                values = {k: selected for k in stages}
+            else:
+                values = preferences.effective(preferences.normalize(active["value"], cfg, saved=True),cfg)
             if runtime:
                 used = {routing.source_name(row) for k in stages for row in values[k]}
                 cfg = overlay(service.cfg, log, owner, decrypt=used)
@@ -112,7 +158,8 @@ def _label(rows):
 def _routes(service, world, scope, spec, *, runtime=False):
     primary = stage(spec)
     names = ["screen", primary] if spec.get("screen") else [primary]
-    routes, material = _read(service, world, scope, names, runtime=runtime)
+    routes, material = _read(service, world, scope, names, runtime=runtime,
+                             direct=spec if spec.get("target_id") else None)
     if not routes:
         raise Problem(
             "当前任务还没有指定账号模型。请先应用相应设置，或选择本机试验。", 409
@@ -166,7 +213,11 @@ def attempts(spec):
 
 
 def same(previous, spec):
-    if previous.get("model_routes") != spec.get("model_routes"):
+    if previous.get("model_routes") != spec.get("model_routes") or (
+        "model" in spec and (previous.get("target_id") != spec.get("target_id")
+                             or previous.get("effort","default") != spec.get("effort","default")
+                             or previous.get("gateway_thinking","default") != spec.get("gateway_thinking","default"))
+    ):
         raise Problem(
             "原任务的模型、服务或顺序已变化，不能复用其断点。请重新预览。", 409
         )
@@ -209,6 +260,11 @@ class Approved:
         self.spec = spec
         self.client = client
         self.pinned = pinned
+        self._display = None
+
+    def take_display(self):
+        note, self._display = self._display, None
+        return note
 
     def choices(self, probe_type):
         routes, material = _routes(
@@ -250,7 +306,11 @@ class Approved:
         ) > 0
 
     def complete(self, choice, messages, remaining):
+        self._display = None
         if choice.target is None:
+            if hasattr(self.pinned, "text") and not self.pinned.plain:
+                result, self._display = self.pinned.text(messages)
+                return result
             return self.pinned(messages)
         target = choice.target
         output = request_output(target.context_window, target.max_output_tokens, messages)
@@ -259,6 +319,7 @@ class Approved:
         if self.service.llm:
             return self.pinned(messages)
         extra = {**purpose_extra("curator"), "response_format": {"type": "json_object"}}
+        notes = []
         req = routing.requested_effort(
             CompletionRequest(
                 messages=tuple(messages),
@@ -268,10 +329,12 @@ class Approved:
                 max_output_tokens=output,
                 extra=extra,
                 timeout_s=min(target.timeout_s, max(0.1, remaining)),
+                on_governance_metadata=notes.append,
             ),
             choice.effort,
         )
         result = self.client.complete(req)
+        self._display = notes.pop() if notes else None
         stats = result.usage
         return dict(
             content=public_text(result.text, (resolve_api_key(target)[0],)),

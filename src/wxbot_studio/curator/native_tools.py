@@ -104,28 +104,41 @@ def limits(cfg, *, transport=None):
 class Transient(Problem):
     """Nothing has been dispatched to a local tool."""
 
-    def __init__(self, delay=0.5, status=None):
+    def __init__(self, delay=0.5, status=None, *, reason=None):
         self.delay = delay
-        self.reason = f"HTTP {status}" if status else "连接中断或超时"
+        self.reason = reason or (f"HTTP {status}" if status else "连接中断或超时")
         super().__init__(f"模型服务暂时不可用（{self.reason}），本次未执行工具。")
 
 
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
 class Pinned:
-    def __init__(self, plain, client, budget=None):
+    def __init__(self, plain, client, budget=None, *, thinking="default", effort="default"):
         self.plain = plain
         self.client = client
+        if thinking not in ("default", "disabled"):
+            raise Problem("curator.gateway_thinking 仅支持 default 或 disabled。")
+        if effort not in ("default", "off", *EFFORTS):
+            raise Problem("请选择当前模型可用的思考档位。")
+        self.effort = effort
+        self.disable_thinking = effort == "off" or (effort == "default" and thinking == "disabled")
         self.window = (budget or {}).get("window")
         self.output = (budget or {}).get("output")
 
     def __call__(self, messages):
         if self.plain:
             return self.plain(messages)
+        return self.text(messages)[0]
+
+    def text(self, messages):
+        """Keep the raw envelope separate from the validated response passed to callers."""
         reply = self.plan(messages, None, 60)
         choice, = reply["choices"]
         if (choice.get("finish_reason") != "stop" or choice["message"].get("tool_calls")
                 or choice["message"].get("function_call")):
             raise ValueError("invalid text completion")
-        return dict(content=choice["message"]["content"], usage=reply.get("usage"))
+        return dict(content=choice["message"]["content"], usage=reply.get("usage")), reply
 
     def room(self, messages, tools):
         if not (self.window and self.output):
@@ -137,7 +150,11 @@ class Pinned:
         key = os.environ["STUDIO_EVAL_KEY"]
         if not key.strip():
             raise ValueError("missing local authorization")
-        body = dict(model=MODEL, messages=messages, temperature=0, thinking={"type": "disabled"}, stream=False)
+        body = dict(model=MODEL, messages=messages, temperature=0, stream=False)
+        if self.disable_thinking:
+            body["thinking"] = {"type": "disabled"}
+        elif self.effort != "default":
+            body.update(thinking={"type": "enabled"}, reasoning_effort=self.effort)
         if tools:
             body.update(tools=tools, tool_choice="required", parallel_tool_calls=False)
         else:
@@ -169,6 +186,22 @@ class Pinned:
             raise Problem(f"模型服务暂不可用（HTTP {response.status_code}），请稍后再试。")
         if response.status_code in (401, 403):
             raise Problem("本机模型服务拒绝授权，请检查凭据。")
+        # Some gateways require echoing the previous reasoning when using tools.
+        # Do not replay it. Use the driver's single budgeted retry, with the same
+        # validated tool exchange, only for an explicit protocol rejection.
+        if (response.status_code in (400, 422) and tools and not self.disable_thinking
+                and any(m.get("role") == "tool" for m in messages)):
+            try:
+                message = response.json()["error"]["message"]
+            except (KeyError, ValueError, TypeError, RecursionError):
+                message = None
+            if isinstance(message, str):
+                message = message[:2048].lower()
+                if "reasoning_content" in message and re.search(
+                    r"required|missing|must (?:be |include)|pass(?:ed)? back|not present|缺少|缺失|必须|需要回传", message
+                ):
+                    self.disable_thinking = True
+                    raise Transient(delay=0, reason="本机模型要求回传思考内容，改用关闭思考的兼容模式")
         response.raise_for_status()
         return response.json()
 

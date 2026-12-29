@@ -54,7 +54,7 @@
 .model-actions button[data-m=add]{color:var(--action);border-color:#d9d6fc}
 .model-actions small{margin-left:auto}
 .model-tools button[data-m=remove]:not(:disabled):hover,.model-tools button[data-m=disable]:hover{background:#fff0ef;color:#af3642;border-color:#f4d2d0}
-.model-advanced,.model-service-sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:12px;align-items:end}
+.model-advanced{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:12px;align-items:end}
 .model-advanced{padding:15px;margin-top:10px;background:#f2f4fa;border-radius:10px}
 .model-advanced small{grid-column:1/-1}
 .model-advanced .model-tools{margin-block:auto 2px}
@@ -104,11 +104,63 @@
 .vendor-ids summary{cursor:pointer;color:var(--action);font-size:13px}
 .vendor-ids ol,.model-results{max-height:275px;overflow:auto;list-style:none;margin:7px 0 0;padding:0}
 .vendor-ids li,.model-results code,.model-results button{display:block;width:100%;text-align:left;border-bottom:1px solid var(--line);padding:8px;font-size:13px;white-space:normal;overflow-wrap:anywhere}
-.model-service-form,.model-entry,.model-find{margin-top:15px}
-.model-service-form{display:grid;gap:13px}
-.model-service-form small{margin-top:-6px}
+.model-entry,.model-find{margin-top:15px}
+.console-dialog:has(#service-form){max-height:95dvh}
+.console-dialog:has(#service-form) :is(.console-dialog-head,.console-dialog-footer){padding-block:12px}
+.console-dialog:has(#service-form) .console-dialog-body{padding-block:14px}
+.model-service-form{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 .model-service-form input[readonly]{background:#f6f7fb}
-.model-service-sizes{grid-template-columns:1fr 1fr 1fr}
+.service-summary{margin:10px 0 0;padding:0;list-style:none;max-height:176px;overflow:auto;font-size:13px}
+.service-summary li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;padding:7px 0;color:var(--secondary);border-top:1px solid var(--line)}
+.service-summary b,.service-row b,.service-row small{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.model-service-form :is(.service-endpoint,.service-model){border:1px solid var(--line);border-radius:10px;background:#fff;min-width:0;margin:0}
+.model-service-form .service-endpoint{padding:12px 15px;background:#f7f9fc}
+.model-service-form .service-endpoint summary{font-weight:600;color:var(--ink)}
+.service-endpoint summary small{display:inline-block;margin-left:12px;font-weight:400}
+.service-endpoint .service-pair{margin:14px 0 8px}
+.service-heading,.service-row,.model-inputs,.effort-header,.service-row [data-a=expand]{display:flex;align-items:center;gap:10px;min-width:0}
+.service-heading{gap:3px;flex-wrap:wrap}
+.service-heading b{margin-right:auto}
+#profile-count{font-size:13px;color:var(--muted);margin-left:4px}
+.service-heading+div+small{margin-top:-7px}
+#service-models,.service-model-options{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.service-model-options{padding:14px;gap:11px;border-top:1px solid var(--line)}
+.service-row{padding:6px 12px;gap:14px}
+.service-row [data-a=expand]{flex:1;min-height:35px;text-align:left;justify-content:flex-start;font-size:14px}
+.service-row [data-a=expand] .icon{width:15px;height:15px;flex:none;color:var(--muted);transform:rotate(-90deg)}
+.service-row [aria-expanded=true] .icon{transform:none;color:var(--action)}
+.service-row small{flex-shrink:2}
+.service-row small:empty{display:none}
+.model-service-form [data-a^=remove]{font-size:13px;color:var(--muted);min-height:34px;padding:4px;white-space:nowrap}
+.model-service-form [data-a^=remove]:hover:not(:disabled){color:#b32824}
+.model-service-form button:disabled{opacity:.5;cursor:default}
+.service-pair,.effort-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:12px}
+.service-check,.model-service-form label.service-check{display:inline-flex;align-items:center;gap:7px;font-size:13px;white-space:nowrap;color:var(--ink);cursor:pointer}
+.service-check input[type=checkbox],.service-check input[type=radio]{width:16px;height:16px;min-height:0;flex:none;accent-color:var(--action);padding:0;margin:0;cursor:pointer}
+.model-inputs,.effort-editor{font-size:13px;color:var(--secondary)}
+.model-inputs{gap:16px;flex-wrap:wrap}
+.effort-header{border-top:1px solid var(--line);padding-top:12px}
+.effort-header .service-check{width:100%;justify-content:space-between;font-weight:600}
+.effort-header .service-check input[type=checkbox]{appearance:none;border:0;background:#c4cbd6;border-radius:15px;width:34px;height:20px;display:flex;align-items:center;padding:3px}
+.effort-header input:before{content:"";width:14px;height:14px;background:white;border-radius:50%}
+.effort-header .service-check input[type=checkbox]:checked{background:var(--action);justify-content:flex-end}
+.effort-pair{grid-template-columns:repeat(2,minmax(0,1fr)) 36px;gap:9px}
+.effort-rows{display:grid;gap:7px;margin:6px 0 2px}
+.effort-rows input{min-height:35px;padding-block:5px}
+#profile-picker{padding:10px 12px;border-radius:8px;background:var(--tint)}
+#profile-picker .model-results{max-height:185px}
+@media(max-width:580px){
+  .service-endpoint .service-pair{grid-template-columns:minmax(0,1fr)}
+  .service-endpoint summary small,.service-row small{display:none}
+  .service-row,.service-row [data-a=expand]{gap:6px}
+  .service-row{padding:4px 8px}
+  .service-model-options{padding:10px;gap:12px}
+  .service-pair,.model-inputs{gap:9px}
+  .model-inputs small{width:100%}
+  .service-heading .model-link{font-size:12px;padding-inline:5px}
+  .effort-pair{gap:5px}
+  .service-model-options input:not([type=checkbox]){padding-inline:7px;font-size:13px}
+}
 #prompt-model{container:quick / inline-size;padding:12px 22px;border-bottom:1px solid var(--line);display:grid;gap:10px}
 #prompt-model:empty{display:none}
 .prompt-choice{display:grid;grid-template-columns:minmax(80px,1fr) minmax(125px,1.8fr);gap:6px 9px;align-items:center}
@@ -162,9 +214,7 @@
   .model-warning{margin-top:0}
   #chains{gap:12px}
   #prompt-model{padding:12px 14px}
-  .model-service-sizes{grid-template-columns:1fr}
 }
-@media(max-width:570px){.model-service-sizes{grid-template-columns:minmax(0,1fr)}}
 @container profiles (max-width:332px){
   #chains .model-limits{grid-template-columns:minmax(0,1fr)}
 }

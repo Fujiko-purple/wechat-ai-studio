@@ -18,6 +18,7 @@
   const labels = {context:"上下文",model:"模型",tool:"工具",checkpoint:"进度",finish:"结束",notice:"提示"};
   const types = {context:"layers",model:"spark",tool:"trace",checkpoint:"check",finish:"check",notice:"help"};
   const toolIcons = new Map([
+    ["catalog","search"],["find","search"],["inspect","book"],["inspect_many","book"],["draft","file"],
     ["read_material","book"],["read_sources","records"],["reading_status","activity"],
     ["read_classifications","layers"],["compare_classifications","lineage"],
     ["read_field_templates","file"],["read_records","stack"],
@@ -98,10 +99,50 @@
 
   window.createGovernActivity = ({host,esc,icon,num,load,material,onError,timezone}) => {
     const safe = value => esc(visible(value));
+    // Only the server-designated, displayable model field is eligible. Do not
+    // mine raw responses for it or copy its text into cache keys and attributes.
+    function displayThought(event) {
+      if(event?.kind!=="model" || !Number.isSafeInteger(event.seq) || event.seq<=0 ||
+        typeof event.thought!=="string" || (event.thought_ttl_ms!==undefined &&
+          !(Number.isFinite(event.thought_ttl_ms) && event.thought_ttl_ms>0))) return "";
+      return visible(event.thought).trim();
+    }
+    function signatureOf(events, trackPresence=true) {
+      return JSON.stringify(events, (key, value) =>
+        key==="thought" ? (trackPresence ? Boolean(value) : undefined) :
+          key==="thought_ttl_ms" ? undefined : value);
+    }
+    function disclosureIcon(symbol) {
+      return `<span class="ga-toggle-mark" aria-hidden="true">${icon(symbol)}${icon("down")}</span>`;
+    }
+    function thoughtLine(event,prefix) {
+      const body=displayThought(event);
+      if(!body) return "";
+      const id="ga-note-"+(prefix==="recap"?"recap":"timeline")+"-"+event.seq;
+      const preview=Array.from(body.replace(/\s+/g," "));
+      return `<details class="ga-thought" data-thought-seq="${event.seq}">
+        <summary aria-controls="${id}">${disclosureIcon("spark")}<span>思考</span>
+          <span class="ga-note-preview">${esc(preview.slice(0,96).join(""))}${preview.length>96?"…":""}</span></summary>
+        <div class="ga-note-body" id="${id}">${esc(body)}</div></details>`;
+    }
+    function updateThought(element,event) {
+      const slot=element.querySelector(".ga-thought-slot");
+      if(!slot) return;
+      const body=displayThought(event);
+      if(!body) {
+        if(slot.childElementCount) slot.replaceChildren();
+        return;
+      }
+      if(slot.querySelector(".ga-note-body")?.textContent===body) return;
+      const expanded=slot.querySelector(".ga-thought")?.open;
+      slot.innerHTML=thoughtLine(event,"timeline");
+      if(expanded)slot.querySelector(".ga-thought").open=true;
+    }
     let filter = "all", search = "";
     let run, clock, clockTimer = 0, scrolling = false, follow = false, unread = 0;
     let count = 0, painted = "", frame = 0, generation = 0;
     const identity = new Map();
+    let layout=[];
     const afterAdjustment = new Set();
     const badge = state => `<span class="ga-state ga-${esc(state)}">${esc(statuses[state] || "已记录")}</span>`;
     function time(value) {
@@ -157,6 +198,7 @@
       follow = scrolling = false;
       painted = "";
       identity.clear();
+      layout=[];
       one("coverage").replaceChildren();
       one("coverage").currentMarkup = "";
       one("coverage").hidden = true;
@@ -323,7 +365,7 @@
       }
       return section;
     }
-    function contextLines(event,data) {
+    function contextLines(event,data,compact=false) {
       const input = data.input || {}, output = data.output || {};
       const lines = [];
       if (event.kind==="model") {
@@ -370,7 +412,7 @@
         if (output.tools && typeof output.tools==="object") lines.push(["可用工具",Object.values(output.tools).join("、")]);
       }
       if (event.kind==="tool" || event.kind==="checkpoint") {
-        if (event.tool) lines.push(["工具", event.tool]);
+        if (!compact && event.tool) lines.push(["工具", event.tool]);
         if (event.tool==="query_topics" && Array.isArray(input)) lines.push(["补查主题",input.join("、")]);
         if (event.tool==="search_catalogue" && input.ask?.question) lines.push(["本题",input.ask.question]);
         if (input.query) lines.push(["查询",input.query]);
@@ -407,7 +449,7 @@
         if (output.refused) lines.push(["未执行",output.refused]);
       }
       if (event.intent) lines.push(["公开目标",event.intent]);
-      if (event.kind==="tool" && event.summary) lines.push(["执行结果",event.summary]);
+      if (!compact && event.kind==="tool" && event.summary) lines.push(["执行结果",event.summary]);
       // Step number, time, usage and initiator are already in the row metadata.
       if (!lines.length) return null;
       const facts = document.createElement("dl");
@@ -538,10 +580,30 @@
       return section;
     }
 
-    async function detailsFor(button,event,target) {
+    function classificationComparison(result) {
+      const labels=[["shared","共同条目"],["left_only",result?.left?.name],
+        ["right_only",result?.right?.name]];
+      const dl=document.createElement("dl");
+      dl.className="ga-comparison";
+      for(const [key,name] of labels){
+        const part=result?.[key];
+        if(!Number.isSafeInteger(part?.count) || part.count<0) continue;
+        const title=document.createElement("dt");
+        const report=document.createElement("dd");
+        title.textContent=key==="shared"?name:typeof name==="string" && name.trim()?
+          "仅「"+visible(name)+"」":key==="left_only"?"仅左侧":"仅右侧";
+        const examples=Array.isArray(part.samples)?part.samples
+          .map(item=>typeof item?.title==="string"?visible(item.title).trim():"").filter(Boolean):[];
+        report.textContent=num(part.count)+" 条"+(examples.length?" · "+examples.join("、"):"");
+        dl.append(title,report);
+      }
+      return dl.childElementCount ? dl : null;
+    }
+
+    async function detailsFor(button,event,target,compact=false) {
       // Keep keyboard focus on this row during the request. Repeated clicks
       // cannot start another load or revive a row from a previous task.
-      if (button.dataset.read==="loading") return;
+      if (!run || button.dataset.read==="loading") return;
       const id = run.id, ticket = generation;
       button.setAttribute("aria-busy","true");
       const action = button.querySelector(".ga-action");
@@ -551,7 +613,7 @@
         const data = await load(id,event.seq);
         if (generation!==ticket || !button.isConnected || run?.id!==id) return;
         if (data.event?.seq!==event.seq) throw new Error();
-        const facts = contextLines(event,data);
+        const facts = contextLines(event,data,compact);
         const pieces = facts ? [facts] : [];
         if (event.has_materials && Array.isArray(data.output?.messages)) {
           pieces.push(materialsFor(id,event,data.output.messages));
@@ -579,6 +641,10 @@
           }
         }
         const resultData = data.output?.data || data.output;
+        if(event.tool==="compare_classifications"){
+          const report=classificationComparison(resultData);
+          if(report)pieces.push(report);
+        }
         const table = Array.isArray(resultData) ? resultData :
           [resultData?.found,resultData?.items,resultData?.matched,resultData?.records,
             resultData?.classes,resultData?.templates,resultData?.rows].find(Array.isArray);
@@ -668,7 +734,8 @@
       // A filter can hide the model or siblings that supplied this intent.
       // Preserve open receipts when the surrounding rows change.
       element.dataset.shared = String(Boolean(event.intent && sharedIntent===event.intent));
-      const signature = JSON.stringify([event,state]);
+      // Thought text and its lifetime are independent of a loaded receipt.
+      const signature = signatureOf([event,state],false);
       if (identity.get(element)===signature) return;
       identity.set(element,signature);
       const priorToggle = element.querySelector(".ga-detail-toggle");
@@ -695,8 +762,9 @@
       const lineStart = event.has_detail ?
         `<button class="ga-event-line ga-detail-toggle" type="button" title="${hint}" aria-controls="${detailId}" aria-expanded="false">` :
         '<div class="ga-event-line">';
-      element.innerHTML = `${lineStart}
-        ${icon(symbol)}
+      const thoughtOpen=element.querySelector(".ga-thought")?.open;
+      element.innerHTML = `${model?'<div class="ga-thought-slot"></div>':""}${lineStart}
+        ${event.has_detail?disclosureIcon(symbol):icon(symbol)}
         <span class="ga-event-heading"><b>${safe(title)}</b>${subject?`<span>${safe(subject)}</span>`:""}
           ${purpose && purpose!==title && purpose!==subject ? `<span class="ga-intent">${safe(purpose)}</span>`:""}
           ${brief?`<span class="ga-brief">${safe(brief)}</span>`:""}
@@ -705,7 +773,6 @@
         <span class="ga-event-end">
           ${state==="ok" || state==="past"?"":badge(rejected(event)?"rejected":state)}
           ${duration?`<small class="ga-duration">${duration}</small>`:""}
-          ${event.has_detail?icon("next"):""}
         </span>
         ${event.has_detail?`<span class="ga-action">${hint}</span></button>`:"</div>"}
       <div class="ga-event-meta">
@@ -714,6 +781,11 @@
         ${tool && event.tool && !event.has_detail?`<code>${safe(event.tool)}</code>`:""}
       </div>
       ${event.has_detail?`<div id="${detailId}" class="ga-payload" hidden></div>`:""}`;
+      if(model){
+        updateThought(element,event);
+        const note=element.querySelector(".ga-thought");
+        if(note && thoughtOpen) note.open=true;
+      }
       const button = element.querySelector(".ga-detail-toggle");
       if (button) {
         const target = element.querySelector(".ga-payload");
@@ -791,6 +863,20 @@
       run = next;
       const events = rowsFor(run);
       const active = live(run);
+      // New events normally append. If the server withdrew/reordered an event,
+      // discard the old nodes, even if a filter currently hides that batch.
+      const keys=events.map(e=>[e.seq,e.batch,e.round,e.kind].join("/"));
+      if(layout.some((key,i)=>key!==keys[i])){
+        identity.clear();
+        list.replaceChildren();
+        painted="";
+      }else{
+        const models = new Map(events.filter(e=>e.kind==="model").map(e=>[e.seq,e]));
+        for(const element of identity.keys()){
+          if(element.dataset.kind==="model")updateThought(element,models.get(Number(element.dataset.event)));
+        }
+      }
+      layout=keys;
       if (!events.length) {
         host.hidden = true;
         return;
@@ -807,7 +893,7 @@
         follow=false;
       }
       renderCoverage(run.reading_progress,run.source_progress);
-      const signature = JSON.stringify([events,run.status,filter,search]);
+      const signature = signatureOf([events,run.status,filter,search]);
       if (signature===painted) return;
       painted = signature;
       const oldTop = list.scrollTop;
@@ -899,6 +985,7 @@
       button.focus({preventScroll:true});
       button.scrollIntoView({block:"nearest"});
     }
-    return {render,reset,locate,visible,adjustment,rejected,pairedValidation,refusalHint,openIssues,tokenPolicy};
+    return {render,reset,locate,visible,adjustment,rejected,pairedValidation,refusalHint,openIssues,tokenPolicy,
+      thoughtLine,detailsFor};
   };
 })();

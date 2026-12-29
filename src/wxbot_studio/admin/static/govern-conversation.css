@@ -160,11 +160,25 @@
 #gov-program-receipts[data-empty=true] :is(.gov-receipts-head,.gov-receipts-scope-note){display:none}
 #gov-program-receipts[data-empty=true] p{padding:0;background:none;color:var(--muted);font-size:12px}
 #govern[data-pane=chat]:is([data-status=queued],[data-status=running]) :is(#gov-results,.ga-header){display:none}
-#gov-recap{margin:0 0 15px 7px;border-left:1px solid var(--line);padding-left:16px}
+#gov-recap{--ga-line:var(--line);--ga-sub:#58677b;--ga-surface:#f8f9fc;margin:0 0 15px;min-width:0}
 #gov-execution[open]+#gov-recap,#govern:not([data-pane=chat]) #gov-recap{display:none}
 .gov-action-line,.gov-older-steps{display:flex;gap:8px;align-items:center;max-width:100%;width:100%;min-height:29px;padding:4px 5px 4px 0;font-size:13px;color:#4d5d74;border-radius:5px}
 .gov-action-line .icon,.gov-older-steps .icon{width:16px;height:16px;flex:none;color:#7d8aa1}
-.gov-action-line .icon:last-child{height:13px;margin-left:auto}
+.gov-action-line{font-size:14px;min-height:33px}
+.gov-step-icon{display:grid;width:16px;height:16px;flex:none;align-self:start;margin-top:3px}
+.gov-step-icon .icon{grid-area:1/1}
+.gov-step-icon .icon:last-child{visibility:hidden}
+.gov-action-line:is(:hover,:focus-visible,[aria-expanded=true]) .icon:first-child{visibility:hidden}
+.gov-action-line:is(:hover,:focus-visible,[aria-expanded=true]) .icon:last-child{visibility:visible;color:var(--action)}
+.gov-action-line[aria-expanded=true] .icon:last-child{transform:rotate(180deg)}
+.gov-action-line[aria-expanded=true] small{display:none}
+.gov-action-line[data-read=loading] .ga-action,.gov-action-line[data-read=retry] .ga-action{position:static;clip-path:none;flex:none;width:auto;height:auto;font-style:normal;color:var(--action);font-size:12px}
+.gov-action-line:not([aria-expanded=true])+.gov-inline-receipt{display:none}
+.gov-inline-receipt{margin:1px 0 8px 8px;border-left:1px solid var(--line);padding:1px 7px 3px 16px;color:var(--ga-sub);overflow-wrap:anywhere}
+.gov-inline-receipt>p{font-size:14px;line-height:1.65;margin:3px 0 7px;white-space:pre-wrap}
+.gov-inline-receipt>.ga-payload{margin:0;padding:2px 0 4px;border:0;border-radius:0;font-size:13px}
+.gov-inline-receipt>[data-jump-step]{font-size:12px;display:inline-flex;align-items:center;gap:3px}
+.gov-inline-receipt>[data-jump-step] .icon{width:13px;height:13px}
 .gov-action-line span,.gov-action-line small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:left}
 .gov-action-line span{max-width:52%;flex:none}
 .gov-action-line small{font-size:13px;color:#67758b}
@@ -174,7 +188,6 @@
 .gov-action-line:is(.has-issue,.adjusted){align-items:start;text-align:left}
 .gov-action-line:is(.has-issue,.adjusted) .icon{margin-top:2px}
 .gov-action-line:is(.has-issue,.adjusted) small{white-space:normal;overflow-wrap:anywhere}
-.gov-action-line:is(.has-issue,.adjusted) .icon:last-child{color:#7d8aa1}
 .gov-older-steps{font-size:12px}
 .gov-action-line:hover,.gov-older-steps:hover{background:#f4f7fc;color:var(--action)}
 #gov-conclusion>p,.gov-statement p{line-height:1.76;overflow-wrap:anywhere}
@@ -224,7 +237,7 @@
   #gov-panes{order:1;flex:1 0 100%;margin:0;padding:0;justify-content:center;gap:6px}
   #gov-panes button{min-height:32px}
   #gov-reset{padding:5px 8px}
-  #gov-recap{margin-left:4px;padding-left:9px}
+  .gov-inline-receipt{padding-inline:10px 0}
   #gov-add span{display:none}
   #gov-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   #gov-presets button{justify-content:center;padding:8px 12px;gap:6px}
@@ -260,11 +273,10 @@
   .gov-bottom>label{flex:1 1 0;padding-inline:1px}
   .gov-bottom>label:not(.gov-model-label),.gov-bottom>.gov-model-label{max-width:none}
   .gov-bottom>label select{width:100%}
-  .gov-action-line:is(.has-issue,.adjusted){display:grid;grid-template-columns:16px minmax(0,1fr) 14px;gap:1px 6px}
+  .gov-action-line:is(.has-issue,.adjusted){display:grid;grid-template-columns:16px minmax(0,1fr);gap:1px 6px}
   .gov-action-line:is(.has-issue,.adjusted) span{max-width:none}
   .gov-action-line:is(.has-issue,.adjusted) small{grid-column:2}
   .gov-action-line:is(.has-issue,.adjusted) small:before{content:none}
-  .gov-action-line:is(.has-issue,.adjusted) .icon:last-child{grid-column:3;grid-row:1}
 }
 @media(max-height:670px){
   #gov-stream:has(#gov-welcome:not([hidden])){padding-block:6px}

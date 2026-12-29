@@ -86,6 +86,7 @@ context:
   max_images_per_turn: 3            # 单轮最多塞几张图（自己调）
 
 curator:
+  gateway_thinking: default         # 固定治理通道沿用模型默认，disabled 兼容不支持思考的反代
   max_steps: 12
   max_total_tokens: 100000
   timeout_seconds: 120

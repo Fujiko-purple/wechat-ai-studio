@@ -250,6 +250,69 @@ scenario.event_row_keeps_expanded_receipt_when_group_is_filtered=async()=>{
   click(button);
   assert.equal(q(row,".ga-payload").hidden,true);
 };
+scenario.model_note_is_explicit_plain_text_and_expires_while_filtered=async()=>{
+  const s=setup(), text='核对 <img src=x onerror=bad()>\n第二行 '+ '据'.repeat(125);
+  const model=event(1,"model",{thought:text,thought_ttl_ms:800});
+  const make=e=>run({events:[e,event(2,"tool",{thought:"no tool note"})]});
+  assert.equal(s.activity.thoughtLine(event(3,"model",{reasoning:"not a display field"}),"recap"),"");
+  assert.equal(s.activity.thoughtLine({...model,thought:" \n "},"recap"),"");
+  assert.equal(s.activity.thoughtLine({...model,thought_ttl_ms:0},"recap"),"");
+  assert(s.activity.thoughtLine(model,"recap").includes("ga-note-recap-1"));
+  s.activity.render(make(model));
+  const note=q(s.host,".ga-thought");
+  assert.equal(note.dataset.thoughtSeq,"1");
+  assert.equal(s.host.querySelectorAll(".ga-thought").length,1);
+  assert.equal(s.host.querySelectorAll("img").length,0);
+  assert.equal(note.open,false);
+  assert.equal(q(note,".ga-note-body").textContent,text);
+  assert(!q(note,".ga-note-preview").textContent.includes("\n"));
+  assert(!s.host.textContent.includes("no tool note"));
+  note.open=true;
+  s.activity.render(make({...model,thought_ttl_ms:500}));
+  assert.equal(q(s.host,".ga-thought"),note);
+  assert(note.open);
+  const button=q(s.host,'[data-event="1"] .ga-detail-toggle');
+  click(button);
+  s.pending[0].resolve({event:{seq:1},input:{messages:1,thought:"hidden-input"},output:{thought:"hidden-output"}});
+  await settle();
+  assert(!s.host.textContent.includes("hidden-output"));
+  assert(!s.host.textContent.includes("hidden-input"));
+  click(q(s.host,'[data-filter="tool"]'));
+  s.activity.render(make({...model,thought_ttl_ms:0}));
+  assert.equal(s.host.querySelector(".ga-thought"),null);
+  assert(!s.host.textContent.includes("第二行"));
+  click(q(s.host,'[data-filter="all"]'));
+  s.activity.render(make(event(1,"model")));
+  assert.equal(q(s.host,'[data-event="1"] .ga-detail-toggle'),button);
+  assert.equal(button.getAttribute("aria-expanded"),"true");
+  assert.equal(s.pending.length,1);
+  s.activity.render(make(model));
+  s.activity.render(run({events:[]}));
+  assert.equal(s.host.querySelector(".ga-thought"),null);
+};
+scenario.inline_comparison_uses_receipt_and_keeps_raw_results_folded=async()=>{
+  const s=setup(), entry=event(2,"tool",{tool:"compare_classifications"});
+  s.activity.render(run({events:[entry]}));
+  const wrapper=s.doc.createElement("div");
+  wrapper.innerHTML='<button class="compact" data-hint="参数与结果" aria-expanded="false"><span class="ga-action"></span></button><div class="receipt" hidden></div>';
+  s.host.append(wrapper);
+  const button=q(wrapper,"button"), panel=q(wrapper,".receipt");
+  const pending=s.activity.detailsFor(button,entry,panel);
+  s.pending[0].resolve({event:{seq:2},output:{data:{
+    left:{name:"左侧"},right:{name:"右侧"},shared:{count:1,samples:[{title:"灯塔"}]},
+    left_only:{count:0,samples:[]},right_only:{count:4,samples:[{title:"船只"},{title:"<img src=test>"}]}
+  }}});
+  await pending;
+  const table=q(panel,".ga-comparison");
+  assert.equal(table.querySelectorAll("dt").length,3);
+  assert.deepEqual(table.querySelectorAll("dt").map(e=>e.textContent),["共同条目","仅「左侧」","仅「右侧」"]);
+  assert.deepEqual(table.querySelectorAll("dd").map(e=>e.textContent),["1 条 · 灯塔","0 条","4 条 · 船只、<img src=test>"]);
+  assert.equal(panel.querySelectorAll("img").length,0);
+  assert(!q(panel,".ga-technical").open);
+  click(button);assert(panel.hidden);
+  click(button);assert(!panel.hidden);
+  assert.equal(s.pending.length,1);
+};
 async function main(){
   const args=process.argv.slice(2);if(args[0]==="--list"){console.log(Object.keys(scenario).join("\n"));return;}
   for(const name of args.length?args:Object.keys(scenario)){assert(scenario[name],"unknown scenario");await scenario[name]();console.log("ok - "+name);}

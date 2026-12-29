@@ -100,9 +100,11 @@ def _startup(cfg):
         managed=registry.get(spec.name,{})
         ids=known.get(spec.name,[]) if isinstance(known,dict) else []
         ids=[v for v in ids if isinstance(v,str) and public_text(v,keys)==v]
+        profiles = managed.get("profiles", [])
         models.append(
             dict(
-                ids=ids,
+                ids=list(dict.fromkeys([p["id"] for p in profiles] + ids)),
+                profiles=profiles,
                 local=spec.base_url.rstrip("/")==catalog.LOCAL,
                 managed=bool(managed),
                 name=spec.name,
@@ -193,6 +195,8 @@ def _history(log, owner, before=None):
 
 
 def _compare(before, after, setup):
+    profiles = {(s["name"], p["id"]): p for s in setup["models"] for p in s.get("profiles", [])}
+
     def label(k, values):
         v=values[k]
         if k in preferences.STAGES:
@@ -206,7 +210,7 @@ def _compare(before, after, setup):
                     s=by_name[item]
                     display.append(f"{item} / {s['model']} · {s['timeout']:g} 秒")
                 else:
-                    display.append(routing.describe([item]))
+                    display.append(routing.describe([item], profiles=profiles))
             return prefix+" · "+(" → ".join(display) or ("本机试验通道" if k in routing.TASKS else "未配置"))
         if k == "reply_recent":
             return ("" if v else "沿用 · ") + f"{v or setup[k]} 条"

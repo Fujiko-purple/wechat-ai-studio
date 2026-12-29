@@ -87,6 +87,12 @@ class TaskMap(unittest.TestCase):
             return route.abort()
         if response.status_code != 200:
             self.errors.append((path, response.status_code))
+        if path == "/api/govern/detail" and hasattr(self, "display_sample"):
+            self.assertIs(request.post_data_json.get("show_thought"), True)
+            data = response.json()
+            event = next(e for e in reversed(data["events"]) if e["kind"] == "model")
+            event.update(thought=self.display_sample, thought_ttl_ms=2200)
+            return route.fulfill(status=200, json=data)
         if path == "/api/govern/detail" and hasattr(self, "running_events"):
             # A stable saved task supplies the real receipt. Only the poll responses
             # differ, so the test controls exactly when the next step arrives.
@@ -197,6 +203,28 @@ class TaskMap(unittest.TestCase):
         self.browse(check)
 
     @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
+    def test_optional_model_display_text_is_inline_escaped_and_expires(self):
+        self.display_sample = "测试说明 <img src=x onerror=alert(1)>\n仅用于检查折叠显示。"
+
+        def check(page):
+            task = "https://studio.invalid/govern?" + urlencode(dict(SCOPE, run=self.job["id"]))
+            page.goto(task)
+            row = page.locator("#gov-recap details.ga-thought")
+            row.wait_for()
+            self.assertFalse(row.evaluate("e=>e.open"))
+            self.assertFalse(row.locator("img").count())
+            row.locator("summary").focus()
+            page.keyboard.press("Enter")
+            self.assertTrue(row.evaluate("e=>e.open"))
+            self.assertIn("仅用于检查折叠显示", row.inner_text())
+            self.assertFalse(page.locator("#govern .ga-thought img").count())
+            self.assertFalse(self.actions["/api/govern/event"])
+            page.wait_for_function("document.querySelectorAll('#govern .ga-thought').length===0")
+            self.assertNotIn("仅用于检查折叠显示", page.locator("#govern").text_content())
+
+        self.browse(check)
+
+    @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
     def test_followup_editor_and_step_shortcuts(self):
         def check(page):
             task = "https://studio.invalid/govern?" + urlencode(dict(SCOPE, run=self.job["id"]))
@@ -213,13 +241,30 @@ class TaskMap(unittest.TestCase):
             self.assertTrue(page.locator(".ga-located").is_visible())
             page.locator("#gov-panes [data-pane=chat]").click()
             self.assertFalse(self.actions["/api/govern/event"])
-            page.locator("#gov-recap [data-step='%s']" % self.compare["seq"]).click()
-            page.locator(".ga-located .ga-results li").first.wait_for()
+            button = page.locator("#gov-recap [data-step='%s']" % self.compare["seq"])
+            page.mouse.move(0, 0)
+            glyph = button.locator(".gov-step-icon svg").first
+            caret = button.locator(".gov-step-icon svg").last
+            self.assertTrue(glyph.is_visible())
+            self.assertFalse(caret.is_visible())
+            self.assertFalse(button.locator(":scope > svg").count())
+            button.hover()
+            self.assertFalse(glyph.is_visible())
+            self.assertTrue(caret.is_visible())
+            self.assertFalse(self.actions["/api/govern/event"])
+            button.click()
+            results = page.locator("#gov-recap .gov-inline-receipt .ga-results li").first
+            results.wait_for()
+            self.assertEqual(button.get_attribute("aria-expanded"), "true")
+            self.assertEqual(page.locator("#govern").get_attribute("data-pane"), "chat")
             self.assertEqual(self.actions["/api/govern/event"], 1)
-            page.locator("#gov-panes [data-pane=chat]").click()
-            page.locator("#gov-recap [data-step='%s']" % self.compare["seq"]).click()
-            page.locator(".ga-located .ga-results li").first.wait_for()
+            button.press("Space")
+            self.assertFalse(results.is_visible())
+            button.press("Enter")
+            self.assertTrue(results.is_visible())
             self.assertEqual(self.actions["/api/govern/event"], 1)
+            page.locator("#gov-recap [data-jump-step='%s']" % self.compare["seq"]).click()
+            page.locator(".ga-located .ga-results li").first.wait_for()
             page.locator("#gov-panes [data-pane=chat]").click()
             for width, height in ((1280, 720), (375, 812), (320, 568)):
                 page.set_viewport_size(dict(width=width, height=height))

@@ -47,6 +47,8 @@ class ProviderSpec:
     stall_timeout_s: float | None = None
     #: 来自配置的显式能力声明（如 {"streaming": True, "tools": False}），不等于实测。
     declared_capabilities: Mapping[str, bool] = field(default_factory=dict)
+    #: 只来自当前账号已校验的服务登记表，不进入 extra 或模型请求。
+    model_profiles: Mapping[str, Mapping[str, Any]] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any], *, default_name: str = "") -> "ProviderSpec":
@@ -141,6 +143,8 @@ PROVIDER_KNOWN_KEYS: frozenset[str] = frozenset(
         "stall_timeout_s",
         "supports_tools",
         "declared_capabilities",
+        "model_profiles",
+        "profiles",
         "extra",
     }
 )
@@ -327,6 +331,10 @@ class CompletionRequest:
     timeouts: CallTimeouts | None = None
     #: 可选的线程安全取消旗标。
     cancel: CancelToken | None = None
+    #: 仅治理成功后可选的临时展示回调，不参与请求体、比较或调试输出。
+    on_governance_metadata: Callable[[dict[str, Any]], None] | None = field(
+        default=None, compare=False, repr=False
+    )
 
     def effective_max_output(self) -> int:
         if self.max_output_tokens is not None:

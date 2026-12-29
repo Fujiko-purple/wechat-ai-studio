@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/govern-workbench.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/govern-conversation.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/govern-outcomes.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/govern-model-picker.css?v={{ asset_version }}">
 {% endblock %}
 {% block scripts %}
 <script src="/static/view-checks.js?v={{ asset_version }}" defer></script>
@@ -20,6 +21,7 @@
 <script src="/static/govern-workbench.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern-conversation.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern-outcomes.js?v={{ asset_version }}" defer></script>
+<script src="/static/govern-model-picker.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern.js?v={{ asset_version|default('2') }}" defer></script>
 {% endblock %}
 {% block content %}
@@ -137,7 +139,24 @@
               <option value="incremental">未整理增量</option>
             </select>
           </label>
-          <label class="gov-model-label" title="选择执行方式">{{ icon('bot') }}<select id="gov-model" aria-label="执行方式"></select></label>
+          <div class="gov-model-label" id="gov-model-picker">
+            <select id="gov-model" aria-label="执行方式"></select>
+            <button id="gov-model-button" type="button" aria-expanded="false" aria-controls="gov-model-menu" aria-haspopup="dialog" hidden>
+              <span></span>{{ icon('down') }}
+            </button>
+            <button id="gov-effort-button" type="button" aria-expanded="false" aria-controls="gov-model-menu" aria-haspopup="dialog" hidden>
+              <span></span>{{ icon('down') }}
+            </button>
+            <div id="gov-model-menu" role="dialog" aria-label="选择模型" hidden>
+              <label id="gov-model-search">{{ icon("search") }}<input id="gov-model-query" type="search" aria-label="搜索模型或提供商" placeholder="搜索模型或提供商" autocomplete="off" maxlength="128"></label>
+              <div id="gov-model-list"></div>
+              {% if offline_govern and request.state.manage_govern_models %}
+              <a id="gov-model-settings" data-govern-only target="_blank" rel="noopener">{{ icon("models") }}管理管家模型 {{ icon("arrow") }}</a>
+              {% elif not offline_govern and nav_items | selectattr("key","equalto","assistant") | selectattr("ready") | list %}
+              <a id="gov-model-settings" target="_blank" rel="noopener">{{ icon("models") }}管理模型与提供商 {{ icon("arrow") }}</a>
+              {% endif %}
+            </div>
+          </div>
           <details id="gov-options" class="gov-options">
             <summary aria-label="日期与整理选项" title="日期与整理选项">{{ icon("filter") }}<span>选项</span></summary>
             <div id="gov-panel">

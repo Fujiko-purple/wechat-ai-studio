@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   window.createGovernConversation = ({root, api, esc, icon, num, link, revoked, states, locate, visible,
-      adjustment,rejected,pairedValidation,refusalHint,openIssues}) => {
+      adjustment,rejected,pairedValidation,refusalHint,openIssues,detailsFor,thoughtLine}) => {
     const $ = id => document.getElementById("gov-"+id);
     const paneButtons = Array.from($("panes").querySelectorAll("[data-pane]"));
     const historyButtons = Array.from(root.querySelectorAll("[data-run-filter]"));
@@ -174,10 +174,13 @@
         host.hidden=true;
         return;
       }
-      if(host.dataset.job===job.id) return;
+      const signature=events.filter(e=>e.thought).map(e=>e.seq).join(",");
+      if(host.dataset.job===job.id && host.dataset.thoughts===signature) return;
       host.dataset.job=job.id;
+      host.dataset.thoughts=signature;
       const groups=[];
       for(const [index,event] of events.entries()) {
+        if(event.thought && event.kind==="model")groups.push([{seq:event.seq,thinking:event}]);
         if(!["tool","model","plan","verify","checkpoint","recovery"].includes(event.kind) &&
            !problem(event) && !adjustment(event))continue;
         if((event.kind==="finish" && event.summary===job.summary) || pairedValidation(event,events[index+1]))continue;
@@ -199,9 +202,11 @@
       const actionNames={catalog:"查找知识",find:"查找知识",inspect:"核对条目",inspect_many:"核对条目",
         read_sources:"查看原话",read_material:"阅读材料",draft:"整理建议"};
       const symbols={catalog:"search",find:"search",inspect:"book",inspect_many:"book",draft:"file",
+        read_classifications:"layers",compare_classifications:"lineage",
         read_sources:"records",read_material:"book",check_source:"records",classify:"stack"};
       function line(events) {
         const event=events[0], tool=event.kind==="tool", model=event.kind==="model";
+        if(event.thinking)return thoughtLine(event.thinking,"recap");
         const problemEvent=problem(event);
         const head=events.length>1 ? (tool?"工具调用":"请求未执行")+" ×"+num(events.length) :
           rejected(event)?(event.kind==="notice"?"请求未执行":"未执行 · "+visible(event.label || "工具请求")):
@@ -214,21 +219,43 @@
         const trial=({ok:"试查有改善",warning:"试查需复核",unavailable:"暂未验证"})[draft?.trial?.status];
         const text=refusalHint(event) || (draft && trial ? draft.title+" · "+trial : full);
         const glyph=problemEvent?"warning":adjustment(event)?"refresh":model?"spark":tool?symbols[event.tool]||"trace":"check";
-        return `<button type="button" class="gov-action-line${problemEvent?" has-issue":adjustment(event)?" adjusted":""}" data-step="${Number(event.seq)}"
-          aria-label="查看执行步骤 ${num(event.seq)} · ${esc(head)}"
-          title="${esc(full || head)}">${icon(glyph)}<span>${esc(head)}</span>${text?`<small>${esc(text)}</small>`:""}${icon("next")}</button>`;
+        const seq=Number(event.seq), target=(events.length>1?"gov-receipt-group-":"gov-receipt-")+seq;
+        const body=events.length>1 ? events.map(e=>line([e])).join("") :
+          `${text?`<p>${esc(text)}</p>`:""}<div class="ga-payload" hidden></div>
+            <button type="button" class="text-link" data-jump-step="${seq}">在执行轨迹中定位 ${icon("next")}</button>`;
+        return `<div class="gov-recap-step">
+          <button type="button" class="gov-action-line${problemEvent?" has-issue":adjustment(event)?" adjusted":""}" data-step="${seq}"
+            aria-controls="${target}" aria-expanded="false" aria-label="执行步骤 ${num(seq)} · ${esc(head)}">
+            <i class="gov-step-icon">${icon(glyph)}${icon("down")}</i><span>${esc(head)}</span>${text?`<small>${esc(text)}</small>`:""}
+            <i class="ga-action" aria-live="polite"></i>
+          </button>
+          <div id="${target}" class="gov-inline-receipt">${body}</div></div>`;
       }
-      const last=groups.slice(-5);
-      const older=groups.slice(0,-last.length);
-      host.innerHTML=(older.length?`<button type="button" class="gov-older-steps" data-step="${Number(events[0].seq)}">${icon("clock")} 从头查看</button>`:"")+last.map(line).join("");
+      // Keep a thought with its action, even when only the latest five actions are shown.
+      let start=groups.length, actions=0;
+      while(start && (actions<5 || groups[start-1][0].thinking)){
+        if(!groups[--start][0].thinking)actions++;
+      }
+      host.innerHTML=(start?`<button type="button" class="gov-older-steps" data-jump-step="${Number(events[0].seq)}">${icon("clock")} 从头查看</button>`:"")+groups.slice(start).map(line).join("");
+      const byStep=new Map(events.map(event=>[event.seq,event]));
+      for(const button of host.querySelectorAll("button[data-step]")){
+        const event=byStep.get(Number(button.dataset.step));
+        const body=button.nextElementSibling;
+        const payload=body.querySelector(":scope > .ga-payload");
+        button.dataset.hint="展开详情";
+        button.onclick=()=>{
+          if(payload && event.has_detail)return detailsFor(button,event,payload,true);
+          button.setAttribute("aria-expanded",button.getAttribute("aria-expanded")!=="true");
+        };
+      }
       host.hidden=!groups.length;
     }
 
     $("recap").onclick=event=>{
-      const button=event.target.closest("button");
+      const button=event.target.closest("[data-jump-step]");
       if(!button)return;
       showPane("activity");
-      const seq=Number(button.dataset.step);
+      const seq=Number(button.dataset.jumpStep);
       if(!seq || !locate(seq) || button.classList.contains("gov-older-steps"))return;
       const toggle=$("activity").querySelector(`[data-event="${seq}"] .ga-detail-toggle`);
       if(toggle && !toggle.disabled && toggle.getAttribute("aria-expanded")!=="true")toggle.click();

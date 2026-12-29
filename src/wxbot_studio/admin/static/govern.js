@@ -41,6 +41,43 @@
   let clock, confirmed, busy = false, selected, opener, modified = false;
   // Text is kept only in this page, scoped to the selected account, group and parent.
   const unsent = new Map();
+  // Model-provided display text belongs only to the current task and expires even
+  // when polling has stopped. Never save it in a follow-up or browser storage.
+  const thoughtTimers=new Map();
+  function clearThoughts(){
+    for(const timer of thoughtTimers.values())clearTimeout(timer);
+    thoughtTimers.clear();
+    for(const event of job?.events||[])delete event.thought;
+    root.querySelectorAll(".ga-thought").forEach(node=>node.remove());
+  }
+  window.addEventListener("pagehide",clearThoughts);
+  function prepareThoughts(next,requested){
+    const deadlines=new Map();
+    for(const event of next.events||[]){
+      const ttl=event.thought_ttl_ms;
+      delete event.thought_ttl_ms;
+      if(!event.thought)continue;
+      if(event.kind!=="model" || typeof event.thought!=="string" || !Number.isFinite(ttl) ||
+          requested+ttl<=Date.now() || !Number.isSafeInteger(event.seq)){
+        delete event.thought;
+        continue;
+      }
+      deadlines.set(event.seq,requested+Math.min(ttl,600000));
+    }
+    return ()=>{
+      for(const timer of thoughtTimers.values())clearTimeout(timer);
+      thoughtTimers.clear();
+      for(const event of next.events||[]){
+        const deadline=deadlines.get(event.seq);
+        if(deadline)thoughtTimers.set(event.seq,setTimeout(()=>{
+          if(job!==next)return;
+          delete event.thought;
+          thoughtTimers.delete(event.seq);
+          root.querySelectorAll(`.ga-thought[data-thought-seq="${event.seq}"]`).forEach(node=>node.remove());
+        },Math.max(0,deadline-Date.now())));
+      }
+    };
+  }
   const formKey = () => keyOf(group) + "/" + (job?.id || "new");
   const activity = window.createGovernActivity({
     host:$("activity"), esc, icon, num, timezone:()=>options.timezone,
@@ -49,7 +86,22 @@
   const conversation=window.createGovernConversation?.({root,api,esc,icon,num,link,revoked,states,
     visible:activity.visible,locate:seq=>activity.locate(seq),adjustment:activity.adjustment,
     rejected:activity.rejected,pairedValidation:activity.pairedValidation,refusalHint:activity.refusalHint,
-    openIssues:activity.openIssues});
+    openIssues:activity.openIssues,detailsFor:activity.detailsFor,thoughtLine:activity.thoughtLine});
+  const picker=window.createGovernModelPicker?.({$,esc,icon,num});
+  const modelFields=()=>picker?.fields() || {model:$("model").value};
+  const canUseModel=r=>picker?.available(r) ?? options.models.some(m=>m.id===r.model);
+  const modelLabel=r=>picker?.describe(r) ?? r.model_label;
+  // Preserve an explicit choice through shortcuts that prepare a fresh task.
+  function preferredAI() {
+    const current=picker?.active();
+    if (current && current.id!=="local") return modelFields();
+    const first=options.models.find(m=>m.id!=="local");
+    if (first) return picker?.fields(first,"default") || {model:first.id};
+  }
+  function activateAI(selection) {
+    if (picker) picker.restore(selection);
+    else $("model").value=selection.model;
+  }
   const outcomes=window.createGovernOutcomes?.({host:$("outcome-index"),esc,icon,num});
   const archive=window.createGovernArchive({api,env:()=>({options,group}),dialog,closeDialog,navigate,esc,num,icon,revoked,message,prepareSearch:prepareArchiveSearch,date,valid:t=>t===modalTicket});
   for(const b of [$("archive"),$("archive-small")]) b.onclick=()=>archive.open();
@@ -76,6 +128,7 @@
   }
   function revoked(err) {
     if (![401,403].includes(err.status)) return false;
+    clearThoughts();
     stamp++;
     historyTicket++;
     clearTimeout(poll);
@@ -184,7 +237,9 @@
   function updateReference(r) {
     reference = r;
     showPrepared(r);
-    $("window").disabled = $("model").disabled = Boolean(r?.compare_ids || r?.source_refs);
+    $("window").disabled = Boolean(r?.compare_ids || r?.source_refs);
+    if (picker) picker.restrictAI($("window").disabled);
+    else $("model").disabled = $("window").disabled;
     $("to").disabled = Boolean(r?.source_refs);
     $("batches").disabled = !!r?.source_refs || $("window").value==="catalog" || recovering;
     if (r?.compare_ids || r?.source_refs) $("probe").checked=$("semantic").checked=false;
@@ -266,6 +321,7 @@
   }
 
   function hint() {
+    picker?.sync();
     const incremental = $("window").value === "incremental";
     const local = $("model").value === "local";
     if (!recovering && !resuming) {
@@ -340,14 +396,14 @@
 
   function memo() {
     if (modified && group && !$("editor").hidden && !recovering && !resuming) {
-      unsent.set(formKey(), {samples:operatorSamples, task:$("task").value, ref:reference, model:$("model").value, depth:$("depth").value, verify:$("verify").checked,screen:$("screen").checked, probe:$("probe").checked, semantic:$("semantic").checked,contrast:$("contrast").checked, fixed:$("fixed").value, contexts:[$("positive").value,$("negative").value],
+      unsent.set(formKey(), {samples:operatorSamples, task:$("task").value, ref:reference, ...modelFields(), depth:$("depth").value, verify:$("verify").checked,screen:$("screen").checked, probe:$("probe").checked, semantic:$("semantic").checked,contrast:$("contrast").checked, fixed:$("fixed").value, contexts:[$("positive").value,$("negative").value],
         tokenLimit:$("token-limit").value, catalogSources:$("catalog-sources")?.checked || false,
         range:$("window").value, from:$("from").value, to:$("to").value, batches:$("batches").value});
     }
   }
   function editor(r, {retry = false, recover = false, object = null, quiet = false} = {}) {
     const previous = object || retry || recover ? null : unsent.get(formKey());
-    if ((recover || retry) && !options.models.some(m=>m.id===r.model)) {
+    if ((recover || retry) && !canUseModel(r)) {
       return alert("原任务使用的模型当前不可用，请检查模型配置。");
     }
     operatorSamples = previous?.samples || (object ? [] : r?.operator_samples || []);
@@ -373,7 +429,8 @@
     const defaultModel=group.model_stages?.includes("curator") ? "account" :
       options.models.find(m=>m.id!=="local" && m.id!=="account")?.id || "local";
     const model = previous?.model || r?.model || defaultModel;
-    $("model").value = options.models.some(m=>m.id===model) ? model : "local";
+    if (picker) picker.restore(previous || r,defaultModel);
+    else $("model").value = options.models.some(m=>m.id===model) ? model : "local";
     $("depth").value = previous?.depth || r?.depth || "standard";
     // Past fixed budgets used numeric per-batch limits. Never carry those over as a user choice.
     $("token-limit").value = previous?.tokenLimit ?? (r?.budget?.tokens===null ? r.budget.total_tokens ?? "" : "");
@@ -409,6 +466,7 @@
     if (locked) {
       $("task").readOnly = true;
       for (const field of ["window","model","from","to","add"]) $(field).disabled = true;
+      picker?.sync();
       $("batches").disabled = recovering;
       if ($("remove")) $("remove").disabled = true;
     }
@@ -461,7 +519,7 @@
     const catalogue = mode==="catalog";
     if (reference && mode==="incremental") return alert("指定知识只做专项核对，请使用日期范围或移除引用。");
     const request = {
-      task:$("task").value.trim(), mode, start:$("from").value, end:$("to").value, model:$("model").value,
+      task:$("task").value.trim(), mode, start:$("from").value, end:$("to").value, ...modelFields(),
       batches:catalogue?1:Number($("batches").value), object:reference?.id ?? null, parent:job?.id || "", resume:resuming,
       compare_ids:reference?.compare_ids || [],source_refs:reference?.source_refs || [],
       contrast_question:$("fixed-field").hidden?"":$("fixed").value.trim(),
@@ -474,6 +532,7 @@
       catalog_source_paging:catalogue && !$("catalog-sources-field")?.hidden && !!$("catalog-sources")?.checked && (!recovering || !!job?.catalog_source_paging),
       recover:recovering, depth:$("model").value==="local" ? "standard" : $("depth").value
     };
+    if (request.model==="local" && (reference?.compare_ids || reference?.source_refs)) return alert("该任务需要选择 AI 模型。");
     if (request.model!=="local" && $("token-limit").value) {
       request.token_limit = Number($("token-limit").value);
     }
@@ -509,6 +568,10 @@
     try {
       const p = await api("preview", request);
       if (key !== stamp || mark !== modalTicket) return;
+      if (picker && !picker.matches(request,p)) {
+        closeDialog();
+        return alert("模型或推理强度与预览不一致。请刷新并重新选择。");
+      }
       if (request.token_limit && p.budget?.total_tokens!==request.token_limit) {
         closeDialog();
         return alert("未能确认填写的累计上限，任务未启动。请刷新后重新预览。");
@@ -537,7 +600,7 @@
         ${p.object_title?`<dt>引用知识</dt><dd>${esc(p.object_title)}</dd>`:""}
         ${p.contrast?`<dt>同句追问</dt><dd>${esc(p.contrast_question || "交给管家拟写")}</dd>`:""}
         ${p.contrast_contexts?.length?`<dt>应关联的上文</dt><dd>${esc(p.contrast_contexts[0])}</dd><dt>不关联的上文</dt><dd>${esc(p.contrast_contexts[1])}</dd>`:""}
-        <dt>执行方式</dt><dd>${esc(p.model_label)}${p.screen?" · 先筛查长期价值":""}${p.verify_drafts?" · 逐份核验证据":""}${p.test_target?" · 试查引用知识":""}${p.semantic?" · 语义选材对照":""}${p.contrast?" · 同句换语境":""}</dd>
+        <dt>执行方式</dt><dd>${esc(modelLabel(p))}${p.screen?" · 先筛查长期价值":""}${p.verify_drafts?" · 逐份核验证据":""}${p.test_target?" · 试查引用知识":""}${p.semantic?" · 语义选材对照":""}${p.contrast?" · 同句换语境":""}</dd>
         ${recovering?`<dt>恢复位置</dt><dd>第 ${num(job.recovery.batch)} 批 · 第 ${num(job.recovery.round)} 轮</dd>`:""}
         ${ai && budget?`<dt>分析预算</dt><dd class="gov-limits">${p.depth==="extended"?"扩展":"标准"} · 每批最多 ${num(budget.calls)} 次模型调用
           <small>每批最多 ${num(budget.seconds)} 秒 · 全程最多 ${num(budget.total_seconds)} 秒</small>
@@ -556,7 +619,7 @@
       ${warnings?`<p class="gov-tip ${p.remaining?"caution":""}">${warnings}</p>`:""}
       ${blocked?'<p class="gov-tip caution">没有可分析的消息，请更换日期或选择本地体检。</p>'
         :ai?`${instructions ? `<p>${instructions}</p>` : ""}
-        <label class="gov-consent"><input type="checkbox" id="gov-consent"><span>我同意本次将任务、${catalogue?(request.catalog_sources?(request.catalog_source_paging?"本次固定范围内按需读取的关联原话和":"已关联原话和"):""):"选中群消息和"}相关知识片段${p.operator_samples?.length?"及我指定的分类样本和预期":""}${p.contrast?"（含追问、测试上文和对照候选）":p.semantic?"（含试查问题和对照候选）":""}发给 ${esc(p.model_label)}${p.comparison||p.messages?"。":"，也可按需发送本群已启用视图的名称、规则与历史版本。"}</span></label>`
+        <label class="gov-consent"><input type="checkbox" id="gov-consent"><span>我同意本次将任务、${catalogue?(request.catalog_sources?(request.catalog_source_paging?"本次固定范围内按需读取的关联原话和":"已关联原话和"):""):"选中群消息和"}相关知识片段${p.operator_samples?.length?"及我指定的分类样本和预期":""}${p.contrast?"（含追问、测试上文和对照候选）":p.semantic?"（含试查问题和对照候选）":""}发给 ${esc(modelLabel(p))}${p.comparison||p.messages?"。":"，也可按需发送本群已启用视图的名称、规则与历史版本。"}</span></label>`
         :'<p>只在本机保存体检记录，不发送给模型，不修改正式知识。</p>'}`,
         blocked ? "" : recovering ? "确认恢复" : ai ? "开始整理" : "开始体检", async () => {
           if (ai && !$("consent").checked) return;
@@ -905,10 +968,16 @@
     if (!job?.discover || isActive(job) || $("dialog").open) return;
     const key=stamp, id=job.id;
     const request={mode:"catalog",model:job.model,resume_trial:id};
+    if (job.target_id) request.target_id=job.target_id;
+    if (job.effort && (job.target_id || job.model!=="account")) request.effort=job.effort;
     const pending=dialog("核对上次试分","<p>正在检查当时的资料和步骤…</p>","",null);
     try {
       const pre=await api("preview",request);
       if (key!==stamp || modalTicket!==pending || job?.id!==id)return;
+      if (picker && !picker.matches(request,pre)) {
+        closeDialog();
+        return alert("模型或推理强度已变化，请重新选择。");
+      }
       const trial=pre.discovery;
       const ticket=dialog("从上次试分继续",`<p>${esc(group.name)} · ${num(trial.rows.length)} 条资料</p>
         <p>有 ${num(trial.rechecked)} 步可在本机重新验证。预计还需最多 ${num(trial.calls)} 次常规调用，另预留两次格式纠错。</p>
@@ -916,7 +985,7 @@
         <details><summary>核对原范围和建议</summary><p>${esc(trial.guidance||"未填写分类建议")}</p>
         ${trial.rows.map(r=>`<p><b>${esc(r.title)}</b> ${esc(r.book)}<br>${esc(r.text)}</p>`).join("")}</details>
         <p>材料、主题或结果核对不符时停止。旧记录保留，续跑结果单独记录。</p>
-        <label class="gov-consent"><input id="gov-consent" type="checkbox">同意仅将未完成步骤需要的材料和主题发给 ${esc(pre.model_label)}</label>`,
+        <label class="gov-consent"><input id="gov-consent" type="checkbox">同意仅将未完成步骤需要的材料和主题发给 ${esc(modelLabel(pre))}</label>`,
         "继续试分",async()=>{
           if (!$("consent").checked || key!==stamp || job?.id!==id)return;
           const result=await api("start",{...request,consent:true,token:pre.token});
@@ -1233,7 +1302,7 @@
       if ($("execution")) $("execution").open=live;
     }
     const latest = r.events?.at(-1) || r.steps?.at(-1);
-    const parts = [r.model_label,r.screen?"先筛查长期价值":"", r.source_refs?.length?"仅选中原话":r.mode==="catalog"?(r.catalog_sources?"现有知识与关联原话":"仅现有知识"):dateRange(r), r.mode==="incremental"?"增量":"", r.object_title];
+    const parts = [modelLabel(r),r.screen?"先筛查长期价值":"", r.source_refs?.length?"仅选中原话":r.mode==="catalog"?(r.catalog_sources?"现有知识与关联原话":"仅现有知识"):dateRange(r), r.mode==="incremental"?"增量":"", r.object_title];
     const batches = r.batch_count ? `<span>完成 <b>${num(r.finished_batches)} / ${num(r.batch_count)}</b> 批</span>` : "";
     const count = r.remaining > 0 ? `<span>未覆盖 <b>${num(r.remaining)}</b> 条</span>` : "";
     const day = r.mode==="member_day";
@@ -1316,14 +1385,14 @@
         editor(r,{quiet:true});
         return;
       }
-      const canResume=!ok&&!r.continued_by&&r.events?.some(e=>["checkpoint","model"].includes(e.kind)&&e.status==="ok")&&options.models.some(m=>m.id===r.model);
+      const canResume=!ok&&!r.continued_by&&r.events?.some(e=>["checkpoint","model"].includes(e.kind)&&e.status==="ok")&&canUseModel(r);
       update("follow",`<small>${ok?"复核分歧尚未纳入，不改动原知识。":r.continued_by?"已有完成的续跑任务。":"试分未完成，可重新选择范围。"}</small>
         ${canResume?'<button class="btn" id="gov-resume-trial">继续试分</button>':""}
         ${ok && r.status==="completed"?'<button class="btn" id="gov-continue">补充指令</button>':""}
         <a class="btn btn-primary" href="${ok?resultPath+"&compare=1":"/views?ideas=1"}">${ok?"逐条核对分组":"回到管家试分"} ${icon("arrow")}</a>`);
     } else if (r.audit_view) {
       const differs=r.findings.some(x=>x.view_audit?.rows.some(i=>["missing","extra"].includes(i.outcome)));
-      const enabled=options.models.some(m=>m.id===r.model);
+      const enabled=canUseModel(r);
       update("follow",`
         <a class="btn" href="/views?${r.audit_view.run?"ideas=1&focus="+encodeURIComponent(r.audit_view.run):"view="+encodeURIComponent(r.audit_view.key)}">${r.audit_view.run?"返回试分":"返回视图"}</a>
         ${differs && enabled?'<button class="btn btn-primary" id="gov-adopt">用分歧准备新任务</button>':""}
@@ -1355,11 +1424,15 @@
     const key = stamp, sequence = ++detailSeq;
     clearTimeout(poll);
     try {
-      const next = await api("detail",{id});
+      const requested=Date.now();
+      const next = await api("detail",{id,show_thought:true});
       if (key !== stamp || sequence !== detailSeq || next.id !== id) return;
+      const schedule=prepareThoughts(next,requested);
       const initial = !job;
       const changed = JSON.stringify(next) !== JSON.stringify(job);
+      for(const event of job?.events||[])delete event.thought;
       job = next;
+      schedule();
       acceptProgramReceiptsFromDetail(next);
       alert();
       if (changed) renderResult(); else renderProgramReceipts();
@@ -1391,13 +1464,13 @@
     return {id,source_refs,title:"核对原话 · "+title+" · "+num(source_refs.length)+" 段"};
   }
   function prepareSource(item,picks) {
-    const model=options.models.find(m=>m.id!=="local");
+    const model=preferredAI();
     if (!model || !picks.length) return;
     const open=()=>{
       if (!job) modified=false;
       unsent.delete(keyOf(group)+"/new");
       navigate("");
-      $("model").value=model.id;
+      activateAI(model);
       $("batches").value="1";
       $("verify").checked=false;
       updateReference({...sourceRef(item.id,item.name,picks.map(i=>i.ref)),
@@ -1423,7 +1496,7 @@
     const prior=stamp;
     const raw=params.get("compare").split(",");
     const ids=raw.map(Number);
-    const model=options.models.find(m=>m.id!=="local");
+    const model=preferredAI();
     if(!model) return alert("比对需要手动启用本机模型。");
     if (Number(params.get("account"))!==group.account || Number(params.get("room"))!==group.room ||
         ids.length<2||ids.length>8||new Set(ids).size!==ids.length||
@@ -1432,9 +1505,9 @@
     }
     try {
       // Loading the list does not start a task. The editor will request a new signed preview.
-      const pre=await api("preview",{mode:"catalog",model:model.id,task:comparisonTask,compare_ids:ids});
+      const pre=await api("preview",{mode:"catalog",...model,task:comparisonTask,compare_ids:ids});
       if (stamp!==prior||job||modified||$("task").value.trim()) return;
-      $("model").value=model.id;
+      activateAI(model);
       updateReference(comparisonRef(pre.comparison.items));
       range("catalog");
       $("task").value=comparisonTask;
@@ -1443,13 +1516,13 @@
     }catch(err){if(stamp===prior&&!revoked(err))alert(message(err));}
   }
   function prepareComparison(items) {
-    const model=options.models.find(m=>m.id!=="local");
+    const model=preferredAI();
     if (!model || items.length<2 || items.length>8) return;
     const open=()=>{
       if (!job) modified=false;
       unsent.delete(keyOf(group)+"/new");
       navigate("");
-      $("model").value=model.id;
+      activateAI(model);
       updateReference(comparisonRef(items));
       range("catalog");
       $("task").value=comparisonTask;
@@ -1477,8 +1550,8 @@
           navigate("");
           updateReference(null);
           $("probe").checked=$("semantic").checked=$("verify").checked=false;
-          const model=options.models.find(m=>m.id!=="local");
-          if (model) $("model").value=model.id;
+          const model=preferredAI();
+          if (model) activateAI(model);
           $("task").value=mode==="range"?
             "复查这一天的群聊，核对原话与已有知识。先列出重复、冲突和需要更正的内容，只对有明确证据的变更给出草案。":
             "整理本次新增和变更的消息。先查现有知识和来源，区分更正、重复和仍待确认的说法，给出可追溯的整理建议并试查。";
@@ -1553,6 +1626,7 @@
     closeDialog();
     closeInspector();
     showList(false);
+    clearThoughts();
     job = null;
     executionViewKey = "";
     recovering = resuming = modified = false;
@@ -1628,8 +1702,8 @@
   }
   function chooseProbe() {
     $("task").value = examples.probe;
-    const model = options.models.find(m=>m.id !== "local");
-    if (model) $("model").value = model.id;
+    const model = preferredAI();
+    if (model) activateAI(model);
     $("probe").checked = true;
     $("semantic").checked = $("contrast").checked = false;
     $("fixed").value=$("positive").value=$("negative").value="";
@@ -1641,13 +1715,13 @@
     if (!reference) findReference();
   }
   function prepareArchiveSearch(query) {
-    const model=options.models.find(m=>m.id!=="local");
+    const model=preferredAI();
     if(!model)return alert("当前未启用管家模型，可直接选择条目核对。");
     const prepare=()=>{
       if(!job)modified=false;
       unsent.delete(keyOf(group)+"/new");
       navigate("");
-      $("model").value=model.id;
+      activateAI(model);
       $("probe").checked=false;
       range("catalog");
       const target=query||"【填写主题】";
@@ -1665,14 +1739,57 @@
   function chooseViewTask() {
     $("probe").checked = false;
     $("task").value = examples.class;
-    const model = options.models.find(m=>m.id !== "local");
-    if (model) $("model").value = model.id;
+    const model = preferredAI();
+    if (model) activateAI(model);
     range("catalog");
     modified = true;
     const index = $("task").value.indexOf("【填写主题】");
     $("task").focus();
     $("task").setSelectionRange(index,index+6);
     if (!model) alert("需要配置 AI 模型才能由管家提出视图。也可在知识库直接创建。");
+  }
+  function loadModels() {
+    if (!options.startupModels) options.startupModels=options.models;
+    const [first,...others]=options.startupModels;
+    const stages=group.model_stages||[];
+    options.models=stages.length?[first,group.account_model,...others]:options.startupModels;
+    if(!stages.includes("curator")&&stages.length&&others.length)options.models=[first,...others,group.account_model];
+    if (picker) options.models=picker.load(options.models,group);
+    $("model").replaceChildren(...options.models.map(m=>new Option(m.label,m.id)));
+  }
+  if (picker && $("model-settings") && window.BroadcastChannel) {
+    // The other tab sends only an invalidation signal. Read choices again through the scope gate.
+    const catalog=new BroadcastChannel("studio-govern-registry");
+    let refresh=0;
+    catalog.onmessage=async event=>{
+      if (!group || event.data?.account!==group.account) return;
+      const turn=++refresh;
+      try {
+        const fresh=await api("options");
+        if (turn!==refresh || !group) return;
+        if (!fresh.groups.some(row=>keyOf(row)===keyOf(group))) return revoked({status:403});
+        const selection=modelFields();
+        for (const entry of options.groups) {
+          const updated=fresh.groups.find(row=>keyOf(row)===keyOf(entry));
+          entry.model_choices=updated?.model_choices || [];
+          entry.account_model=updated?.account_model;
+          entry.model_stages=updated?.model_stages;
+        }
+        options.startupModels=fresh.models;
+        loadModels();
+        picker.restrictAI(!!(reference?.compare_ids || reference?.source_refs));
+        picker.restore(selection);
+        if (!$("editor").hidden) {
+          hint();
+          if (!picker.available(selection)) {
+            alert("此前选择的模型或档位已停用，请重新选择。");
+            if (recovering || resuming) $("preview").disabled=true;
+          }
+        }
+      } catch(err) {
+        if (group && turn===refresh && !revoked(err)) alert("模型列表更新失败，请刷新后再选择。");
+      }
+    };
   }
   function choose(i, restore=false) {
     if (group) {
@@ -1681,12 +1798,7 @@
     }
     group = options.groups[i];
     if (!restore) history.pushState(null,"",link());
-    if (!options.startupModels) options.startupModels=options.models;
-    const [first,...others]=options.startupModels;
-    const stages=group.model_stages||[];
-    options.models=stages.length?[first,group.account_model,...others]:options.startupModels;
-    if(!stages.includes("curator")&&stages.length&&others.length)options.models=[first,...others,group.account_model];
-    $("model").replaceChildren(...options.models.map(m=>new Option(m.label,m.id)));
+    loadModels();
     $("runs").replaceChildren();
     $("runs").markup = "";
     conversation?.filterRecent("all");
@@ -1794,9 +1906,9 @@
       $("task").value = examples[b.dataset.prompt];
       if (b.dataset.prompt==="check" && $("window").value==="catalog") range(group.last_day?"last":"today");
       modified = true;
-      const model = options.models.find(m=>m.id !== "local");
+      const model = preferredAI();
       if (b.dataset.prompt === "audit") $("model").value = "local";
-      else if (model) $("model").value = model.id;
+      else if (model) activateAI(model);
       else alert("本次仅能在本机盘点。生成知识与分类草案需要先配置 AI 模型。");
       hint();
       $("task").focus();

@@ -94,7 +94,7 @@ def _slot_routing_row(base_spec, entry, matched, memory_max_output_tokens=None):
         account_output = matched.get("output")
         if type(account_output) is int and account_output > 0:
             output = min(output, account_output)
-        if matched.get("effort") in routing.EFFORTS:
+        if routing.accepts_effort(base_spec, entry["model"], matched.get("effort")):
             effort = matched["effort"]
         for key in routing.OPTIONAL_FIELDS:
             if key in matched:
