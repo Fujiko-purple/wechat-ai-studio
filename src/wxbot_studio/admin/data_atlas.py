@@ -8,6 +8,7 @@ import unicodedata
 
 from ..curator import view_store, views
 from ..curator.manifest import Problem
+from ..ontology.relation_changes import parse_note
 
 PAGE = 12
 SOURCES = 4
@@ -103,25 +104,25 @@ def _relations(world, scope, ids):
     )
     rows = world.execute(
         """
-        SELECT l.src_object_id,l.dst_object_id,l.relation FROM links l
+        SELECT l.src_object_id,l.dst_object_id,l.relation,l.note FROM links l
           JOIN objects o ON o.id=l.src_object_id AND o.scope_id IN (:group,:account,:shared)
           JOIN objects t ON t.id=l.dst_object_id AND t.scope_id IN (:group,:account,:shared)
           WHERE o.status='active' AND t.status='active'
             AND (o.scope_id=t.scope_id OR :shared IN (o.scope_id,t.scope_id))
-        UNION ALL SELECT object_id,work_object_id,'belongs_to' FROM chapters
+        UNION ALL SELECT object_id,work_object_id,'belongs_to',NULL FROM chapters
           WHERE scope_id IN (:group,:account,:shared)
-        UNION ALL SELECT object_id,author_object_id,'author' FROM works
+        UNION ALL SELECT object_id,author_object_id,'author',NULL FROM works
           WHERE author_object_id IS NOT NULL AND scope_id IN (:group,:account,:shared)
         ORDER BY 1,2,3 LIMIT :cap""",
         params,
     )
     capped = False
-    for n, (left, right, kind) in enumerate(rows):
+    for n, (left, right, kind, note) in enumerate(rows):
         if n >= MAX_EDGES:
             capped = True
             break
         if left in ids and right in ids and left != right and kind in _EDGES:
-            edges.setdefault((left, right), set()).add(_EDGES[kind])
+            edges.setdefault((left, right), set()).add(parse_note(note)["predicate"] or _EDGES[kind])
             adjacent[left].add(right)
             adjacent[right].add(left)
     return edges, adjacent, capped

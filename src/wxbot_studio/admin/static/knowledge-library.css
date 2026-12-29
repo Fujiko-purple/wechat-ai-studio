@@ -62,6 +62,8 @@
 #lib-sheet header,#lib-sheet footer{flex:none;justify-content:space-between;padding:17px 22px;gap:10px;flex-wrap:wrap}
 #lib-sheet header{border-bottom:1px solid var(--line);flex-wrap:nowrap}
 #lib-sheet footer{border-top:1px solid var(--line)}
+#library-links{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#lib-relations{font-size:14px;font-weight:500;padding:3px}
 #lib-sheet h2{font-size:20px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #lib-body{overflow:auto;overscroll-behavior:contain;flex:1;padding:18px 23px;line-height:1.8;overflow-wrap:anywhere}
 #lib-body h3{margin:24px 0 8px;font-size:15px}
@@ -69,6 +71,45 @@
 #lib-body p{white-space:pre-wrap}
 .lib-edge{background:#f5f7fb;padding:10px 12px;border-radius:7px;margin:6px 0}
 .lib-edge span{color:var(--muted)}
+.lib-actions,.lib-buckets,.lib-connections,.lib-connection,.lib-choice,.lib-explore,#lib-selection{
+  display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.lib-explain{flex-wrap:wrap}
+.lib-explain>span{flex:1 1 290px;overflow-wrap:anywhere}
+.lib-explain .lib-actions button{margin:0}
+.lib-explain .lib-actions{margin-left:auto}
+.lib-decisions{padding:0 18px;line-height:1.65;font-size:13px;display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}
+.lib-decisions>*,.lib-decision{margin-bottom:10px}
+.lib-decisions details,.lib-decision{color:var(--muted);overflow-wrap:anywhere}
+.lib-decisions .lib-bounds{border:none;padding:0}
+.lib-decisions .lib-bounds:not([open]){margin-left:auto}
+.lib-decisions .lib-bounds[open],.lib-connections{width:100%}
+.lib-decisions .lib-bounds summary{color:var(--muted);padding:4px 0}
+.lib-decisions summary,.lib-decision summary{cursor:pointer;color:var(--ink);font-weight:500}
+.lib-decisions details[open] p{padding:3px 0 0 14px}
+.lib-decision{padding:10px 14px;background:#f7f9fd;border-radius:8px;font-size:14px}
+.lib-decision small{float:right}
+#lib-body .lib-decision blockquote{margin:6px 0;color:var(--ink)}
+.lib-decision p{margin:8px 0}
+.lib-buckets{gap:5px}
+.lib-buckets button{padding:4px 10px;border-radius:6px;color:#4b5c73}
+.lib-buckets button:hover,.lib-buckets [aria-pressed=true]{background:#eaf1ff;color:#184fcb}
+.lib-buckets [aria-pressed=true]{font-weight:600}
+.lib-buckets a,.lib-explore{display:inline-flex;align-items:center;gap:5px;font-size:13px}
+.lib-buckets .icon,.lib-explore .icon{width:16px;height:16px}
+.lib-explore{margin:5px 0}
+.lib-connections{align-items:baseline;gap:6px 14px}
+.lib-connection{overflow-wrap:anywhere}
+.lib-connection+.lib-connection{margin-top:6px}
+.lib-connections>span,.lib-connection>span+span{color:var(--muted)}
+.lib-connection .lib-tag{vertical-align:middle}
+#lib-selection{padding:12px 18px;justify-content:space-between;background:#f5f8ff;font-size:13px}
+.lib-choice{flex:1 1 235px;color:#4b5c73;min-width:0}
+.lib-choice .lib-tag{max-width:160px}
+#lib-list tr.lib-picked{background:#f3f7ff}
+#lib-list input[data-select]{width:16px;height:16px;margin:4px 8px 0 0;float:left;accent-color:var(--action);cursor:pointer}
+#lib-list input[data-select]:disabled{cursor:default}
+#lib-list th:has(input) button{max-width:calc(100% - 24px)}
+#lib-list th:has(input) small{display:block;padding-left:24px}
 @media(max-width:970px){
   .library-mode .v-heading{flex-wrap:wrap}
   #lib-search{flex:1 0 100%}
@@ -90,6 +131,13 @@
   .library-mode .v-actions .icon,.library-mode #v-current .icon{display:none}
   .library-mode .v-pick label,.library-mode #v-current{font-size:13px;gap:3px}
   .lib-explain,.lib-overlap{padding-inline:11px}
+  .lib-decisions,#lib-selection{padding-inline:10px}
+  #lib-list th:has(input) small{padding-left:0}
+  #lib-list input[data-select]{flex:none;margin:0 4px 0 0}
+  #lib-list th:has(input) button{margin-right:auto}
+  .lib-buckets button{padding:6px}
+  .lib-connection .lib-tag{max-width:155px}
+  .lib-choice .lib-tag{max-width:130px}
   #lib-list table,#lib-list tbody{display:block}
   #lib-list thead{display:none}
   #lib-list tbody tr{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px;padding:14px}

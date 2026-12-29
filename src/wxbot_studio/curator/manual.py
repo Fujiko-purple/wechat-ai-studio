@@ -33,8 +33,8 @@ from . import (
     topic_probe,
 )
 from .inventory import Inventory
-from . import live_notes, model_routes, native_tools
-from . import source_paging
+from . import gateway_capabilities, live_notes, model_routes, native_tools
+from . import acceptance, semantic_targets, source_paging
 from .manifest import MODEL, LABELS, Problem, authorize, collect, source
 from .workspace import Journal, binding, dumps
 
@@ -72,7 +72,7 @@ def _followup(log, bucket, parent):
         raise Problem("请等待当前任务结束或停止后再继续核对。", 409)
     return dict(
         task=prior["task"],
-        summary=prior["summary"][:1200],
+        summary=acceptance.followup(prior),
         suggestions=[
             dict(title=d["title"], reason=d["reason"][:250])
             for d in prior["drafts"][:5]
@@ -115,6 +115,7 @@ def _citations(world, scope, keys, refs):
 
 def _public(world, scope, row, tz=None, *, index_path=None):
     """Resolve quoted text on demand. Never substitute edited messages for a historical version."""
+    acceptance.report(row)
     row["recovery"] = recovery.describe(row)
     row["work_items"] = [_work_public(world, scope, item, index_path=index_path) for item in row.get("work_items", [])]
     row.pop("work_receipts", None)
@@ -266,6 +267,26 @@ def _work_receipt(world, scope, item, *, index_path=None):
     return receipt
 
 
+def _sibling_conflicts(world, scope, items, target):
+    """Advise on overlapping drafts without authorizing, submitting or promoting any of them."""
+    def objects(item):
+        ids = {s["id"] for s in item["observed"] if s["kind"] == "object"}
+        if item["kind"] == "classification":
+            definition = item["payload"].get("definition") or {}
+            ids.update(d["object_id"] for d in definition.get("semantic", {}).get("decisions", ()))
+        return ids
+
+    affected = objects(target)
+    conflicts = []
+    for item in items:
+        if item["id"] == target["id"] or "relation" not in (item["kind"], target["kind"]):
+            continue
+        overlap = sorted(affected & objects(item))
+        if overlap and not task_workbench.find_submission(world, scope, item, run_id=item["task_id"]):
+            conflicts.append(dict(title=activity.safe_text(item["title"]), kind=item["kind"], object_ids=overlap))
+    return conflicts
+
+
 def _work_public(world, scope, item, *, index_path=None):
     result = task_workbench.public_item(item)
     result["task_id"] = item["task_id"]
@@ -301,6 +322,8 @@ def _preview(spec, batches, signed):
         "source_refs", "compare_ids", "day_review", "archive_ids", "sequence", "probe_topics", "discover", "audit_view",
         "view_checks", "test_target", "screen")):
         warnings.append("可按需查阅本群正式分类、字段模板和结构化记录的准确版本；形成的工作稿仍需你逐项核对送审，批准后才生效。")
+        if spec.get("semantic_version") and spec["mode"] == "catalog" and not spec.get("catalog_sources"):
+            warnings[-1] = "可按需阅读本群知识，逐条建议归类或建立联系。工作稿需手动送审，批准后才生效。"
     if spec.get("source_refs"):
         warnings.append(
             "仅核对勾选的消息片段和目标知识，不记入增量或按日进度。"
@@ -443,8 +466,7 @@ class Manual:
         return dict(
             groups=groups,
             models=[dict(id=m, label=LABELS[m], **(
-                {"efforts":[dict(label="XHigh" if e == "xhigh" else e.title(), value=e)
-                            for e in native_tools.EFFORTS]} if m == MODEL else {}
+                gateway_capabilities.cached(self.cfg) if m == MODEL else {}
             )) for m in models],
             today=datetime.now(self.tz).date().isoformat(),
             timezone=str(self.tz),
@@ -455,6 +477,7 @@ class Manual:
             discovery=True,
             screening=True,
             archive_review=True,
+            acceptance_types=acceptance.LABELS,
         )
 
     def request(self, action, payload):
@@ -465,6 +488,22 @@ class Manual:
         )
         with closing(db.connect(self.world_path, readonly=True)) as world:
             if action == "options":
+                if "prepare_comparison" in payload:
+                    if set(payload) != {"account", "room", "prepare_comparison"}:
+                        raise Problem("请重新选择比对名单。")
+                    scope = authorize(world, payload["account"], payload["room"])
+                    result, _ = comparison.select(Inventory(world, scope), payload["prepare_comparison"])
+                    return {"comparison": result}
+                if "refresh_gateway" in payload:
+                    if (set(payload) != {"account", "room", "refresh_gateway"}
+                            or payload["refresh_gateway"] is not True or MODEL not in models):
+                        raise Problem("请选择已配置的固定通道。")
+                    scope = authorize(world, payload["account"], payload["room"])
+                    before = binding(world, scope)
+                    result = gateway_capabilities.snapshot(self.cfg, simulated=bool(self.llm))
+                    if binding(world, authorize(world, payload["account"], payload["room"])) != before:
+                        raise Problem("账号与群身份已变化。", 403)
+                    return dict(id=MODEL, **result)
                 return self.options(world, models)
             if action in ("archive_targets", "archive_history"):
                 world.execute("BEGIN")
@@ -475,6 +514,18 @@ class Manual:
             ):
                 models=(*models,manifest.ACCOUNT)
             job = payload.get("id")
+            goals = {}
+            selection = None
+            if action in ("preview", "start") and "exploration" in payload:
+                payload = dict(payload)
+                selection = payload.pop("exploration")
+                if payload.get("mode") != "catalog" or not isinstance(selection, dict):
+                    raise Problem("请从本群知识库重新选择整理起点。")
+            if action in ("preview", "start") and "acceptance" in payload:
+                payload = dict(payload)
+                goals["acceptance"] = payload.pop("acceptance")
+                if payload.get("mode") == summary.MODE and goals["acceptance"] != {}:
+                    raise Problem("成员近况任务不能指定分类或重组验收目标。")
             token_limit = None
             if action in ("preview", "start") and "token_limit" in payload:
                 payload = dict(payload)
@@ -635,6 +686,7 @@ class Manual:
                 raise Problem("本机体检和账号分阶段链不支持统一调整思考档位。")
             spec["budget"]["total_tokens"] = token_limit
             spec["reading_version"] = 1
+            spec["semantic_version"] = 1
             use_catalog_sources = payload.get("catalog_sources", False)
             if type(use_catalog_sources) is not bool or use_catalog_sources and (
                 spec["mode"] != "catalog" or spec["model"] == "local" or any(payload.get(key) for key in (
@@ -792,13 +844,14 @@ class Manual:
                 spec["view_checks"] = {
                     side: samples.get(side, []) for side in ("positive", "negative")
                 }
-            point = original = None
+            point = original = prev = None
             if spec["recover"]:
                 if not spec["parent"] or payload.get("resume"):
                     raise Problem("恢复须指定一项中断任务，不可同时补跑。")
                 original = recovery.parent_spec(self.log, bucket, spec)
                 # An older task keeps its original observation and source boundaries.
                 spec["reading_version"] = original.get("reading_version", 0)
+                spec["semantic_version"] = original.get("semantic_version", 0)
             if payload.get("resume") is True and spec["mode"] == "range":
                 prev = self.log.get(bucket, spec["parent"])
                 if (
@@ -821,6 +874,9 @@ class Manual:
                         "补跑必须沿用上次的日期、任务、引用和模型。更换条件请用补充指令。"
                     )
                 spec["series"] = prev["series"] or prev["id"]
+            locked = original or prev
+            acceptance.bind(spec, goals, locked)
+            selected_info = semantic_targets.bind(world, scope, spec, selection, locked)
             if action == "preview":
                 cutoff = int(time.time() * 1000)
                 prefix = str(cutoff) + "." + secrets.token_hex(12)
@@ -840,6 +896,10 @@ class Manual:
                     if any(existing.get(k, default) != spec.get(k, default) for k, default in
                            (("target_id", None), ("effort", "default"), ("gateway_thinking", "default"))):
                         raise Problem("模型或思考档位与已确认的任务不符。", 409)
+                    if existing.get("acceptance") != spec.get("acceptance"):
+                        raise Problem("验收目标与原任务不符，请重新预览。", 409)
+                    if existing.get("exploration") != spec.get("exploration"):
+                        raise Problem("所选知识与原任务不符，请重新预览。", 409)
                     if bool(existing.get("screen"))!=screen:
                         raise Problem("筛查方式与原任务不符，请重新预览。",409)
                     if spec.get("archive_ids")!=existing.get("archive_ids"):
@@ -930,9 +990,16 @@ class Manual:
             model_routes.bind(self, world, scope, spec)
             if spec.get("effort", "default") != "default":
                 spec["model_label"] += " · 思考 " + ("关闭" if effort == "off" else effort)
-            if not self.llm and (spec["model"] == MODEL or any(
+            if spec["model"] == MODEL:
+                observed = gateway_capabilities.snapshot(self.cfg, simulated=bool(self.llm))
+                gateway_capabilities.validate(observed, effort, thinking)
+                # Only stable, sanitized declarations participate in the signed preview.
+                spec["gateway_capabilities"] = observed
+                if "window" in observed and "output" in observed:
+                    spec["budget"].update(window=observed["window"], output=observed["output"])
+            elif not self.llm and any(
                 row.get("trial") for rows in spec.get("model_routes", {}).values() for row in rows
-            )):
+            ):
                 spec["budget"].update(native_tools.limits(self.cfg))
             rule = prompt_rules.attach(self, world, scope, spec)
             if original:
@@ -1058,9 +1125,14 @@ class Manual:
             spec["batch_count"] = len(batches)
             spec["batch_plan"] = coverage_report.batches(batches)
             spec["selected_parts"] = sum(len(batch) for batch in batches)
+            check = acceptance.preview(world, scope, spec, automatic=not goals and not locked) if spec.get("acceptance") else None
+            if action == "start" and check and check["blocked"]:
+                raise Problem(" ".join(check["blocked"]))
             signed = prefix + "." + _sign(prefix, bucket, spec)
             if action == "preview":
                 preview = _preview(spec, batches, signed)
+                if selected_info:
+                    preview["exploration"] = selected_info
                 if spec["catalog_sources"]:
                     preview["catalog_sources"] = dict(source_stats, messages=selected_messages)
                 if sequence:
@@ -1108,6 +1180,9 @@ class Manual:
                 for name in ("target_id", "effort"):
                     if name in spec:
                         preview[name] = spec[name]
+                if "gateway_capabilities" in spec:
+                    preview["gateway_capabilities"] = spec["gateway_capabilities"]
+                    preview["gateway_thinking"] = spec["gateway_thinking"]
                 if spec.get("model_routes"):
                     preview["model_routes"]=spec["model_routes"]
                     preview["warnings"]=[t.replace("本机反代","以上所选模型") for t in preview["warnings"]]
@@ -1116,6 +1191,8 @@ class Manual:
                         else "只按各阶段显示的顺序尝试。备用也可能收到同一份材料，每次请求都计入预算。"
                     )
                 preview.update(prompt_rules.preview(spec, rule))
+                if check:
+                    preview.update(acceptance=spec["acceptance"], acceptance_preview=check)
                 return preview
             if not secrets.compare_digest(signed, token):
                 raise Problem(
@@ -1156,7 +1233,7 @@ class Manual:
         return row, original, item
 
     def work_preview(self, world, bucket, scope, job, item_id):
-        _, _, item = self._work_item(bucket, job, item_id)
+        row, _, item = self._work_item(bucket, job, item_id)
         receipt = _work_receipt(world, scope, item, index_path=self.index_path)
         if receipt:
             result = dict(item=_work_public(world, scope, item, index_path=self.index_path), receipt=receipt,
@@ -1168,6 +1245,9 @@ class Manual:
         with closing(db.connect(self.index_path, readonly=True)) as index:
             result = task_workbench.preview_item(world, index, scope, item)
         result["item"] = _work_public(world, scope, item, index_path=self.index_path)
+        conflicts = _sibling_conflicts(world, scope, row["work_items"], item)
+        if conflicts:
+            result["sibling_conflicts"] = conflicts
         prefix = str(int(time.time() * 1000)) + "." + secrets.token_hex(12)
         signature = ["work-item-v1", job, item["task_id"], item_id, item["state_digest"], result["fingerprint"]]
         result["token"] = prefix + "." + _sign(prefix, bucket, signature)

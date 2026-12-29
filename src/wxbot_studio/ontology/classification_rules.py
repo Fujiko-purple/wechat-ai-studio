@@ -15,7 +15,7 @@ RUNTIME_KINDS = ("entity", "meme", "work", "chapter", "record")
 KNOWN_KINDS = ("member", "work", "chapter", "entity", "meme", "episode", "record")
 TOP_KEYS = frozenset({
     "schema_version", "name", "aliases", "definition", "include_when", "exclude_when",
-    "positive_examples", "negative_examples", "retrieval_terms", "match",
+    "positive_examples", "negative_examples", "retrieval_terms", "match", "semantic", "connections",
 })
 MATCH_KEYS = frozenset({
     "kinds", "domains", "categories", "any", "all", "none", "include_refs", "exclude_ids",
@@ -165,6 +165,59 @@ def _clean_match(raw: Any) -> dict[str, Any]:
     return out
 
 
+def _semantic(raw, match):
+    """The authoritative positives are still versioned refs, even in historical snapshots."""
+    if not isinstance(raw, Mapping) or set(raw) != {"decisions"}:
+        _fail("逐条归类需要 decisions 清单。")
+    items = raw["decisions"]
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_REFS:
+        _fail("每个语义分类可保留 1 至 500 条判断。")
+    decisions = []
+    seen = set()
+    refs = []
+    for row in items:
+        if not isinstance(row, Mapping) or set(row) != {
+            "object_id", "version", "verdict", "reason", "field", "offset", "length", "digest"
+        }:
+            _fail("归类判断字段不完整，请重新核对。")
+        oid = _pos_int(row["object_id"], "知识编号")
+        version = _pos_int(row["version"], "知识版本")
+        if oid in seen or max(oid, version) >= 2**53:
+            _fail("同一条知识只能判断一次，编号和版本必须有效。")
+        seen.add(oid)
+        if row["verdict"] not in ("include", "exclude", "defer"):
+            _fail("判断请选择纳入、排除或待核对。")
+        if (type(row["offset"]) is not int or not 0 <= row["offset"] < 2**53
+                or type(row["length"]) is not int or not 1 <= row["length"] <= 160
+                or not isinstance(row["digest"], str) or len(row["digest"]) != 64
+                or not all(c in "0123456789abcdef" for c in row["digest"])):
+            _fail("归类依据的文字范围或校验值不正确。")
+        decisions.append(dict(row, reason=_clean_text(row["reason"], "判断依据", 250, required=True),
+                              field=_clean_text(row["field"], "依据字段", 40, required=True)))
+        if row["verdict"] == "include":
+            refs.append({"object_id": oid, "version": version})
+    if positive_rule(match) or match["none"] or match["exclude_ids"] or match["include_refs"] != refs:
+        _fail("语义分类的成员必须与逐条核对的纳入版本完全相同，不能叠加关键词规则。")
+    return {"decisions": decisions}
+
+
+def _connections(raw):
+    if not isinstance(raw, list) or len(raw) > 24:
+        _fail("分类之间的直接联系最多 24 条。")
+    output = []
+    for row in raw:
+        if not isinstance(row, Mapping) or set(row) != {"class_id", "version", "predicate", "reason"}:
+            _fail("分类联系需要对方分类编号、版本、关系名称与理由。")
+        cid = _pos_int(row["class_id"], "分类编号")
+        version = _pos_int(row["version"], "分类版本")
+        if max(cid, version) >= 2**53 or any(c["class_id"] == cid for c in output):
+            _fail("目标分类重复或编号越界。")
+        output.append(dict(class_id=cid, version=version,
+                           predicate=_clean_text(row["predicate"], "关系名称", 24, required=True),
+                           reason=_clean_text(row["reason"], "分类关联理由", 250, required=True)))
+    return output
+
+
 def normalize_definition(raw: Any) -> dict[str, Any]:
     """严格规范化 ClassificationDefinitionV1；任何未知键或越界载荷直接拒绝。"""
     if not isinstance(raw, Mapping):
@@ -176,7 +229,7 @@ def normalize_definition(raw: Any) -> dict[str, Any]:
     version = raw.get("schema_version", CLASSIFICATION_SCHEMA_VERSION)
     if isinstance(version, bool) or version != CLASSIFICATION_SCHEMA_VERSION:
         _fail("不支持的定义版本：" + repr(version), detail={"field": "schema_version"})
-    return {
+    result = {
         "schema_version": CLASSIFICATION_SCHEMA_VERSION,
         "name": _clean_text(raw.get("name"), "分类名称", 48, required=True),
         "aliases": _clean_strings(raw.get("aliases"), "别称", max_items=24, max_len=80),
@@ -188,6 +241,11 @@ def normalize_definition(raw: Any) -> dict[str, Any]:
         "retrieval_terms": _clean_strings(raw.get("retrieval_terms"), "补查词", max_items=24, max_len=80),
         "match": _clean_match(raw.get("match")),
     }
+    if "semantic" in raw:
+        result["semantic"] = _semantic(raw["semantic"], result["match"])
+    if "connections" in raw:
+        result["connections"] = _connections(raw["connections"])
+    return result
 
 
 def canonical_json(value: Any) -> str:
@@ -309,7 +367,7 @@ def diff_definitions(old: Mapping[str, Any] | None, new: Mapping[str, Any]) -> l
     new = normalize_definition(new)
     changes = []
     for key in ("name", "aliases", "definition", "include_when", "exclude_when",
-                "positive_examples", "negative_examples", "retrieval_terms", "match"):
+                "positive_examples", "negative_examples", "retrieval_terms", "match", "semantic", "connections"):
         if old.get(key) != new.get(key):
             changes.append({"field": key, "from": old.get(key), "to": new.get(key)})
     return changes

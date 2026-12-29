@@ -20,7 +20,7 @@ from ...ontology.classification_registry import ClassificationError
 from ...ontology.classification_rules import ClassificationError as RuleError
 from ...storage import db
 from ..data_atlas import atlas
-from ..data_views import library
+from ..data_views import library, prepare_exploration
 from ..examples import require as require_examples
 
 router = APIRouter()
@@ -245,6 +245,8 @@ def dispatch(cfg, action, body):
         world.execute("BEGIN")
         scope = authorize(world, body.get("account"), body.get("room"))
         bucket = binding(world, scope)
+        if action == "exploration":
+            return prepare_exploration(world, scope, body)
         if action == "library":
             heads = view_store.catalog(log, bucket, with_rules=True)
             return dict(library(world, scope, heads, body), revision=_revision(world, scope, bucket, heads, log))

@@ -51,6 +51,7 @@ def initial(spec):
         processed_parts=0,
         remaining=spec["eligible"],
         finished_batches=0,
+        **({"acceptance_result": None} if spec.get("acceptance") else {}),
     )
 
 
@@ -163,7 +164,7 @@ class Journal:
             "all": "1",
             "recover": "recoverable=1",
             "active": "state IN ('queued','running')",
-            "broken": "state IN ('failed','partial','cancelled')",
+            "broken": "state IN ('failed','partial','cancelled') OR (state='completed' AND acceptance_state='unmet')",
             "suggestions": "drafts>0 OR classes>0 OR work_items>0",
             "day": "mode='member_day'",
             "new": "mode='incremental'",
@@ -217,6 +218,8 @@ class Journal:
                    json_extract(result,'$.processed') AS processed,json_array_length(result,'$.drafts') AS drafts,
                    json_array_length(result,'$.classes') AS classes,
                    coalesce(json_array_length(result,'$.work_items'),0) AS work_items,
+                   CASE WHEN json_type(spec,'$.acceptance')='object' THEN
+                     coalesce(json_extract(result,'$.acceptance_result.status'),'pending') END AS acceptance_state,
                    json_extract(spec,'$.parent') AS parent,
                    json_extract(spec,'$.version')=:version AND json_type(result,'$._resume')='object'
                        AND json_extract(result,'$.continued_by') IS NULL AS checkpoint
@@ -230,13 +233,18 @@ class Journal:
                     OR instr(coalesce(to_date,''),:q) OR id=:q
                )
                SELECT id,created_at,state AS status,task,model,mode,total,from_date,to_date,
-                   object_title,processed,drafts,classes,work_items,parent,recoverable
+                   object_title,processed,drafts,classes,work_items,parent,recoverable,acceptance_state
                FROM matched WHERE ("""
                 + allowed[filter_by]
                 + """) ORDER BY sequence DESC LIMIT :size""",
                 params,
             ).fetchall()
             items = [dict(row) for row in rows[:limit]]
+            for item in items:
+                if item["acceptance_state"] is None:
+                    del item["acceptance_state"]
+                elif item["status"] != "completed":
+                    item["acceptance_state"] = "pending" if item["status"] in LIVE else "incomplete"
             return dict(runs=items, next=items[-1]["id"] if len(rows) > limit else "")
 
     def _checkpoint(self, conn, bucket, spec):

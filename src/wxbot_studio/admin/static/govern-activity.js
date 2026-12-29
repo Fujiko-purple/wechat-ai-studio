@@ -21,6 +21,9 @@
     ["catalog","search"],["find","search"],["inspect","book"],["inspect_many","book"],["draft","file"],
     ["read_material","book"],["read_sources","records"],["reading_status","activity"],
     ["read_classifications","layers"],["compare_classifications","lineage"],
+    ["read_neighborhood","lineage"],["read_classification_queue","stack"],
+    ["read_classification_boundary","layers"],
+    ["propose_semantic_classification","layers"],["propose_relation","lineage"],["propose_class_connection","lineage"],
     ["read_field_templates","file"],["read_records","stack"],
     ["search","search"],["compare_topics","lineage"],["test_view","lab"],["topic_material","stack"],
   ]);

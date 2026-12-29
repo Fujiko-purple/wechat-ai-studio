@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..curator import manifest, recheck, workspace
+from ..ontology import proposals, relation_changes, semantic_membership
 from .data import _count, _rows, db_path, open_readonly
 
 #: 列表每页条数（母文档 §14.1：待审提案一屏能看完；翻页用 ?page=）。
@@ -64,6 +65,9 @@ CLASSIFICATION_ACTIONS = frozenset({
 })
 STRUCTURE_ACTIONS = frozenset({"merge_classification", "split_classification"})
 TEMPLATE_ACTIONS = frozenset({"publish_field_template", "retire_field_template"})
+RELATION_ACTIONS = {"add": "添加关系", "edit": "修订关系", "remove": "移除关系"}
+RELATIONS = {"appears_in": "出现于", "related_to": "关联", "origin_of": "来源",
+             "belongs_to": "属于", "mentions": "提及"}
 
 #: object_type 的中文名（objects DDL 的闭集）。
 OBJECT_TYPE_LABELS: dict[str, str] = {
@@ -331,6 +335,13 @@ SELECT p.id                         AS id,
        p.run_id                     AS run_id,
        p.review_note                AS review_note,
        substr(p.rationale, 1, 100) AS rationale_preview,
+       p.idempotency_key LIKE 'relation-change:v1:%' AS managed_relation,
+       CASE WHEN json_valid(p.diff_json) THEN json_extract(p.diff_json, '$.relation_change.mode') END AS relation_mode,
+       CASE WHEN json_valid(p.diff_json) THEN json_array_length(p.diff_json, '$.relation_change.quotes') END AS quote_count,
+       CASE WHEN json_valid(p.diff_json) THEN json_extract(p.diff_json, '$.relation_change.target.version') END AS link_version,
+       link_target.version AS link_current,
+       ag.state AS link_access, ra.enabled AS link_account, rg.enabled AS link_group,
+       CASE WHEN json_valid(p.payload_json) THEN json_array_length(p.payload_json,'$.definition.semantic.decisions') END AS decision_count,
        CASE WHEN json_valid(p.payload_json) THEN json_extract(p.payload_json, '$.group_scope_id') END AS classification_group_scope_id,
        CASE WHEN json_valid(p.payload_json) THEN json_extract(p.payload_json, '$.target_class_id') END AS classification_class_id,
        CASE WHEN json_valid(p.payload_json) THEN json_extract(p.payload_json, '$.source_class_id') END AS classification_source_class_id,
@@ -367,6 +378,13 @@ SELECT p.id                         AS id,
   FROM proposals p
   LEFT JOIN objects o ON o.id = p.target_object_id
   LEFT JOIN semantic_classes sc ON sc.class_id = CASE WHEN json_valid(p.payload_json) THEN json_extract(p.payload_json, '$.target_class_id') END
+  LEFT JOIN objects link_target ON link_target.scope_id=o.scope_id AND link_target.id =
+       CASE WHEN json_valid(p.diff_json) THEN json_extract(p.diff_json,'$.relation_change.target.id') END
+  LEFT JOIN account_groups ag ON ag.group_scope_id=o.scope_id AND ag.group_scope_id =
+       CASE WHEN json_valid(p.diff_json) THEN json_extract(p.diff_json,'$.relation_change.group') END
+       AND ag.account_scope_id=CASE WHEN json_valid(p.diff_json) THEN json_extract(p.diff_json,'$.relation_change.account') END
+  LEFT JOIN accounts ra ON ra.scope_id=ag.account_scope_id
+  LEFT JOIN groups rg ON rg.scope_id=ag.group_scope_id
   LEFT JOIN field_templates ft ON ft.template_id = CASE WHEN json_valid(p.payload_json) THEN json_extract(p.payload_json, '$.template_id') END
 """ + _TARGET_JOINS + """
   LEFT JOIN field_templates rt ON rt.template_id = tr.template_id
@@ -475,6 +493,50 @@ def _decorate_row(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+def _relation_review(conn, proposal):
+    """Read historical evidence only within the original, still-authorized account and group."""
+    try:
+        change = proposal["diff"][relation_changes.MARKER]
+        scope = manifest.authorize(conn, change["account"], change["group"])
+        if not relation_changes.visible_to(conn, scope, proposal):
+            return None, "关系提案与当前授权不匹配"
+        source, target = change["source"], change["target"]
+        if source["id"] != proposal["target_object_id"]:
+            return None, "关系方向与原提案不符"
+        versions = dict(conn.execute(
+            "SELECT id, version FROM objects WHERE scope_id=? AND id IN (?,?)",
+            (scope.group_scope_id, source["id"], target["id"]),
+        ))
+        if len(versions) != 2:
+            return None, "关系两端不在同一授权群"
+        warning, impact = "", {}
+        if proposal["review_status"] == "pending":
+            if any(versions[head["id"]] != head["version"] for head in (source, target)):
+                warning = "关系两端的知识版本已变化，请重新核对"
+            else:
+                try:
+                    impact = relation_changes.review(conn, scope, proposal).get("impact", {})
+                except relation_changes.RelationError as exc:
+                    if exc.status == 403:
+                        return None, "无权读取这份关系建议"
+                    warning = "关系或依据已变化，请重新核对"
+
+        def display(side):
+            if not side:
+                return None
+            base = RELATIONS.get(side["relation"], side["relation"])
+            return dict(label=side.get("predicate") or base, base=base, note=side.get("note") or "")
+        return dict(
+            action_label=RELATION_ACTIONS[change["mode"]], source=source, target=target, impact=impact,
+            title=source["name"]+" → "+target["name"], before=display(change["before"]), after=display(change["after"]),
+            quotes=[dict(q, field_label=_field_label(q["field"]),
+                         name=source["name"] if q["object_id"] == source["id"] else target["name"])
+                    for q in change["quotes"]],
+        ), warning
+    except (manifest.Problem, KeyError, ValueError, TypeError, RecursionError):
+        return None, "关系提案不可用，请重新检查授权与范围"
+
+
 def list_pending(
     conn: sqlite3.Connection, page: int = 1, page_size: int = PAGE_SIZE, *, view: str = "open"
 ) -> list[dict[str, Any]]:
@@ -483,7 +545,20 @@ def list_pending(
     number = max(1, int(page or 1))
     statuses = REVIEW_VIEWS.get(view, REVIEW_STATUSES)
     rows = _rows(conn, _LIST_SQL, (json.dumps(statuses), size, (number - 1) * size))
-    return [_decorate_row(dict(row)) for row in rows]
+    result = [_decorate_row(dict(row)) for row in rows]
+    for row in result:
+        if row["managed_relation"]:
+            # Never expose stored endpoint names, predicate, excerpts or reasons in a list projection.
+            row.update(action_label=RELATION_ACTIONS.get(row["relation_mode"], "关系变更"),
+                       target_hint="知识关系", rationale_preview="")
+            if not (row["link_access"] == "active" and row["link_account"] and row["link_group"] and row["link_current"]):
+                row.update(target_display="关系提案不可用", target_hint="", rationale_preview="", target_name="")
+                row["conflict_line"] = "关系与当前范围不符，请重新核对"
+            elif row["review_status"] == "pending" and row["link_current"] != row["link_version"]:
+                row["conflict_line"] = "目标知识版本已变化，请重新核对"
+        elif row["decision_count"]:
+            row["target_hint"] = f"语义归类 · {row['decision_count']} 条判断"
+    return result
 
 
 def pending_total(conn: sqlite3.Connection) -> int:
@@ -657,6 +732,10 @@ def _payload_view(
     }
     changes = diff.get("changes") if isinstance(diff.get("changes"), list) else []
     fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
+
+    if relation_changes.MARKER in diff:
+        view.update(kind="relation", source="diff")
+        return view
 
     if action_type in CLASSIFICATION_ACTIONS:
         view["kind"] = "classification"
@@ -871,15 +950,18 @@ def _target_view(row: dict[str, Any], scopes: dict[int, dict[str, Any]]) -> dict
     }
 
 
-def _work_session(conn, path, run_id, pid, diff):
+def _work_session(conn, path, run_id, pid, diff, payload):
     """Link to the original activity only while this proposal belongs to that authorised workspace."""
     meta = diff.get("manual_draft_v1") or diff.get("studio_archive_v1")
-    if not run_id.startswith("gov_") or not isinstance(meta, dict):
+    if not run_id.startswith("gov_"):
         return None
+    if not isinstance(meta, dict):
+        meta = diff.get("relation_change") or dict(account=payload.get("account_scope_id"), group=payload.get("group_scope_id"))
     try:
         scope = manifest.authorize(conn, meta.get("account"), meta.get("group"))
         job = workspace.Journal(path).get(workspace.binding(conn, scope), run_id)
-        if not any(d.get("proposal_id") == pid for d in job["drafts"]):
+        if not (any(d.get("proposal_id") == pid for d in job["drafts"]) or
+                any(receipt.get("proposal_id") == pid for receipt in job.get("work_receipts", {}).values())):
             return None
         return dict(account=scope.account_scope_id, room=scope.group_scope_id, partial=job["status"] == "partial")
     except (manifest.Problem, sqlite3.Error, OSError, ValueError, TypeError, AttributeError, KeyError):
@@ -919,7 +1001,12 @@ def detail(cfg: Any, proposal_id: int) -> dict[str, Any] | None:
         target = _target_view(row, scopes)
         action = str(row.get("action_type") or "")
         status = str(row.get("review_status") or "")
-        classification_view = None
+        classification_view = semantic_review = relation = None
+        extra_conflict = ""
+        if relation_changes.managed(dict(row, diff=diff, payload=payload)):
+            relation, extra_conflict = _relation_review(conn, proposals.get(conn, pid))
+            if not relation:
+                return None
         class_current = None
         template_current = None
         structure_mismatch_line = ""
@@ -989,6 +1076,28 @@ def detail(cfg: Any, proposal_id: int) -> dict[str, Any] | None:
                     "review_checks": payload.get("review_checks") if isinstance(payload.get("review_checks"), dict) else None,
                     "source": payload.get("source"),
                 }
+            definition = payload.get("definition")
+            changes = diff.get("changes") if isinstance(diff.get("changes"), list) else []
+            previous = next((item.get("from") for item in changes
+                             if isinstance(item, dict) and item.get("field") == "connections"), None)
+            if isinstance(definition, dict) and (definition.get("semantic") or definition.get("connections") or previous):
+                try:
+                    manifest.authorize(conn, payload.get("account_scope_id"), payload.get("group_scope_id"))
+                    semantic_review = semantic_membership.review(conn, definition, acct_arg, group_arg)
+                    for decision in semantic_review["decisions"]:
+                        decision["field_label"] = _field_label(decision["field"])
+                    if previous:
+                        # A removed connection is absent from the proposed definition. Resolve
+                        # its previous title under the same scope and exact class version.
+                        old_links = semantic_membership.review(
+                            conn, dict(definition, connections=previous), acct_arg, group_arg
+                        )["connections"]
+                        active = {link["class_id"] for link in semantic_review["connections"]}
+                        semantic_review["removed"] = [link for link in old_links if link["class_id"] not in active]
+                except manifest.Problem:
+                    return None
+                except (KeyError, TypeError, ValueError, RecursionError):
+                    extra_conflict = "无法核实语义归类依据，请重新整理"
         if action in TEMPLATE_ACTIONS:
             tid = _as_int(payload.get("template_id"))
             if tid is not None:
@@ -1048,9 +1157,13 @@ def detail(cfg: Any, proposal_id: int) -> dict[str, Any] | None:
                 if up_head_status != "active":
                     upgrade_conflict_line += "（已停用）"
         evidence = list_evidence(conn, pid, scopes)
+        if relation or semantic_review:
+            group_id = target["scope_id"] if relation else group_arg
+            if any(ev["group_id"] != group_id for ev in evidence):
+                return None
         run = None
         run_id = str(row.get("run_id") or "").strip()
-        activity = _work_session(conn, path, run_id, pid, diff)
+        activity = _work_session(conn, path, run_id, pid, diff, payload)
         if run_id:
             run_rows = _rows(conn, _RUN_ONE_SQL, (run_id,))
             if run_rows:
@@ -1072,7 +1185,7 @@ def detail(cfg: Any, proposal_id: int) -> dict[str, Any] | None:
         (action in VERSIONED_ACTIONS and target is not None and base_version != current_version)
         or (action in CLASSIFICATION_ACTIONS and (bool(structure_mismatch_line) or (class_current is not None and base_version != class_current)))
         or (action in TEMPLATE_ACTIONS and template_current is not None and base_version != template_current)
-        or template_mismatch
+        or template_mismatch or bool(extra_conflict)
     )
     conflict = None
     if marked or (status == "pending" and mismatch):
@@ -1082,7 +1195,7 @@ def detail(cfg: Any, proposal_id: int) -> dict[str, Any] | None:
             conflict_current = template_current
         else:
             conflict_current = current_version
-        conflict_line = structure_mismatch_line or _conflict_line(base_version, conflict_current, row.get("review_note"))
+        conflict_line = extra_conflict or structure_mismatch_line or _conflict_line(base_version, conflict_current, row.get("review_note"))
         if template_mismatch:
             conflict_line = upgrade_conflict_line
             if marked and row.get("review_note"):
@@ -1096,6 +1209,8 @@ def detail(cfg: Any, proposal_id: int) -> dict[str, Any] | None:
         }
 
     view = _payload_view(action, payload, diff, scopes, target_fields, upgrade_context)
+    if semantic_review and semantic_review["decisions"]:
+        view["fields"] = [f for f in view["fields"] if f["key"] != "match" and f["value"] not in ("[]", "—")]
     if conflict and view["source"] == "diff":
         for item in view["changes"]:
             if item["field"] in target_fields:
@@ -1116,10 +1231,12 @@ def detail(cfg: Any, proposal_id: int) -> dict[str, Any] | None:
     return {
         "path": str(path),
         "proposal": {
-            "name": name,
+            "name": relation["title"] if relation else name,
             "id": _as_int(row.get("id")),
             "action_type": action,
-            "action_label": "升级记录模板" if upgrade_binding is not None else ACTION_LABELS.get(action, action),
+            "action_label": relation["action_label"] if relation else (
+                "升级记录模板" if upgrade_binding is not None else ACTION_LABELS.get(action, action)
+            ),
             "review_status": status,
             "status_label": REVIEW_STATUS_LABELS.get(status, status),
             "base_version": base_version,
@@ -1135,6 +1252,8 @@ def detail(cfg: Any, proposal_id: int) -> dict[str, Any] | None:
         "target": target,
         "conflict": conflict,
         "payload": view,
+        "semantic_review": semantic_review,
+        "relation": relation,
         "classification": classification_view,
         "manual_draft": isinstance(diff.get("manual_draft_v1"), dict),
         "archive": dict(

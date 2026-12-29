@@ -1,0 +1,32 @@
+/* The workbench preview and the approval page present the same verified evidence. */
+.proof-block{font-size:14px;line-height:1.6;overflow-wrap:anywhere;margin-block:12px;min-width:0}
+.proof-block small{display:inline;color:var(--secondary);font-weight:400;font-size:12px}
+.proof-block h3{font-size:14px;font-weight:650;margin:14px 0 7px}
+.proof-block p{margin:3px 0;line-height:1.65;white-space:pre-wrap}
+.proof-block blockquote{margin:7px 0 8px;border-left:3px solid #a5bce5;background:#f5f8fd;padding:7px 10px;border-radius:0 6px 6px 0;white-space:pre-wrap;line-height:1.65;font-size:13px}
+.proof-block blockquote small,.proof-direction small{display:block}
+.proof-block .proof-stale{color:#97520c}
+.proof-direction{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;padding:12px;background:#f2f6ff;border-radius:8px;text-align:center}
+.proof-direction span{font-size:23px;color:var(--action)}
+.proof-side{display:grid;grid-template-columns:68px minmax(0,1fr);align-items:baseline;padding:10px 4px;gap:8px;border-bottom:1px solid var(--line)}
+.proof-side p,.proof-connection p{font-size:13px;color:var(--secondary)}
+.proof-group,.proof-connection{padding:8px 0;border-top:1px solid var(--line)}
+.proof-block .proof-group,.proof-block .proof-entry{margin:0}
+.proof-block summary{cursor:pointer}
+.proof-group>summary>b{font-size:13px;border-radius:5px;background:#edf5ff;color:#2050a4;padding:3px 7px;margin-right:5px}
+.proof-group[data-verdict=exclude]>summary>b{background:#f0f1f4;color:#5b6170}
+.proof-group[data-verdict=defer]>summary>b{background:#fff2dd;color:#955407}
+.proof-block .proof-entry{padding:6px 0 0 15px;font-size:13px}
+.proof-entry>summary{color:var(--ink)}
+.proof-entry[open]>summary,.proof-group[open]>summary{margin-bottom:4px}
+.proof-group[open]>summary small:not(.proof-version){display:none}
+.proof-block div.proof-entry{padding-top:0}
+.proof-block .proof-group{padding-block:6px;border-bottom:0}
+.proof-block .proof-entry blockquote{margin:5px 0}
+.proof-block .proof-entry blockquote small{display:inline;padding-right:10px}
+.proof-block .proof-entry blockquote small:after{content:" ·"}
+.proof-alert{background:#fff8ec;border:1px solid #f2ddbf;border-radius:8px;padding:10px 12px;margin:12px 0;color:#784007;font-size:13px;line-height:1.65}
+.proof-alert details{padding-top:4px;margin:0;border:none}
+.proof-alert summary{cursor:pointer}
+.proof-alert ul{padding-left:20px;margin:4px 0 0}
+.proof-block .proof-entry>p{margin-left:0}

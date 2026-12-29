@@ -37,6 +37,7 @@ from ..core.message_text import visible as message_view
 import json
 
 from ..ontology import repo as ontology_repo
+from ..ontology.relation_changes import parse_note
 from ..ontology import scope_policy as sp
 from ..storage.jobs import ms_to_iso
 
@@ -771,7 +772,8 @@ def get_object_detail(conn, *, scope_set, object_id):
         dst_id = int(row["dst_object_id"])
         other_id = dst_id if src_id == oid else src_id
         info = counterpart_labels.get(other_id, {})
-        note, note_cut = _truncate(row["note"], PREVIEW_CHARS)
+        decoded = parse_note(row["note"])
+        note, note_cut = _truncate(decoded["note"], PREVIEW_CHARS)
         truncated_chars = truncated_chars or note_cut
         links.append({
             "link_id": int(row["id"]),
@@ -783,6 +785,7 @@ def get_object_detail(conn, *, scope_set, object_id):
             "other_object_type": info.get("object_type"),
             "other_label": info.get("label", ""),
             "note": note,
+            **({"predicate": decoded["predicate"]} if decoded["predicate"] else {}),
             "confidence": float(row["confidence"]),
             "created_at": str(row["created_at"]),
         })

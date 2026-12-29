@@ -228,6 +228,9 @@ def call_tool(conn, name: str, arguments: dict[str, Any], *, scope_set, run_id: 
                 if observed not in (None, 0):
                     return _err("invalid_arguments", "新分类不能指定 observed_version")
                 target = None; base = 0
+            previous = head["definition"] if target is not None else {}
+            if any(definition.get(key) != (previous or {}).get(key) for key in ("semantic", "connections")):
+                return _err("invalid_arguments", "逐条判断与分类联系须在知识管家中完整核对，不能用规则草案改写。")
             evidence_raw = args.get("evidence_msg_uids", [])
             if not isinstance(evidence_raw, list) or any(not isinstance(x, str) for x in evidence_raw):
                 return _err("invalid_arguments", "evidence_msg_uids 必须是字符串数组")

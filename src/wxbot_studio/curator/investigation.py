@@ -13,6 +13,7 @@ from . import prompt_rules
 from ..ontology.draft_policy import DraftError, digest
 from ..ontology import repo
 from . import (
+    acceptance,
     activity,
     archive_review,
     catalog_tools,
@@ -31,6 +32,7 @@ from . import (
     views,
     view_tools,
     task_workbench,
+    semantic_tools,
     source_paging,
     reading_recovery,
 )
@@ -171,6 +173,14 @@ def _correction(tool, code, attempted, repeated):
         hint = "简化筛选。多个名称放入 any 数组，limit 为 1 至 16 的整数，不确定的选项可省略。"
     elif tool == "inspect":
         hint = "id 填已查到的一个正整数编号。"
+    elif tool == "propose_semantic_classification":
+        hint = ("新建用 definition、decisions、rationale。修订用 target_class_id、observed_version、decisions、rationale。"
+                "decisions 每项填 object_id、verdict、reason 和连续原句 quote。请重新提交完整一份。")
+    elif tool == "propose_relation":
+        hint = ("同时填 mode、src_object_id、dst_object_id、src_quote、dst_quote 和 rationale。"
+                "新增或修订需 relation，修订或解除另需 link_id。证据不足请暂缓。")
+    elif tool == "read_classification_boundary":
+        hint = "class_id 只能取自已生效的语义分类。目录为空时新建不需要分类编号，工作稿也没有正式编号。"
     else:
         hint = "根据拒绝原因核对本批允许的操作与必填字段，每次只提交一个完整请求。"
     if attempted >= 2:
@@ -573,6 +583,7 @@ def investigate(
     workbench = None
     work_items = []
     reading_enabled = workbench_enabled and spec.get("reading_version") == 1
+    semantic_enabled = reading_enabled and spec.get("semantic_version") == 1
     operation_digest = _operation_digest if reading_enabled else digest
     if workbench_enabled:
         def work_recheck():
@@ -590,6 +601,10 @@ def investigate(
             allowed.discard("compare_classifications")
         if not catalogue or spec.get("catalog_sources"):
             allowed.update(task_workbench.WRITE_TOOLS)
+        if semantic_enabled:
+            allowed.update(semantic_tools.WRITE)
+        else:
+            allowed.difference_update(semantic_tools.READ, semantic_tools.WRITE)
     source_reader = None
     source_labels = {}
     if reading_enabled and spec.get("catalog_source_grant"):
@@ -763,8 +778,21 @@ def investigate(
     if reading_enabled:
         driver.on_observations_delivered = acknowledge
 
-    native_guide = driver.configure_actions(allowed)
+    native_guide = driver.configure_actions(
+        allowed, grouped=not (focus or compare_ids or spec["test_target"] or spec.get("view_checks")))
     instructions = _instructions(native=bool(native_guide), catalogue=catalogue, focused=focus or compare_ids)
+    if semantic_enabled:
+        instructions = instructions.replace("每个分类先 test_view", "仅创建试分视图时先 test_view").replace(
+            "为新内容试建语义类", "为新内容试建自动分组视图，语义归类工作稿请用 propose_semantic_classification")
+        if catalogue and not spec.get("catalog_sources") and spec.get("acceptance") and set(spec["acceptance"]) <= {
+            "semantic", "classification", "relation", "compare"
+        }:
+            # The short guide keeps the same read tools and safety policy. A trial layout is not a deliverable.
+            instructions = (_POLICY if native_guide else RULES) + _LOOKUP + catalog_tools.INSTRUCTIONS + """
+在本群已有知识内完成核对，不读取群聊原话。仅需查证据时无需设计视图或试算规则。
+可选 plan {steps:[简短步骤],current:步骤序号} 或 observe {title,detail} 记录确有必要的缺口。
+正式分类与语义归类用逐条核对工作稿。只有管理员明确要求试分视图时才使用 test_view 和 classify。
+""" + ("" if native_guide else _TEXT_EXAMPLES)
     if source_reader is not None:
         instructions += "\n" + source_paging.INSTRUCTIONS
         instructions += "\n本批初始消息为空。请按需要用read_sources读取已授权原话；只使用运行器确认完整的uid或s编号作为工作稿证据。"
@@ -772,6 +800,10 @@ def investigate(
         instructions = instructions.replace(
             "任务模式为 catalog 时只能基于现有知识给出视图草案。不读取原始消息。",
             "任务模式为 catalog 且已授权关联原话时，可基于现有知识及本批已展示的原话准备治理工作稿。")
+    elif catalogue and semantic_enabled:
+        instructions = instructions.replace(
+            "任务模式为 catalog 时只能基于现有知识给出视图草案。不读取原始消息。",
+            "本次只读现有知识，不读取原始消息。可给出试分视图、语义分类工作稿与关系建议。")
     if focus or compare_ids:
         instructions += (
             '可选 observe {"title":"待核对","detail":"具体依据和限制"}，read_passage '
@@ -910,16 +942,23 @@ def investigate(
             "该工具只读，不写正式知识，也不把同人引用当作正式撤回或更正。"
         )
     if workbench is not None:
-        messages[0]["content"] += "\n" + task_workbench.PROMPT
+        body = task_workbench.CATALOG_GUIDE if catalogue and not spec.get("catalog_sources") else task_workbench.PROMPT
+        messages[0]["content"] += "\n" + body + "\n" + task_workbench.tool_guide(allowed)
+        if semantic_enabled:
+            guide = semantic_tools.PROMPT
+            if not native_guide:
+                guide = guide.replace("通过 govern 的 tool、arguments 调用", "用 tool、arguments 直接调用")
+            messages[0]["content"] += guide
+            driver.semantic_goals = bool(set(spec.get("acceptance", {})) & {"semantic", "classification", "relation"})
         messages[0]["content"] += (
             "\n工作稿的 evidence_msg_uids 用本批 m1、m2 等标签填写；程序会绑定原消息身份。"
             "工作稿只保存到当前任务，尚未送审。只有管理员核对并送审后才出现待审提案，批准后才生效。"
             + (" 本次现有知识整理已授权批次中逐条列出的关联原话，可据此准备正式工作稿，不可读取其他群聊。"
                if catalogue and spec.get("catalog_sources") else
+               " 本次仅现有知识，允许逐条语义归类、分类联系及知识关系工作稿，不可引用原消息。" if catalogue and semantic_enabled else
                " 本次仅现有知识目录模式，只可读取正式目录，不得生成正式变更工作稿。" if catalogue else "")
         )
-    # Give a valid *single* action for multi-subject questions. A malformed reply
-    # must never be split into independent actions, even if all look read-only.
+    # A short lookup remains a convenient alternative to a group of independent reads.
     multi_lookup = (
         '多个名称可一次查目录，例如 {"purpose":"核对多个词条的含义","tool":"catalog","arguments":{"any":["甲词","乙词"],"limit":8}}。'
         '查到编号后另起一轮用 inspect_many 核对。'
@@ -1067,6 +1106,11 @@ def investigate(
             if any(old.get("id") == item.get("id") for old in work_items):
                 raise Problem("该工作稿已准备，请核对已有成果。")
             work_items.append(copy.deepcopy(item))
+            if (driver.semantic_goals and not spec.get("catalog_sources") and catalogue
+                    and not set(spec["acceptance"]) - {"semantic", "relation", "classification"}):
+                check = acceptance.evaluate(spec["acceptance"], {"work_items": work_items},
+                                            selection=spec.get("exploration"))
+                driver.semantic_update = (acceptance.summary(check), check["status"] == "met")
             if source_reader is not None:
                 used = [old["uid"] for old in item.get("evidence", [])]
                 prior["source_progress"] = source_reader.mark_processed(used)
@@ -1307,12 +1351,48 @@ def investigate(
                 # The ordinary bulk catalogue contains excerpts, not complete fields.
                 # Enrich only bounded workbench reads before recording observed versions.
                 if workbench is not None or analysis is not None:
+                    pending_before = dict(workbench.pending_readings) if reading_enabled else {}
                     complete = []
                     for item in result["items"]:
                         detail = complete_inspection(inventory.inspect(item["id"]))
                         complete.append(detail if reading_enabled else dict(item, fields=detail["fields"], truncated=detail["truncated"]))
-                    if len(dumps(dict(result, items=complete))) <= 5000:
+                    def fits(items):
+                        return len(charter.escape_delimiters(dumps(dict(result, items=items)))) <= 5000
+
+                    if fits(complete):
                         result["items"] = complete
+                    elif reading_enabled:
+                        # Old checkpoints stored only catalogue excerpts in this case. A replay
+                        # must never turn those excerpts into newly signed complete readings.
+                        old = dict(result, items=[dict(item, truncated=True) for item in result["items"]])
+                        if replaying and replaying["digest"] == operation_digest(old):
+                            result = old
+                        else:
+                            # Reserve a continuation for every object first. Pack whole, unchanged
+                            # receipt-bearing rows in input order. A large row need not block later ones.
+                            rows = []
+                            for item, detail in zip(result["items"], complete, strict=True):
+                                oid = item["id"]
+                                # A short item displaced by its neighbours fits a single inspect.
+                                # Only a genuinely incomplete object needs field-by-field paging.
+                                follow = detail.get("continue_reading") or dict(tool="inspect", id=oid)
+                                rows.append(dict(id=oid, name=item["name"][:40], kind=item["kind"],
+                                                 local=item["local"], version=item["version"],
+                                                 truncated=True, continue_reading=follow))
+                            result["truncated"] = True
+                            if not fits(rows):
+                                workbench.pending_readings = pending_before
+                                raise Problem("批量核对的关联资料较长，请减少 ids 条数后再查。")
+                            for i, detail in enumerate(complete):
+                                if not detail.get("truncated") and fits([*rows[:i], detail, *rows[i + 1:]]):
+                                    rows[i] = detail
+                            # Keep useful excerpts when the extra characters fit. No excerpt gets a receipt.
+                            for i, short in enumerate(rows):
+                                if short.get("truncated"):
+                                    excerpt = dict(result["items"][i], **short)
+                                    if fits([*rows[:i], excerpt, *rows[i + 1:]]):
+                                        rows[i] = excerpt
+                            result["items"] = rows
                     else:
                         for item in result["items"]:
                             item["truncated"] = True
@@ -1326,6 +1406,16 @@ def investigate(
                     if (not reading_enabled and analysis is not None and not result.get("truncated") and not item.get("truncated")
                             and activity.public(item) == item):
                         register_analysis(item, "observe_object", copy.deepcopy(item))
+                if reading_enabled:
+                    # Program handles are optional. If they exceed the observation budget,
+                    # keep the exact pre-projection receipts and report handles after delivery.
+                    signed = dict(workbench.pending_readings)
+                    projected = preview_reading_handles(result)
+                    if len(charter.escape_delimiters(dumps(activity.public(projected)))) <= 9000:
+                        result, signed = projected, workbench.pending_readings
+                    issued = {row.get("reading_receipt") for row in result["items"]}
+                    workbench.pending_readings = {**pending_before, **{k: signed[k] for k in issued if k in signed}}
+                    return result
             return preview_reading_handles(result)
         if tool in view_tools.TOOLS:
             outcome = saved_views.call(tool, args)
@@ -1664,6 +1754,11 @@ def investigate(
         }
 
     def describe(tool, args, result):
+        if tool == "read_classification_boundary":
+            return f"{result['name']} · 已核对分类边界和 {len(result['items'])} 条旧判断，共 {result['total']} 条"
+        if tool in semantic_tools.READ:
+            title = result.get("name") or "归类核对"
+            return f"{title} · 本页 {len(result['items'])} 条 / 共 {result['total']} 条线索"
         if tool == "compare_classifications":
             return (f"共同 {result['shared']['count']} 条 · 仅「{result['left']['name']}」"
                     f"{result['left_only']['count']} 条 · 仅「{result['right']['name']}」{result['right_only']['count']} 条")
@@ -2093,6 +2188,8 @@ def investigate(
                 )
                 detail = activity.safe_text(detail)[:300]
                 outcome = dict(refused=detail)
+                if isinstance(exc, semantic_tools.FormatIssue):
+                    parse_code = "invalid_semantic_shape"
                 if tool not in (_PROGRAM_TOOL, _TIMED_TOOL):
                     outcome["error"] = _correction(tool, parse_code, errors, repeated)
                 notes.append(dict(title=label + "未执行", detail=detail))
@@ -2156,10 +2253,12 @@ def investigate(
             continue
         if driver.finish_only:
             raise Problem("未收到有效收尾结论，已停止。本批未计入进度。")
-        # No additional attempt for policy steps, writes, unsafe input or mandatory checks.
+        # A format issue precedes draft creation. Access, evidence and version checks are unchanged.
         repairable = (
             not (automatic or focus or compare_ids or spec["test_target"])
-            and (tool in _REPAIR_READS & allowed or (not action and parse_code in {
+            and (tool in _REPAIR_READS & allowed or
+                 tool in semantic_tools.WRITE and tool in allowed and parse_code == "invalid_semantic_shape"
+                 or (not action and parse_code in {
                 "invalid_json", "invalid_function", "bad_arguments", "bad_summary",
                 "unknown_fields", "bad_purpose", "nested_purpose",
             }))

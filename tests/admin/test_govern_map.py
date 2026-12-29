@@ -199,7 +199,9 @@ class TaskMap(unittest.TestCase):
             page.locator("#gov-presets").wait_for()
             self.assertTrue(page.locator("#gov-panes").is_hidden())
             self.assertEqual(page.locator("#gov-window").input_value(), "catalog")
-            self.assertEqual(page.locator("#gov-presets button").count(), 4)
+            self.assertCountEqual(page.locator("#gov-presets button").evaluate_all(
+                "buttons => buttons.map(b => b.dataset.prompt)"),
+                ["audit", "check", "probe", "class", "organize", "relate"])
         self.browse(check)
 
     @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")

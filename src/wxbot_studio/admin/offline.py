@@ -148,6 +148,8 @@ async def guard(request: Request) -> None:
         if route in _LOCAL:
             return
         action = request.path_params.get("action")
+        if route == "/api/relations/{action}" and action in {"read", "search", "sources", "preview", "submit"}:
+            return
         if (route == "/api/archive-sync/{action}" and action in {"status", "sync"}
                 and request.app.state.archive_source is not None):
             return

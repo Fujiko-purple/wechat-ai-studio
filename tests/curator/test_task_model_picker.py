@@ -10,7 +10,7 @@ from unittest.mock import patch
 from test_model_routes import DONE, REQ, SCOPE, Problem, manual, runner, sample, worklog, launch
 from test_live_notes import fx, envelope
 from wxbot_studio.llm import catalog
-from wxbot_studio.curator import native_tools
+from wxbot_studio.curator import gateway_capabilities, native_tools
 
 FAST = dict(id="fast-demo", label="日常", window=9000, output=1024, inputs=["text"], efforts=[])
 LONG = dict(id="long-demo", label="长文", window=64000, output=8192, inputs=["text"],
@@ -96,7 +96,14 @@ class Picker(unittest.TestCase):
         self.assertIn("本轮核对说明", [e.get("thought") for e in shown["events"]])
 
     def test_fixed_route_effort_and_no_implicit_chain_override(self):
-        service = manual.Manual(self.m.cfg, spawn=lambda f: f(), llm=lambda messages: None)
+        service = manual.Manual(self.m.cfg, spawn=lambda f: f())
+        self.enterContext(patch.dict(os.environ, STUDIO_EVAL_KEY=fx.KEY))
+        read = self.enterContext(patch.object(gateway_capabilities, "_read", return_value=[
+            dict(id=fx.MODEL, reasoning_supported_efforts=["low", "max"])
+        ]))
+        self.assertEqual(service.request("options", {})["models"][1]["efforts"], [])
+        read.assert_not_called()
+        service.request("options", dict(SCOPE, refresh_gateway=True))
         opts = service.request("options", {})
         self.assertIn("max", [v["value"] for v in opts["models"][1]["efforts"]])
         p = service.request("preview", dict(REQ, model=fx.MODEL, effort="max"))

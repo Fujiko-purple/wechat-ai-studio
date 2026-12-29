@@ -14,7 +14,7 @@ from ..ontology import archival
 from ..ontology.draft_policy import digest, DraftError
 from ..storage import db
 from . import agent, archive_review, drafts, activity, comparison, view_checks, view_audit, discovery, sequence_review, topic_probe
-from . import program_recovery, manifest, source_paging
+from . import acceptance, program_recovery, manifest, semantic_targets, source_paging
 from .inventory import Inventory, batch_metrics
 from .investigation import investigate
 from .manifest import MODEL, VERSION, Problem, authorize, verify_batch
@@ -164,11 +164,16 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
     started = time.monotonic()
 
     transferred = False
+    comparisons = set()
 
     def save_activity(event):
         nonlocal transferred
         claim = point is not None and not transferred and data.get("_resume") is point
         log.save(bucket, job, data, activity=event, claim=claim)
+        if "compare" in spec.get("acceptance", {}):
+            pair = acceptance.comparison(data["events"][event[0] - 1], event[1])
+            if pair:
+                comparisons.add(pair)
         transferred = transferred or claim
 
     notes = live_notes.Window(service, bucket, job) if spec["model"] in (MODEL, manifest.ACCOUNT) else None
@@ -311,6 +316,8 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
                     # Previously read objects can be archived while a remote model call is in flight.
                     if not local and label not in ("核对目录", "核对原话"):
                         inventory.verified()
+                    if spec.get("exploration"):
+                        semantic_targets.verify(world, scope, spec["exploration"])
                     if spec.get("compare_ids"):
                         _, signature = comparison.select(inventory, spec["compare_ids"])
                         if signature != spec["comparison_digest"]:
@@ -370,7 +377,7 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
                         inventory,
                         batch=batch,
                         tz=service.tz,
-                        spec=spec,
+                        spec=acceptance.instructions(spec, data),
                         previous=previous,
                         prior=data,
                         llm=call,
@@ -397,8 +404,15 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
                 check("复核结果", "依据、范围与候选版本核对完成")
                 data["_resume"] = None
                 _merge(data, result, batch, i, spec)
+                if spec.get("acceptance"):
+                    data["acceptance_result"] = acceptance.evaluate(
+                        spec["acceptance"], data, comparisons, selection=spec.get("exploration"))
                 receipts = batch if not local and not catalog and not spec.get("source_refs") and not spec.get("sequence") else ()
                 log.save(bucket, job, data, completed=receipts)
+                if spec.get("acceptance"):
+                    assessment = data["acceptance_result"]
+                    trace.note("checkpoint", "核对已保存成果", acceptance.summary(assessment),
+                               output={"rows": assessment["rows"]})
                 trace.note(
                     "finish",
                     "批次已完成",

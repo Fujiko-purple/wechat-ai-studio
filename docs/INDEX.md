@@ -6,6 +6,9 @@
 
 - [架构总览](architecture/01-overview.md) · [知识对象](architecture/02-ontology-model.md) · [检索与上下文](architecture/03-retrieval-and-compiler.md)
 - [治理 Agent](architecture/04-curator-agent.md) · [人工治理](contracts/manual-governance.md) · [治理契约](contracts/governance.md)
+- [逐条语义归类和关系发现](contracts/semantic-governance.md) · [设计约束](adr/ADR-038-semantic-membership-and-links.md) · [验证记录](reports/semantic-governance.md)
+- [大分类局部修订](contracts/classification-boundary.md) · [关系变更](contracts/relation-changes.md) · [手动编辑接口](contracts/relation-editor.md)
+- [同轮只读查询](contracts/governance-read-groups.md) · [固定网关能力与档位](contracts/govern-gateway-capabilities.md)
 - [管家选模型与临时说明](adr/ADR-037-governance-model-selection.md) · [配置模型和档位](design/assistant-settings-usability.md)
 - [完整阅读与来源分页](contracts/governance-reading.md) · [执行过程界面](design/governance-reading-timeline.md)
 - [管家多轮调用决策](adr/ADR-036-governance-tool-protocol.md) · [纠错与模型用量回归](reports/curator-reliability.md)

@@ -72,6 +72,9 @@ def _action_problem(text, code):
             "nested_purpose": "本次未执行。请保留原查询条件，把 purpose 移出 arguments，与 tool、arguments 并列。",
             "sensitive_field": "请求带有敏感字段，已拦截。",
             "unknown_fields": "请求包含未约定的字段。",
+            "ambiguous_shape": "工具请求与结束结论不能同时提交。请等待本次工具回执后再收尾。",
+            "missing_action": "请用 tool 和 arguments 请求工具，或用 done 和 summary 提交结论。",
+            "bad_tool": "tool 只能填写当前允许的一个工具名称。",
             "bad_arguments": "工具参数须放在 arguments 对象中。",
             "bad_summary": "结束说明应为 1 至 1200 字的文本。",
         }.get(code, "模型动作格式未通过校验。")
@@ -278,13 +281,35 @@ class Session:
         self._delivered_observations = set()
         self._context_turn_indexes = ()
         self.calls = self.spent = self.compacted = 0
+        self._group_allowed = set()
+        self.semantic_goals = False
+        self.semantic_update = None
+        self._read_queue = []
+        self._waiting_for_receipt = False
+        self._planning_steps = 0
         self.started = time.monotonic()
 
-    def configure_actions(self, allowed):
+    def configure_actions(self, allowed, *, grouped=True):
+        self._group_allowed = set(allowed) if grouped else set()
         if isinstance(self.llm, native_tools.Pinned):
             self.native = native_tools.Protocol(allowed - {"review_question"})
             return native_tools.GUIDE
         return ""
+
+    def _correction(self, tool, outcome):
+        """Point back to delivered, authorized evidence without echoing a rejected argument."""
+        if tool in ("inspect", "inspect_many"):
+            for index in sorted(self._delivered_observations, reverse=True):
+                _, name, _, compact = self.turns[index]
+                if name in ("catalog", "find") and index not in self._rejections:
+                    rows = json.loads(compact).get("records", [])
+                    ids = [oid for oid, _ in rows if type(oid) is int and 0 < oid < 2**53]
+                    if ids:
+                        return dict(outcome, recent_directory_ids=ids[:8],
+                                    correction="这些是上次非空目录中的部分编号。仅挑与任务有关的条目，目录不计完整阅读。")
+        if tool == "catalog" and "游标" in outcome["refused"]:
+            return dict(outcome, correction="续页保持原条件与 limit，仅追加上页返回的 next_cursor 作为 cursor。改条件请去掉 cursor。")
+        return outcome
 
     def remember(self, action, outcome, label, *, automatic=False):
         tool = action["tool"]
@@ -293,7 +318,14 @@ class Session:
         if self.native and (not automatic or tool == "invalid"):
             self.native.pair(len(self.turns))
         rejected = isinstance(outcome, dict) and "refused" in outcome
+        if not automatic:
+            self._waiting_for_receipt = False
+            if rejected and self._read_queue:
+                outcome = dict(outcome, skipped_reads=len(self._read_queue),
+                               note="本项未通过。其后的查询均未执行，请根据已返回的结果单独纠正。")
+                self._read_queue.clear()
         if rejected:
+            outcome = self._correction(tool, outcome)
             self._rejections.add(len(self.turns))
         request = (
             "" if automatic or rejected else dumps(dict(tool=tool, arguments=action["arguments"]))
@@ -352,6 +384,11 @@ class Session:
             )))
             return messages
         read_succeeded = self.turns and len(self.turns) - 1 not in self._rejections
+        if self.semantic_update and read_succeeded and self.turns[-1][1].startswith("propose_"):
+            progress, ready = self.semantic_update
+            advice = ("所需工作稿已齐。可直接总结依据和缺口，无需查询尚未发布的工作稿或重复提议。" + finish
+                      if ready else "请依据已读材料继续其余目标。不足时说明缺口。")
+            messages.append(dict(role="user", content="当前批次工作稿（尚未送审）" + progress + "。" + advice))
         if self.native:
             if self.turns and self.turns[-1][1] == "invalid":
                 messages.append(dict(role="user", content=native_tools.GUIDE))
@@ -382,6 +419,10 @@ class Session:
                 "read_view",
                 "inspect",
                 "inspect_many",
+                "read_material",
+                "read_neighborhood",
+                "read_classification_queue",
+                "read_classification_boundary",
             }
             recent = [item[1] for item in self.turns[-4:]]
             if (len(recent) == 4 and all(t in reads for t in recent)
@@ -391,8 +432,11 @@ class Session:
                         role="user",
                         content=(
                             "已连续查阅四次。请优先用已见对象完成本次判断或验证，避免循环浏览。"
-                            "若任务是建类，先用 test_view 检查正反对象，再用 classify 留下草案。"
-                            "若仍缺依据，明确缺口再定向查找。工具只能按本次已授权范围使用。"
+                            "语义归类请用 propose_semantic_classification，知识联系请用 propose_relation。"
+                            if self.semantic_goals else
+                            "已连续查阅四次。仅在组织试分视图时先用 test_view 检查正反对象，再用 classify 留下草案。"
+                        ) + (
+                            "依据足够便及时形成工作稿，已完成请收尾。若仍缺依据，说明缺口再定向查找。工具只能按本次已授权范围使用。"
                             + finish
                         ),
                     )
@@ -418,9 +462,61 @@ class Session:
         return min((limit - used for limit, used in caps if limit is not None), default=None)
 
     def needs_summary(self):
+        if self._read_queue:
+            return False
         remaining = self._remaining()
-        return (self.calls + 1 >= self.budget["calls"]
+        return (max(self.calls, self._planning_steps) + 1 >= self.budget["calls"]
                 or (remaining is not None and self.last_input and remaining < 2 * self.last_input + _MAX_OBSERVATION))
+
+    def _parse_plan(self, text):
+        """A group is a compatibility input only. Validate all actions before admitting the first."""
+        if not text.lstrip().startswith("["):
+            action, code, intent = parse(text)
+            self.action_issue = "" if action else _action_problem(text, code)
+            return action, code, intent
+
+        def reject(reason):
+            self.action_issue = "整组未执行。" + reason
+            return None, "invalid_function" if self.native else "invalid_json", ""
+
+        try:
+            rows = _decode(text)
+        except (ValueError, TypeError, RecursionError):
+            return reject(_action_problem(text, "invalid_json"))
+        if not self._group_allowed or self.finish_only:
+            return reject("本次只接受单个请求，请根据已有回执继续。")
+        if not 2 <= len(rows) <= native_tools.MAX_READS:
+            return reject("请用单个对象，或一次提交 2 到 4 项独立的只读查询。")
+        if self._planning_steps + len(rows) >= self.budget["calls"]:
+            return reject("剩余步骤不足以核对整组并收尾。请缩小范围或直接说明已有依据和缺口。")
+        pairs = self.native.group if self.native else (None,) * len(rows)
+        if len(pairs) != len(rows):
+            return reject("无法逐一对应原生函数编号，请重新提交一项查询。")
+        batch = []
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict) or not isinstance(row.get("arguments"), dict):
+                return reject("组内每项必须含 tool 和 arguments 对象。结束或写操作须单独提交。")
+            action, code, intent = parse(dumps(row))
+            if not action:
+                return reject(f"第 {index + 1} 项：" + _action_problem(dumps(row), code))
+            if row.get("tool") != action.get("tool"):
+                return reject("请使用准确的查询工具名，去掉前后空格。")
+            issue = native_tools.group_issue(action, self._group_allowed)
+            if issue:
+                return reject(f"第 {index + 1} 项：" + issue)
+            if any(previous[0] == action for previous in batch):
+                return reject("相同查询只需提交一次，多个条目可用 inspect_many 一起核对。")
+            batch.append((action, intent, pairs[index]))
+        self.action_issue = ""
+        self._read_queue = batch
+        return self._next_read()
+
+    def _next_read(self):
+        action, intent, ref = self._read_queue.pop(0)
+        if self.native:
+            self.native.pending = ref
+        self._waiting_for_receipt = True
+        return action, "", intent
 
     def guard(self):
         remaining = self._remaining()
@@ -438,6 +534,20 @@ class Session:
         probe_type="classification",
         decode=None,
     ):
+        if probe is None and decode is None:
+            if self._waiting_for_receipt:
+                raise Halt("尚未收到前一项查询的执行结果，已停止继续查阅。")
+            if self._read_queue and not self.finish_only:
+                # No new model turn, delivery acknowledgement or model usage. Recheck the
+                # worker lease, scope and budget before each independently dispatched read.
+                self.guard()
+                self.checkpoint("核对同组查询", f"按顺序继续本轮剩余的 {len(self._read_queue)} 项查阅。")
+                self.guard()
+                self._planning_steps += 1
+                return self._next_read()
+            if self._planning_steps > self.calls and self._planning_steps + 1 >= self.budget["calls"]:
+                self.finish_only = True
+            self._read_queue.clear()
         self.guard()
         context = probe if probe is not None else self.context()
         # Freeze the exact request's full observations. Fallback attempts reuse
@@ -637,8 +747,8 @@ class Session:
                 )
                 result = answer
             else:
-                action, code, intent = parse(text)
-                self.action_issue = "" if action else _action_problem(text, code)
+                action, code, intent = self._parse_plan(text)
+                self._planning_steps += 1
                 if native and not text:
                     code = "invalid_function"
                     self.action_issue = native.issue
@@ -649,6 +759,10 @@ class Session:
                     summary = action.get("summary") or (
                         "请求调用 " + action.get("tool", "")
                     )
+                    if self._read_queue:
+                        count = 1 + len(self._read_queue)
+                        event.header["requested_reads"] = count
+                        summary = f"按顺序核对 {count} 项只读查询"
                     event.result(summary, action, usage=used, intent=intent)
                 else:
                     event.result(
