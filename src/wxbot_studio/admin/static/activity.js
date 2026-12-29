@@ -31,6 +31,9 @@
   const search = $("#activity-search");
   const order = $("#order");
   const stateFilter = $("#state-filter");
+  const modelFilter = $("#model-filter");
+  const failedOnly = $("#failed-only");
+  const traceSupport = $("#activity-view").hasAttribute("data-traces");
   const addDays = (d,n) => new Date(Date.parse(d+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
   const groupKey = o => o.account + (o.room ? "."+o.room : "");
   let scopeValue = params.get("account") ? groupKey({account:params.get("account"),room:params.get("room")}) : "";
@@ -39,7 +42,9 @@
   let measure = "total", grouping = "purposes", data, latest, inflight = false, timer;
 
   function resetControls() {
+    clearTimeout(timer);
     scopeValue = model = provider = "";
+    if (modelFilter) modelFilter.open=false;
     period.value = "all";
     stateFilter.value = "";
     $("#kind") ? $("#kind").value="" : $("#purpose").value="";
@@ -86,6 +91,11 @@
       const providers = [...new Set([...data.providers,provider].filter(Boolean))];
       $("#provider").innerHTML = '<option value="">所有服务</option>'+providers.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join("");
       $("#provider").value=provider;
+      const caption=[model,provider].filter(Boolean).join(" · ") || "模型与服务";
+      modelFilter.querySelector("summary span").textContent=caption;
+      modelFilter.querySelector("summary").title=caption;
+      modelFilter.classList.toggle("filtered",Boolean(model||provider));
+      $("#reset-model").disabled=!model&&!provider;
     }
     const shared = new URLSearchParams();
     if (a) shared.set("account",a);
@@ -120,7 +130,7 @@
       tile("已报告 token",s.measured ? num(s.total):"—",s.unsplit ? num(s.unsplit)+" 未拆分输入输出" : "不含估算与未报告","usage","accent"),
       tile("输入 token",s.measured && s.unsplit < s.total ? num(s.input):"—","占已报告用量 "+fraction(s.input,s.total),"enter"),
       tile("输出 token",s.measured && s.unsplit < s.total ? num(s.output):"—","占已报告用量 "+fraction(s.output,s.total),"spark"),
-      tile("模型请求",num(s.calls),[s.failed?num(s.failed)+" 次明确失败":"",s.unknown?num(s.unknown)+" 次用量未知":""].filter(Boolean).join(" · ")||"仅统计实际尝试","models")
+      tile("模型请求",num(s.calls),s.failed?num(s.failed)+" 次失败":"仅统计实际尝试","models",s.failed?"has-failures":"")
     ] : [
       tile("运行记录",num(data.found),num(data.kinds.turn||0)+" 轮群回复","logs","accent"),
       tile("已完成",num(data.status.completed||0),num(data.status.running||0)+" 项进行中","check"),
@@ -128,7 +138,7 @@
       tile("模型请求",num(s.calls),s.measured?num(s.total)+" 已报告 token":"暂无已报告用量","usage")
     ];
     $("#numbers").innerHTML=`<div class="metric-line console-card">${info.join("")}</div>`+
-      (s.estimated||s.unknown?`<p class="metric-note">另有 ${[s.estimated?num(s.estimated)+" 估算 token":"",s.unknown?num(s.unknown)+" 次用量未知":""].filter(Boolean).join(" 和 ")}，均未算入已报告用量。</p>`:"");
+      (s.estimated||s.unknown?`<p class="metric-note">另有 ${[s.estimated?num(s.estimated)+" 估算 token":"",s.unknown?num(s.unknown)+" 次用量未知":""].filter(Boolean).join(" 和 ")}，未算入已报告用量。</p>`:"");
     if (usage) {
       $(".usage-distribution").hidden = data.found===0;
       if (data.found) draw();
@@ -161,8 +171,9 @@
 
   function draw() {
     const bins=series();
-    const calls=measure==="calls", max=Math.max(1,...bins.map(row=>row[measure]));
-    $("#chart-heading").textContent=(calls?"调用":"用量")+(bins[0]?.date.length===7?"月度趋势":"趋势");
+    const calls=measure==="calls", peak=Math.max(0,...bins.map(row=>row[measure])), max=Math.max(1,peak);
+    $("#chart-heading").textContent=(calls?"调用":"用量")+({4:"年度",7:"月度"}[bins[0]?.date.length]||"")+"趋势";
+    $("#breakdown-heading").textContent=calls?"调用分布":"用量分布";
     const colors={input:"var(--usage-blue)",output:"var(--usage-green)",unsplit:"var(--usage-grey)",calls:"var(--usage-blue)"};
     const bars=bins.map((row,i)=>{
       let end=100;
@@ -171,13 +182,14 @@
         end-=h;
         return `<rect x="0" width="100" y="${end}" height="${h}" fill="${colors[k]}"/>`;
       }).join("");
-      const desc=`${row.date}　${num(row.calls)} 次 · ${num(row.total)} token`;
+      const desc=`${row.date} · ${num(row.calls)} 次 · ${num(row.total)} 已报告 token`;
       const tick = i%Math.ceil(bins.length/6)===0 || bins.length<=7;
       return `<button class="chart-bar" aria-label="${desc}" data-start="${row.date}" title="${desc}" data-desc="${desc}">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${rects}</svg>
         <small>${tick?row.date.length===4?row.date:row.date.slice(5):""}</small></button>`;
     });
-    const tip=`${bins.length ? "最高 "+num(max)+(calls?" 次":" token")+" · 选择柱形查看明细" : "时间未记录"}`;
+    const tip=!bins.length?"时间未记录":!peak&&!calls?"暂无已报告用量，可切换到调用次数":
+      "最高 "+num(peak)+(calls?" 次":" token")+" · 点柱形筛选明细";
     $("#usage-chart").innerHTML=`<small class="chart-tip">${tip}</small><div class="chart-bars">${bars.join("")}</div>`;
     $("#legend").innerHTML=calls ? '<small>每次实际模型请求计一次</small>' :
       '<span>输入</span><span>输出</span>'+(data.summary.unsplit?'<span>未拆分</span>':"");
@@ -204,6 +216,9 @@
         period.value="custom";
         $("#start").value=d.length===10?d:d.length===7?d+"-01":d+"-01-01";
         $("#end").value=d.length===10?d:d.length===7?addDays(addDays(d+"-01",32).slice(0,7)+"-01",-1):d+"-12-31";
+        // A chart bin must narrow the current range, including partial months.
+        if (latest.start && $("#start").value < latest.start) $("#start").value=latest.start;
+        if (latest.end && $("#end").value > latest.end) $("#end").value=latest.end;
         load(1);
       };
     });
@@ -221,18 +236,21 @@
         ${usage?"":jumpToStep(item,row)}
       </div>`).join("");
     const summary=item.rows.some(r=>r.source==="summary");
+    const trace=traceSupport && item.kind==="turn" && item.href?.startsWith("/context/") &&
+      ![".",".."].includes(item.id) && item.id && !/[\\/]/.test(item.id)
+      ? `<a class="text-link" href="/traces/${encodeURIComponent(item.id)}">调用追踪 ${icon("arrow")}</a>`:"";
     dlg.show(item.title, `<p>${esc(scopeName(item))}　·　${date(item.at)}</p>
       <p><span class="mono">${esc(item.id)}</span>　${badge(item.task_status||item.status)} ${usage?"任务状态":""}</p>
       ${item.detail?`<p class="task-text">${esc(item.detail)}</p>`:""}
       ${summary?'<p class="notice-bar">这条记录仅保存了任务合计，无法核对每次调用的状态与用量。</p>':""}
       ${panel ? `<h3>${usage?"调用信息":"模型调用"} · ${s.calls} 次${s.skipped?" · 跳过 "+s.skipped+" 项":""}</h3>${panel}` :
          '<p class="task-text">这项操作没有模型调用记录。</p>'}`,
-      '<button class="btn" data-close>关闭</button>'+endpoint(item));
+      '<button class="btn" data-close>关闭</button>'+trace+endpoint(item));
   }
 
   function rowLink(r,i) {
     const clock=date(r.at);
-    return `<article class="event-row">
+    return `<article class="event-row${r.status==="failed"?" call-failed":""}">
       <span class="event-icon">${icon(icons[r.kind]||"file")}</span>
       <div class="event-main">
         <button data-show="${i}">${esc(r.title)} ${badge(r.status)}</button>
@@ -251,20 +269,22 @@
   function useRow(r,i) {
     const m=r.rows[0];
     const summary=m.source==="summary";
-    return `<button class="usage-row" data-show="${i}">
+    return `<button class="usage-row${m.status==="failed"?" call-failed":""}" data-show="${i}">
       <span class="use-name"><strong>${purpose[m.purpose]}</strong>
-        <small>${esc(scopeName(r))}</small></span>
-      <span class="use-model"><strong>${esc(m.model)||"未记录模型"}</strong>
-        <small>${esc(m.provider)||origin[m.source]} · ${date(r.at)}</small></span>
+        <small title="${esc(scopeName(r))}">${esc(scopeName(r))}</small></span>
+      <span class="use-model"><strong title="${esc(m.model)}">${esc(m.model)||"未记录模型"}</strong>
+        <small title="${esc(m.provider)||origin[m.source]} · ${date(r.at)}">${esc(m.provider)||origin[m.source]} · ${date(r.at)}</small></span>
       <span class="token-line"><small>输入 / 输出</small>${num(m.input)} / ${num(m.output)}</span>
       <span class="bill-total">${m.estimated?"约 ":""}${num(m.total)}
-        <small>${summary?num(m.calls)+" 次合计":"token"}</small></span>
+        <small>${summary?num(m.calls)+" 次合计":m.total==null?"用量未知":"token"}</small></span>
       <span class="use-state">${summary?'<span class="console-small info">历史汇总</span>':badge(m.status)}
         <small>${m.elapsed!=null?ms(m.elapsed):""}</small></span>${icon("next")}
     </button>`;
   }
 
   function rows() {
+    failedOnly.setAttribute("aria-pressed",String(latest.status==="failed"));
+    failedOnly.textContent=latest.status==="failed"?"取消只看失败":"只看失败";
     $("#result-count").textContent="· "+num(data.found)+" 条";
     $("#activity-list").hidden=false;
     const header=`<div class="usage-row table-labels"><span>用途 / 范围</span><span>模型 / 时间</span><span>输入 / 输出</span><span>用量</span><span>状态</span></div>`;
@@ -355,6 +375,26 @@
   filter.onsubmit=e=>{e.preventDefault(); clearTimeout(timer);load(1);};
   filter.onreset=e=>{e.preventDefault();resetControls();};
   order.onchange=()=>load(1);
+  failedOnly.onclick=()=>{
+    stateFilter.value=stateFilter.value==="failed"?"":"failed";
+    load(1);
+  };
+  if (modelFilter) {
+    $("#reset-model").onclick=()=>{
+      model=provider="";
+      modelFilter.open=false;
+      load(1);
+    };
+    document.addEventListener("click",event=>{
+      if(!modelFilter.contains(event.target)) modelFilter.open=false;
+    });
+    modelFilter.addEventListener("keydown",event=>{
+      if(event.key==="Escape") {
+        modelFilter.open=false;
+        modelFilter.querySelector("summary").focus();
+      }
+    });
+  }
   search.oninput=e=>{clearTimeout(timer);if(!e.isComposing)timer=setTimeout(()=>load(1),330);};
   $("#sync").onclick=()=>load(page).then(()=>{if($("#activity-error").hidden)toast("记录已刷新");});
   if (!usage) {

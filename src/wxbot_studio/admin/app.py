@@ -125,6 +125,9 @@ def _register_routers(app: FastAPI) -> set[str]:
             continue                                 # 还没实现，导航里显示为灰项
         if module_name not in registered:
             app.include_router(router)
+            if (module_name == "assistant" and app.state.offline_govern
+                    and app.state.cfg.get("admin.manage_govern_models") is True):
+                app.include_router(module.govern_models_router)
             registered.add(module_name)
         ready.add(key)
     app.state.router_errors = errors

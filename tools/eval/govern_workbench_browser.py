@@ -407,17 +407,17 @@ def run_viewport(name, viewport, evidence_dir=None):
 
                 # Old operations remain reachable through native details and real dialogs.
                 more="#gov-tools-small" if viewport[0]<700 else "#gov-tools"
-                page.locator(more+" > summary").click()
                 legacy=[("#gov-progress-small" if viewport[0]<700 else "#gov-coverage","增量进度"),
                         ("#gov-tools-small [data-overlaps]" if viewport[0]<700 else "#gov-overlaps","重复与同源"),
                         ("#gov-archive-small" if viewport[0]<700 else "#gov-archive","归档知识"),
                         ("#gov-day-small" if viewport[0]<700 else "#gov-day","成员近况")]
                 for selector,label in legacy:
+                    page.locator(more+" > summary").click()
                     page.locator(selector).click()
                     page.wait_for_function("() => document.querySelector('#gov-dialog')?.open")
                     check("legacy mode opens: "+label,page.locator("#gov-dialog").evaluate("e=>e.open"))
                     close()
-                page.locator(more+" > summary").click()
+                    check("tools menu closes after "+label,not page.locator(more).evaluate("el=>el.open"))
                 open_card(REORG_TITLE)
                 check("reorg is a candidate before handoff",counts(fixture["world_db"])["reorg_changesets"]==baseline["reorg_changesets"])
                 page.locator("#gw-confirmed").check()
@@ -572,8 +572,9 @@ def run_viewport(name, viewport, evidence_dir=None):
                 check("source ledger covers full originals not preview",source_progress.get("read")==2 and source_progress.get("partial")==0 and source_progress.get("remaining")==0 and source_progress.get("processed")==0,source_progress)
                 reading_progress=reading_detail["reading_progress"]
                 meter=page.locator("#gov-meter").inner_text()
-                check("paged catalogue top meter uses exact reading DTO",f"已读材料 {reading_progress['complete_objects']} / {reading_progress['total_objects']}" in meter and f"已读来源 {source_progress['read']} / {source_progress['readable']}" in meter)
-                check("paged catalogue top meter does not claim incremental checks","完整检查" not in meter and "选中" not in meter)
+                check("paged catalogue shows coverage immediately",page.locator("#gov-info").evaluate("e=>e.open") and page.locator("#gov-meter").is_visible())
+                check("paged catalogue meter uses exact reading DTO",f"已读材料 {reading_progress['complete_objects']} / {reading_progress['total_objects']}" in meter and f"已读来源 {source_progress['read']} / {source_progress['readable']}" in meter)
+                check("paged catalogue meter does not claim incremental checks","完整检查" not in meter and "选中" not in meter)
                 check("source cursor actually used across multiple tool calls",sum(e.get("tool")=="read_sources" for e in reading_detail["events"])>=3 and any('"cursor"' in message["content"] for call in reading_model.calls for message in call if message["role"]=="assistant"))
                 check("reading alone leaves formal data unchanged",counts(fixture["world_db"])==reading_baseline)
                 page.locator("#gov-execution > summary").click()

@@ -1,0 +1,25 @@
+<dialog id="console-settings" aria-labelledby="settings-title">
+  <header><h2 id="settings-title">设置</h2><button type="button" class="quiet" data-dismiss aria-label="关闭设置">{{ icon('close') }}</button></header>
+  {% if not offline_govern %}
+  <h3>机器人</h3>
+  <div>{{ nav_page('persona') }}{{ nav_page('models') }}{{ nav_page('media') }}</div>
+  <h3>群设置</h3>
+  <div>
+    <a href="/rooms" data-scope-link>{{ icon('group') }}群聊管理</a>
+    {% for route, name, symbol in [('/rehearsal','群聊预演','lab'),('/channels','接入与恢复','activity'),('/rooms/daily','每日动态','clock'),('/rooms/memo','滚动备忘','records'),('/rooms/games','塔罗牌','spark')] %}
+      <a href="{{ route }}" data-nav-page="{{ route }}" data-scope-link>{{ icon(symbol) }}{{ name }}</a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p>离线治理只使用本地存档，机器人设置与收发服务未开放。</p>
+  <div><a href="/rooms" data-scope-link>{{ icon('group') }}群聊与存档</a>{{ nav_page('media') }}</div>
+  {% endif %}
+  <h3>运行与诊断</h3>
+  <div>{{ nav_page('dashboard') }}{{ nav_page('traces') }}{{ nav_page('ops') }}{{ nav_page('internal') }}</div>
+</dialog>
+{# A permission-filtered page directory for Ctrl+K, independent of sidebar visibility. #}
+<div id="knowledge-directory" hidden>
+  {% for key in ('govern','open_records','reorganize','wiki','lab','originals','lineage','inbox','curator_runs') %}
+    {{ nav_page(key) }}
+  {% endfor %}
+</div>

@@ -1,0 +1,33 @@
+/* A single-line composer, even with long provider-specific names. */
+#gov-model-picker{position:relative;display:flex;align-items:center;min-width:0;max-width:44%;gap:1px;color:#465673;font-size:13px}
+#gov-model-picker.enhanced #gov-model{position:absolute;width:1px;height:1px;opacity:0;padding:0;pointer-events:none}
+#gov-model-picker button{display:flex;align-items:center;gap:5px;padding:4px 6px;border:0;background:transparent;color:inherit;font:inherit;border-radius:8px;min-width:0;min-height:32px}
+#gov-model-picker button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#gov-model-picker button .icon{flex:none;height:15px;width:15px}
+#gov-model-picker>button[aria-expanded=true] .icon{transform:rotate(180deg)}
+#gov-model-picker>button[aria-expanded=true],#gov-model-picker button:not(:disabled):hover,#gov-model-settings:hover{background:#eef3fa;color:var(--action)}
+#gov-model-picker button:focus-visible,#gov-model-settings:focus-visible{outline:2px solid var(--action);outline-offset:-2px}
+#gov-model-picker:has(#gov-effort-button:not([hidden])) #gov-model-button .icon{display:none}
+#gov-model-picker #gov-effort-button{color:var(--action);font-weight:500;max-width:45%;flex-shrink:0}
+#gov-model-menu{position:absolute;bottom:calc(100% + 6px);z-index:5;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px #283d6124;background:white;color:var(--ink);font-size:14px;overflow:hidden}
+#gov-model-menu.below{top:calc(100% + 6px);bottom:auto}
+#gov-model-search,#gov-model-settings{display:flex;align-items:center;gap:8px;padding:0 14px;color:#667896;flex:none;height:42px}
+#gov-model-search{border-bottom:1px solid #eef1f6}
+#gov-model-query{flex:1 1 0;min-width:0;border:none;outline:0;box-shadow:none;padding:0;color:var(--ink);background:transparent;font:inherit}
+#gov-model-settings{border-top:1px solid #eef1f6;font-size:13px}
+#gov-model-settings .icon:last-child{margin-left:auto}
+#gov-model-list{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;padding:3px 6px 6px}
+#gov-model-list strong,#gov-model-list p{display:block;font-size:12px;font-weight:500;padding:8px 8px 3px;color:#697998;overflow-wrap:anywhere}
+#gov-model-list button{width:100%;justify-content:space-between;padding:7px 8px;min-height:35px;text-align:left}
+#gov-model-list button[aria-pressed=true]{color:var(--action);font-weight:500}
+#gov-model-list button span{white-space:normal;overflow-wrap:anywhere}
+@container(max-width:660px){
+  #gov-model-picker{max-width:47%;font-size:12px}
+  #gov-model-picker>button{padding-inline:3px;gap:2px}
+  #gov-model-picker .icon{height:13px;width:13px}
+  #gov-model-list button{min-height:40px}
+}
+@container(max-width:400px){
+  #gov-model-picker{flex:1.5 1 0;max-width:none;justify-content:flex-end}
+  #gov-model-picker>button{padding-inline:2px}
+}

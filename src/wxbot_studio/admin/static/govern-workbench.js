@@ -82,7 +82,13 @@
       }
       host.hidden=false;
       const empty=["queued","running"].includes(job.status) ? "正在整理，建议将显示在这里。" : "本轮没有正式分类、模板、记录或重组建议。";
-      const next=items.length ? `<header><h3>整理成果 <small>${items.length} 项</small></h3></header>
+      const pending=items.filter(item=>["pending","submitted"].includes(item.status));
+      const pid=pending.length===1 ? pending[0].receipt?.proposal_id : null;
+      const destination=Number.isSafeInteger(pid) && pid>0 ? "/inbox/"+pid : "/inbox";
+      const progress=pending.length
+        ? `<a class="text-link" href="${destination}">待审核 ${pending.length} 项 · 查看审核进度 →</a>`
+        : "";
+      const next=items.length ? `<header><h3>整理成果 <small>${items.length} 项</small></h3>${progress}</header>
         <div class="gw-list">${items.map(outcome).join("")}</div>` : `<p class="gw-empty">${empty}</p>`;
       // Keep keyboard focus and the current position when only run events change.
       if(markup!==next) {

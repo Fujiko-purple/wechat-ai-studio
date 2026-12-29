@@ -2,6 +2,7 @@
 .log-switch{flex-wrap:wrap;gap:6px 16px;margin-bottom:12px;padding-bottom:9px}
 .log-switch nav{gap:20px}
 .log-switch nav a{font-size:14px;line-height:24px;padding:5px 1px 11px;margin-bottom:-10px}
+.log-switch nav{white-space:nowrap}
 .log-switch .log-counts{margin-left:auto;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .log-switch .toolbar{margin:0;gap:8px;flex-wrap:nowrap}
 .log-switch .toolbar .btn{display:inline-flex;min-height:32px;border-radius:7px;gap:5px;padding:5px 10px;font-size:13px}
@@ -46,12 +47,17 @@
   #activity-view[data-mode=logs] #activity-filter .activity-query{flex-basis:175px}
 }
 @media(max-width:600px){
-  .log-switch{padding-bottom:6px;margin-bottom:8px}
+  .log-switch{padding-bottom:6px;margin-bottom:8px;grid-template-columns:auto 1fr;gap:6px}
+  .log-switch nav{grid-column:1/-1}
+  .log-switch .log-counts{margin:0;grid-row:2;grid-column:1}
+  .log-switch .toolbar{grid-row:2;grid-column:2}
+  .log-switch:has(#auto-sync) .toolbar{grid-column:1/-1;justify-self:start}
+  .log-switch #activity-since{grid-column:1/-1;grid-row:3}
   .log-switch nav{gap:10px}
   .log-switch .toolbar{gap:4px}
   .log-switch .toolbar .btn{padding:4px 7px;min-height:30px}
   .log-switch .btn .icon{display:none}
-  .log-switch .log-counts{font-size:11px}
+  .log-switch .log-counts{font-size:11px;margin:0}
   #activity-view[data-mode=logs] #activity-filter :is(select,#activity-scope){width:0;max-width:100%}
   #activity-view[data-mode=logs] #activity-filter .activity-query{max-width:none;flex-basis:70%}
   #activity-view[data-mode=logs] .activity-metric{padding-inline:11px}
@@ -65,7 +71,6 @@
   .log-switch nav a{font-size:13px}
 }
 @media(max-width:345px){
-  .log-switch{display:flex}
-  .log-switch .toolbar{order:2}
-  .log-switch .log-counts{order:3;width:100%}
+  .log-switch .toolbar .btn{padding-inline:4px}
+  .log-switch #counts{max-width:120px;white-space:normal}
 }

@@ -480,9 +480,13 @@ def test_page_is_csp_safe_and_nav_links_the_page():
         assert 'style="' not in body and " onclick=" not in body and " onload=" not in body
         expected = ["admin.js", script + ".js"]
         if script == "views":
-            expected[1:1] = ["knowledge-watch.js", "view-checks.js", "topic-run.js", "topic-flow.js", "suggestions.js"]
+            expected[1:1] = ["knowledge-watch.js", "view-checks.js", "topic-run.js", "topic-flow.js",
+                             "suggestions.js", "knowledge-library.js"]
             expected.append("classifications.js")
             assert "/static/suggestions.css" in body and 'id="v-ideas"' in body
+            assert "/static/knowledge-library.css" in body and "/static/library.css" not in body
+        else:
+            assert "/static/knowledge-library.css" not in body
         assert re.findall(r'<script src="/static/([^"?]+)[?]v=[a-f0-9]{12}"', body) == expected
         assert body.count("<script") == len(expected) and f"/static/{script}.css" in body
         assert 'class="nav-link is-active" href="/views" aria-current="page"' in body

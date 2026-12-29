@@ -1,4 +1,64 @@
 .split:has(.records){margin-top:0}
+.studio-home{container-type:inline-size}
+.studio-home .panel{padding:16px 18px;border-radius:11px;box-shadow:none}
+.studio-home .heading{gap:6px 12px;flex-wrap:wrap}
+.studio-home .heading h2,.studio-home .home-quick h2{font-size:16px}
+.studio-home .heading .link{white-space:nowrap}
+.studio-home :is(.home-numbers,.home-overview,.home-side,.home-quick>div){display:grid;gap:14px}
+.studio-home .home-numbers{margin:16px 0 14px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.studio-home .home-numbers .panel{padding:14px 18px;transition:border-color .15s}
+.studio-home .home-numbers .panel:hover{border-color:#88aff0}
+.studio-home .home-numbers span{display:flex;gap:7px;align-items:center;color:var(--secondary);font-size:13px}
+.studio-home .home-numbers span .icon:last-child{margin-left:auto}
+.studio-home .home-numbers strong{display:inline-block;margin-top:8px;font-size:26px;font-variant-numeric:tabular-nums;line-height:1.2;letter-spacing:-.4px}
+.studio-home .home-pending{color:#aa5300}
+.studio-home .home-numbers small{font-size:13px}
+.studio-home .home-overview{grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr)}
+.studio-home .home-side{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+.studio-home .home-messages{padding-bottom:6px}
+.studio-home .home-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;align-items:center;border-top:1px solid var(--line)}
+.studio-home .home-line span{grid-column:1/-1}
+.studio-home .home-line :is(span,b),.studio-home .home-actions a span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.studio-home .home-line time,.studio-home .home-recent small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.studio-home .home-line.own{color:var(--action)}
+.studio-home .home-actions a:not(.link){display:flex;align-items:center;gap:10px;padding:15px 0;border-top:1px solid var(--line)}
+.studio-home .home-actions a:not(.link) span{flex:1;min-width:0}
+.studio-home .home-actions a:last-child{padding-bottom:3px}
+.studio-home .home-actions a:not(.link):hover{color:var(--action)}
+.studio-home :is(.home-review,.home-recent) .icon:first-child{background:var(--tint);color:var(--action);width:34px;height:34px;padding:8px;border-radius:9px}
+.studio-home :is(.home-review,.home-line):nth-child(2){margin-top:12px}
+.studio-home .home-quick{display:flex;flex-direction:column}
+.studio-home .home-quick>div{flex:1;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.studio-home .home-quick .btn{min-width:0;justify-content:flex-start;padding:9px 12px;font-size:13px}
+.studio-home .home-quick .icon,.studio-home .home-numbers .icon,.studio-home .home-review .icon:last-child{width:16px;height:16px;flex:none;color:var(--secondary)}
+.studio-home .home-search{gap:10px}
+.studio-home .home-search .searchbox{max-width:none}
+.studio-home .stats{grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr)}
+.split .detail>.heading .btn{font-size:13px;white-space:nowrap}
+.split .detail>.heading .btn .icon{width:15px;height:15px}
+.split .detail .prompt{border-radius:8px;background:var(--tint);padding:10px 13px}
+.split .detail>.record-time{font-size:13px;flex-wrap:wrap}
+.split .detail>.context-entry{align-items:center}
+.split .detail>.context-entry .btn-primary{color:white;border-color:var(--action);font-size:13px;white-space:nowrap}
+.split .detail>.context-entry .btn-primary:hover{background:#174ebd}
+@container(max-width:780px){
+  .studio-home :is(.home-numbers,.home-overview,.home-side,.stats){gap:10px}
+  .studio-home .home-numbers{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .studio-home .home-numbers .panel{padding:12px}
+  .studio-home .home-numbers strong{font-size:23px}
+  .studio-home :is(.home-overview,.stats){grid-template-columns:minmax(0,1fr)}
+  .studio-home .home-quick .btn{padding-inline:8px;gap:6px}
+}
+@container(max-width:420px){
+  .studio-home .home-heading{gap:10px}
+  .studio-home .home-numbers .panel{padding:10px}
+  .studio-home .home-numbers .icon:last-child{display:none}
+  .studio-home .home-numbers span{font-size:12px;gap:5px}
+  .studio-home .home-numbers strong{font-size:21px}
+  .studio-home .panel{padding:12px}
+  .studio-home .home-line time{font-size:11px}
+  .studio-home .home-quick .btn{font-size:12px}
+}
 .records .record-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
 .records .record-filters :is(select,input){width:100%}
 .records .record{position:relative;border-radius:6px;margin:0;border-bottom:1px solid var(--line)}

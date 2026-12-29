@@ -10,6 +10,7 @@
   <nav aria-label="日志视图">
     <a href="/logs" aria-current="page">实时日志</a>
     <a href="/logs/history">执行记录</a>
+    {% if nav_items | selectattr('key','equalto','traces') | selectattr('ready') | list %}<a href="/traces">调用追踪</a>{% endif %}
   </nav>
   <span class="log-counts" id="counts">正在读取日志…</span>
   <div class="toolbar">
@@ -21,13 +22,15 @@
 <section aria-label="筛选日志" class="log-filters">
   <div id="levels" role="group" aria-label="日志级别">
     <button data-level="all" aria-pressed="true">全部</button>
-    <button data-level="issues" aria-pressed="false">只看问题</button>
-    <button data-level="errors" aria-pressed="false">只看错误</button>
+    <button data-level="issues" aria-pressed="false" title="当前已加载日志中的警告和错误">问题<span id="issue-count">0</span></button>
+    <button data-level="errors" aria-pressed="false" title="当前已加载日志中的错误">错误<span id="error-count">0</span></button>
   </div>
   <select id="log-source" aria-label="来源"><option value="">全部来源</option></select>
   <select id="log-scope" aria-label="账号与群"><option value="">全部范围</option></select>
   <label class="log-query">{{ icon("search") }}<input id="log-query" type="search" autocomplete="off" aria-label="查找运行日志" maxlength="120" placeholder="搜索群名、工具、模型或编号"></label>
+  <button id="reset-filters" type="button" class="text-link" disabled>重置</button>
 </section>
+<div id="surrounding" hidden><span></span><button class="text-link" id="restore-filter">返回筛选结果</button></div>
 <div id="only-flow" hidden>
   {{ icon("filter") }}<span></span><button id="end-flow" aria-label="退出本次过程筛选">{{ icon("close") }}</button>
 </div>
@@ -60,7 +63,7 @@
   </div>
 </section>
 <div class="live-tip">
-  <span>仅当前进程，未接入微信收发。清屏只影响本页。</span>
+  <span>仅本机进程，未接入微信收发。点日志查看详情，清屏只影响本页。</span>
   <a href="/studio#lab" class="text-link" target="_blank" rel="noopener" title="在新窗口试查">检索试查 {{ icon("external") }}</a>
 </div>
 <dialog id="log-detail" class="console-dialog" aria-labelledby="log-heading">

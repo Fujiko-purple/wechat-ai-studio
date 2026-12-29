@@ -231,7 +231,7 @@ scenario("receipts_late_older_page_after_newer_same_task_reload_is_ignored_and_n
   poll.fn();
   await flush(6);
   const refreshReq = pendingLast(scene, "detail");
-  deepEq(refreshReq.body, {account:1,room:11,id:"JOB1"}, "原有轮询重载只取任务详情首屏，不带旧 program_before");
+  deepEq(refreshReq.body, {account:1,room:11,id:"JOB1",show_thought:true}, "当前任务请求临时说明，不带旧 program_before");
   eq(oldMore.body.program_before, 150, "重载前发出的更早回执请求保持旧游标不变");
   const refreshed = jobF(pageF([fresh,r1], {total:5,limit:2,truncated:true,next_before:220}), {status:"completed", summary:"刷新后的正式摘要", task:"核对合成任务"});
   refreshReq.resolve(refreshed);
@@ -284,7 +284,7 @@ scenario("receipts_identical_same_task_reload_still_invalidates_inflight_older_p
   poll.fn();
   await flush(6);
   const refreshReq = pendingLast(scene, "detail");
-  deepEq(refreshReq.body, {account:1,room:11,id:"JOB1"}, "同一任务重载再次取详情首屏");
+  deepEq(refreshReq.body, {account:1,room:11,id:"JOB1",show_thought:true}, "同一任务重载再次取详情首屏和可用说明");
   refreshReq.resolve(JSON.parse(JSON.stringify(active)));
   await flush(10);
   box = q(scene.doc, "#gov-program-receipts");

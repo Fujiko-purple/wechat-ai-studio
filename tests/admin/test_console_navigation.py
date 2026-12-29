@@ -44,8 +44,14 @@ class ConsoleNavigation(unittest.TestCase):
             html = self.client.get(path).text
             menu = html.split('aria-label="主导航"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(menu.count('aria-current="page"'), 1)
-            self.assertLess(menu.index('href="/rooms"'), menu.index('href="/govern"'))
-            self.assertNotIn("模型与搜索", menu)
+            self.assertLess(menu.index('href="/rooms"'), menu.index('href="/views"'))
+            self.assertNotIn('href="/govern"', menu)
+            self.assertIn('href="/govern"', html.split('id="knowledge-directory"', 1)[1])
+            self.assertNotIn("模型与搜索", html)
+            if path in ("/views", "/govern", "/records", "/reorganize"):
+                self.assertIn('href="/views" aria-current="page"', menu)
+                tabs = html.split('<nav class="knowledge-tabs"', 1)[1].split("</nav>", 1)[0]
+                self.assertIn('href="' + path + '" aria-current="page"', tabs)
             if path in ("/records", "/reorganize"):
                 self.assertIn('id="scope-label">选择范围', html)
                 self.assertNotIn('id="scope-label">所有账号与群', html)
@@ -117,13 +123,18 @@ class ConsoleNavigation(unittest.TestCase):
                 url = "https://studio.invalid"
                 page.goto(url + "/studio#home")
                 page.locator(".home-heading").wait_for()
-                self.assertTrue(page.locator('.app-nav a[href^="/media"]').is_visible())
+                page.locator("#open-settings").click()
+                self.assertTrue(page.locator('#console-settings a[href^="/media"]').is_visible())
+                self.assertEqual(page.locator('#console-settings a[href^="/media"]').get_attribute("href"),
+                                 "/media?account=2")
+                self.assertFalse(page.locator('#console-settings a[href^="/assistant"]').count())
+                page.keyboard.press("Escape")
                 for height in (720, 768, 850, 936):
                     page.set_viewport_size({"width": 1366, "height": height})
                     self.assertTrue(page.locator(".app-nav").evaluate("""nav=>{
-                        const links = [...nav.querySelectorAll("a")];
+                        const links = [...nav.querySelectorAll("a,button")];
                         const bottom = nav.getBoundingClientRect().bottom;
-                        return links.every(a=>a.offsetHeight>=28) &&
+                        return links.length===8 && links.every(a=>a.offsetHeight>=28) &&
                             links.at(-1).getBoundingClientRect().bottom <= bottom+1;
                     }"""), height)
                 page.set_viewport_size({"width": 1366, "height": 768})
@@ -133,7 +144,7 @@ class ConsoleNavigation(unittest.TestCase):
                 width = page.locator("#sidebar").bounding_box()["width"]
                 delay = True
                 with page.expect_request("**/api/studio/records"):
-                    page.locator('[data-view="records"]').click()
+                    page.locator('.app-nav [data-view="records"]').click()
                 page.wait_for_selector('#content[aria-busy="true"]')
                 self.assertTrue(page.locator(".home-heading").is_visible())
                 self.assertEqual(page.locator(".app-nav [aria-current]").get_attribute("data-view"), "records")
@@ -144,11 +155,13 @@ class ConsoleNavigation(unittest.TestCase):
                 page.locator("#record-filter").wait_for()
                 self.assertFalse(page.locator("#content").evaluate("e=>e.inert"))
                 page.evaluate('localStorage.setItem("studio.scope", "99/99")')
-                self.assertEqual(page.locator('.app-nav [data-view="lab"]').get_attribute("href"),
-                                 "/studio?account=2&room=3#lab")
-                self.assertEqual(page.locator('.app-nav a[href^="/reorganize"]').get_attribute("href"),
-                                 "/reorganize?account=2&room=3")
-                page.locator('a.nav-link[href="/rooms?account=2&room=3"]').click()
+                page.keyboard.press("Control+k")
+                self.assertEqual(page.locator('#jump-links a[href*="#lab"]').get_attribute("href"),
+                                 url + "/studio?account=2&room=3#lab")
+                self.assertEqual(page.locator('#jump-links a[href*="/reorganize"]').get_attribute("href"),
+                                 url + "/reorganize?account=2&room=3")
+                page.keyboard.press("Escape")
+                page.locator('.app-nav a[href="/rooms?account=2&room=3"]').click()
                 page.locator(".ro-line").first.wait_for()
                 self.assertEqual(page.locator("#sidebar").bounding_box()["width"], width)
                 page.locator("#collapse-nav").click()
@@ -187,7 +200,8 @@ class ConsoleNavigation(unittest.TestCase):
                 self.assertFalse(page.locator("#sidebar").is_visible())
                 self.assertTrue(page.locator("#records-scope").evaluate("el=>document.activeElement===el"))
                 page.set_viewport_size({"width": 1366, "height": 768})
-                page.locator('.nav-link[href^="/originals?"]').click()
+                page.locator('#kb-tools > summary').click()
+                page.locator('#kb-tools a[href^="/originals?"]').click()
                 page.locator("#or-content").wait_for()
                 with page.expect_response("**/api/originals/detail"):
                     page.locator("#or-query").fill("出发时间")
@@ -211,7 +225,8 @@ class ConsoleNavigation(unittest.TestCase):
                 page.locator("#question").wait_for()
                 self.assertTrue(page.locator("#mobile-group").is_visible())
                 page.locator("#menu-toggle").click()
-                self.assertEqual(page.locator(".app-nav [aria-current]").get_attribute("data-view"), "lab")
+                self.assertEqual(page.locator(".app-nav [aria-current]").get_attribute("data-nav-page"), "views")
+                self.assertEqual(page.locator(".app-header h1").text_content(), "检索实验室")
                 page.keyboard.press("Escape")
                 self.assertFalse(page.locator("#sidebar").is_visible())
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 375)

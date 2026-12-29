@@ -15,7 +15,7 @@ from .workspace import Stopped, dumps
 
 _PRIVATE = re.compile(
     r"password|passwd|secret|authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
-    r"cookie|credential|reasoning|thinking|chain[_-]?of[_-]?thought|system[_-]?prompt|^token$|^prompt$",
+    r"cookie|credential|reasoning|thinking|thought|system[_-]?prompt|^token$|^prompt$",
     re.I,
 )
 _SECRET = re.compile(
@@ -154,8 +154,9 @@ def _announce(header, body):
 class Activity:
     """Summaries and an individual event body are committed under the worker's current lease."""
 
-    def __init__(self, data, save):
+    def __init__(self, data, save, *, notes=None):
         self.data, self.save = data, save
+        self.notes = notes
         self.batch = self.round = 0
 
     def _new(self, kind, label, tool, inputs):

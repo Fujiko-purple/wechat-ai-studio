@@ -20,6 +20,7 @@ from ...ontology.classification_registry import ClassificationError
 from ...ontology.classification_rules import ClassificationError as RuleError
 from ...storage import db
 from ..data_atlas import atlas
+from ..data_views import library
 from ..examples import require as require_examples
 
 router = APIRouter()
@@ -52,7 +53,10 @@ def _signature(bucket, key, version, definition, versions, samples, timestamp):
 
 
 def _revision(world, scope, bucket, heads, log):
-    fingerprint = digest([views.revision(world, scope, bucket, heads), suggestions.revision(log,bucket)])
+    # Class publication, retirement, restore and search settings advance this scoped epoch.
+    epoch = (classification_registry.settings_state(world, scope.account_scope_id, scope.group_scope_id)["epoch"]
+             if classification_registry.tables_ready(world) else None)
+    fingerprint = digest([views.revision(world, scope, bucket, heads), suggestions.revision(log,bucket), epoch])
     return hmac.digest(_SECRET, fingerprint.encode(), "sha256").hex()
 
 
@@ -241,6 +245,9 @@ def dispatch(cfg, action, body):
         world.execute("BEGIN")
         scope = authorize(world, body.get("account"), body.get("room"))
         bucket = binding(world, scope)
+        if action == "library":
+            heads = view_store.catalog(log, bucket, with_rules=True)
+            return dict(library(world, scope, heads, body), revision=_revision(world, scope, bucket, heads, log))
         if action == "suggestions":
             return suggestions.gallery(
                 world, scope, log, bucket, body.get("before", ""), body.get("focus", "")

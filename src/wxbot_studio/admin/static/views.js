@@ -26,6 +26,8 @@
   let auditModel, trialModel, canAudit=false;
   let groups, group, catalog, clock, current, shown, edit, altLayout = "", dirty = false;
   let serial = 0, timer, modalAction, sending = false, currentPath;
+  const library = window.createLibrary({api,esc,num,icon,scopedUrl,safeTarget,fail,error,
+    open:key=>leave(()=>navigate(path(key))), revision:value=>remember(value)});
   const ideas = window.suggestionGallery({
     host:$("ideas"),adjusted:showAdjusted,env:()=>({group,catalog,model:auditModel,clock}),api,esc,num,icon,
     fail:err=>[401,403].includes(err.status)?fail(err):error(message(err))
@@ -48,6 +50,12 @@
       const ticket = serial;
       const refreshed = await api("catalog",{watch:true});
       if (ticket!==serial || edit || sending || $("dialog").open) return;
+      if (library.active()) {
+        catalog=refreshed;
+        catalogueNav();
+        await library.refresh();
+        return;
+      }
       if (!$("ideas").hidden) {
         if (ideas.busy()) return;
         catalog=refreshed; catalogueNav(); ideaHeading();
@@ -86,6 +94,7 @@
   }
   function reset() {
     ++serial;
+    library.hide();
     ideas.dispose();
     pendingView(false);
     $("space").hidden=false;
@@ -112,6 +121,17 @@
     hideSide();
     error();
   }
+  // A native change can be cancelled by an unsaved-edit prompt. Publish the
+  // committed account + room only, including history navigation and revocation.
+  function publishScope() {
+    const select = id("scope");
+    select.dataset.account = group?.account ?? "";
+    select.dataset.room = group?.room ?? "";
+    select.dispatchEvent(new Event("views:scope"));
+  }
+  id("scope").addEventListener("views:denied", e=>{
+    if (group && keyOf(group)===keyOf(e.detail)) fail(e.detail.error);
+  });
   function fail(err) {
     if ([401,403].includes(err.status)) {
       reset();
@@ -122,6 +142,7 @@
       id("scope").disabled = $("key").disabled = $("new").disabled = true;
       group = catalog = null;
       AdminUI.setScope(null,null);
+      publishScope();
     } else if (!shown) {
       $("results").innerHTML = '<p class="empty">请重新选择视图，或检查当前账号与群。</p>';
     }
@@ -177,6 +198,7 @@
     const select = $("key");
     select.replaceChildren(new Option("选择视图", ""));
     select.options[0].disabled = true;
+    select.append(new Option("全部知识", ":all"));
     select.append(new Option("管家试分", ":ideas"));
     for (const [title, views] of [["使用中",live],["已停用",archived]]) {
       if (!views.length) continue;
@@ -187,7 +209,7 @@
     }
     select.disabled = false;
     $("tabs").hidden = false;
-    $("tabs").innerHTML = live.map(v=>`<a href="${esc(path(v.key))}" data-switch="${esc(v.key)}" title="${esc(v.name)}">
+    $("tabs").innerHTML = `<a href="${esc(path())}" data-library-home>全部知识</a>` + live.map(v=>`<a href="${esc(path(v.key))}" data-switch="${esc(v.key)}" title="${esc(v.name)}">
       <span>${esc(v.name)}</span></a>`).join("") +
       `<a href="${esc(scopedUrl("/views",{ideas:1}))}" data-ideas>${icon("spark")}<span>管家试分</span></a>`;
     $("new").disabled = false;
@@ -195,7 +217,8 @@
   function markTab(key) {
     const strip = $("tabs");
     for (const a of strip.querySelectorAll("a")) {
-      if (key && (a.dataset.switch || ":ideas")===key) a.setAttribute("aria-current","page");
+      const item = a.hasAttribute("data-ideas") ? ":ideas" : a.dataset.switch;
+      if (key && item===key) a.setAttribute("aria-current","page");
       else a.removeAttribute("aria-current");
     }
     // Scroll only the horizontal strip, leaving the reader's place untouched.
@@ -226,6 +249,9 @@
     $("description").textContent = shown?.definition.description || "";
     document.title = name + AdminUI.titleSuffix;
     markTab(key);
+  }
+  function followLabel(source, head) {
+    return head ? "跟随已发布分类「"+head.name+"」v"+head.version : "跟随已发布分类 #"+source.class_id;
   }
   function safeTarget(row) {
     if (Number.isSafeInteger(row.id) && row.id > 0 && row.href === "/records?record_id=" + row.id) {
@@ -283,7 +309,7 @@
     const old = current && current.latest!==current.version;
     const params = new URLSearchParams(location.search);
     const proposal = edit && params.has("run") && params.has("class");
-    const snapshotList = def.match.include?.length && !["kinds","any","all","none","domains","categories"].some(k=>def.match[k]?.length);
+    const snapshotList = !def.membership_source && def.match.include?.length && !["kinds","any","all","none","domains","categories"].some(k=>def.match[k]?.length);
     $("map").hidden = !proposal && (!!edit || !current || current.archived || !!old);
     $("map").target = proposal ? "_blank" : "_self";
     $("map").rel = "noopener";
@@ -300,6 +326,11 @@
       current && (current.archived || old) ?
         `<span>${old?"正在查看 v"+current.version+" 的规则":"此视图已停用"} · 条目按当前知识计算</span>
          <button class="text-link" data-act="restore">${old?"恢复此版本":"恢复视图"}</button>` : "";
+    if (def.membership_source) {
+      const note = document.createElement("small");
+      note.textContent = followLabel(def.membership_source, shown.follow_head);
+      $("state").prepend(note);
+    }
     if (current?.filtered && !edit) $("state").insertAdjacentHTML("beforeend", "<small>已隐藏不可见或已归档的指定条目，请核对规则后再保存。</small>");
     $("state").hidden = !$("state").textContent.trim();
     window.viewChecks.report($("verification"), edit && !edit.snapshot ? null : shown, esc);
@@ -352,7 +383,11 @@
     return `<form id="v-definition" autocomplete="off">
       <label>视图名称<input name="name" required maxlength="48" value="${esc(def.name)}" placeholder="输入名称"></label>
       <label>说明 <small>选填</small><textarea name="description" rows="2" maxlength="500" placeholder="用于查看哪些知识？">${esc(def.description)}</textarea></label>
-      <fieldset><legend>筛选范围</legend>
+      ${def.membership_source?`<label>条目来源<select name="membership">
+        <option value="follow">${esc(followLabel(def.membership_source, shown?.follow_head))}</option>
+        <option value="rule">解除跟随，使用独立规则</option>
+      </select><small>跟随时，分类更新会同步到视图。解除后请核对原有筛选规则，再预览并保存。</small></label>`:""}
+      <fieldset id="v-filters" ${def.membership_source?"hidden disabled":""}><legend>筛选范围</legend>
         ${facets?`<small>按条目登记的归属筛选。同一栏勾选多项时，符合其中一项即可。不同栏需同时满足。</small>${facets}`:""}
         <p>正文与名称 <small>每行一个词，可匹配名称、内容、别名等。留空不限。</small></p>
         ${terms.map(([k,text])=>`<label>${text}<textarea name="${k}" rows="2" maxlength="2000">${esc((match[k] || []).join("\n"))}</textarea></label>`).join("")}
@@ -398,7 +433,8 @@
     $("log").hidden = $("audit").hidden = true;
     clearTimeout(timer);
     $("results").removeAttribute("aria-busy");
-    edit = {key,version,restore,snapshot,filtered,unavailable:verification?.missing || 0};
+    edit = {key,version,restore,snapshot,filtered,unavailable:verification?.missing || 0,
+      source:definition.membership_source, originalMatch:definition.match};
     dirty = false;
     side(restore?"恢复视图":key?"编辑规则":"新建视图",
       `<div id="v-form-alert" role="alert" hidden></div>
@@ -407,6 +443,10 @@
         ${buildForm(definition)}`,true);
     $("definition").onsubmit = e=>{ e.preventDefault(); preview(); };
     $("definition").oninput = () => {
+      if (edit.source) {
+        const follow = $("definition").elements.namedItem("membership").value === "follow";
+        $("filters").hidden = $("filters").disabled = follow;
+      }
       for (const list of $("definition").querySelectorAll(".v-facets")) {
         const n = list.querySelectorAll(":checked").length;
         list.parentElement.querySelector("summary span").textContent = n ? " · "+n+" 项" : "";
@@ -435,8 +475,7 @@
     }
     if (!restore && !snapshot) $("definition").elements.namedItem("name").focus();
   }
-  function formValue() {
-    const data = new FormData($("definition"));
+  function formMatch(data) {
     const match = {kinds:data.getAll("kinds")};
     for(const key of ["domains","categories"]){
       const picks=data.getAll(key);
@@ -453,10 +492,18 @@
       if (ids.length>500 || ids.some(v=>!/^[1-9]\d*$/.test(v)||!Number.isSafeInteger(Number(v)))) throw Error("每组最多加入 500 个正整数知识编号。");
       match[key] = [...new Set(ids.map(Number))];
     }
+    return match;
+  }
+  function formValue() {
+    const data = new FormData($("definition"));
+    // A linked layout retains its independent filters as a dormant draft.
+    const source = data.get("membership")==="follow" ? edit.source : null;
+    const match = source ? edit.originalMatch : formMatch(data);
     const fields = data.getAll("fields");
     if (!fields.length || fields.length>5) throw Error("请选择 1 至 5 个展示字段。");
     return {name:data.get("name").trim(),description:data.get("description").trim(),match,fields,
-      group_by:data.get("group_by"),layout:data.get("layout"),sort:data.get("sort")};
+      group_by:data.get("group_by"),layout:data.get("layout"),sort:data.get("sort"),
+      ...(source ? {membership_source:source} : {})};
   }
   function formError(text) {
     if (!$("form-alert")) return error(text);
@@ -506,6 +553,8 @@
     const title = edit.restore ? "恢复这个版本的规则？" : "保存这个视图？";
     confirm(title,`<p><b>${esc(data.definition.name)}</b> · ${esc(group.name)}</p>
       <p>${changeInfo(data)}</p>
+      ${data.definition.membership_source?`<p>${esc(followLabel(data.definition.membership_source,data.follow_head))}</p>`:
+        edit.source?'<p class="notice">保存后将解除分类跟随，改用独立规则。</p>':""}
       ${data.verification?`<p>将保留 ${data.verification.tests.length} 条复查样本。${esc(window.viewChecks.summary(data.verification))}</p>`:""}
       ${edit.unavailable?`<p class="notice">有 ${edit.unavailable} 条旧样本不可用，不会写入新版本。</p>`:""}
       ${edit.filtered?"<p class='notice'>不可见或已归档的条目编号将从新规则中移除。</p>":""}
@@ -630,9 +679,8 @@
   function openPage() {
     if (!group || !catalog) return;
     const params = new URLSearchParams(location.search);
-    const live = catalog.views.find(v=>!v.archived);
     const draftLink = ["focus","before","flow","compare"].some(k=>params.has(k));
-    const key = params.get("view") || live?.key;
+    const key = params.get("view");
     if (current && !edit && $("editor").hidden && $("ideas").hidden &&
         !params.has("new") && !params.has("ideas") && !params.has("run") &&
         !draftLink && key && !app.classList.contains("classification-mode")) {
@@ -641,8 +689,7 @@
     reset();
     currentPath = location.pathname + location.search;
     if (params.get("new")==="1") return editRules();
-    if (params.get("ideas")==="1" || (!params.has("view") && !params.has("run") &&
-        (draftLink || !live && catalog.has_suggestions))) {
+    if (params.get("ideas")==="1" || (!params.has("view") && !params.has("run") && draftLink)) {
       ideaHeading();
       const ticket=serial;
       return ideas.show(params).catch(err=>{
@@ -665,9 +712,7 @@
       return;
     }
     if (key) return read(key);
-    $("results").innerHTML = `<div class="v-hint">${art(1)}<h2>新建一个知识视图</h2>
-      <p>可以手动按条件归集知识，或从管家的分类草案生成视图。</p>
-      <button class="btn btn-primary" data-act="create">新建视图</button></div>`;
+    library.show(params);
   }
   async function reload(key,note) {
     const request = ++serial;
@@ -690,6 +735,7 @@
     id("owner").textContent = group.owner || "当前账号";
     id("group-name").textContent = id("mobile-group").textContent = group.name;
     AdminUI.setScope(group.account,group.room);
+    publishScope();
     $("originals").href=scopedUrl("/originals");
     $("more").querySelector('a[href^="/govern"]').href=scopedUrl("/govern",{intent:"view"});
     try { localStorage.setItem("studio.scope",keyOf(group)); } catch {}
@@ -756,7 +802,7 @@
   $("key").onchange = e=>{
     const key = e.target.value;
     e.target.value = edit?.key ?? current?.key ?? "";
-    leave(()=>navigate(key===":ideas"?scopedUrl("/views",{ideas:1}):path(key)));
+    leave(()=>navigate(key===":ideas"?scopedUrl("/views",{ideas:1}):path(key===":all"?"":key)));
   };
   $("search").onsubmit = e=>{ e.preventDefault(); search(); };
   $("q").oninput = e=>{
@@ -815,6 +861,11 @@
   app.addEventListener("click",e=>{
     const b = e.target.closest("button,a");
     if (!b || b.disabled || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (b.hasAttribute("data-library-home")) {
+      e.preventDefault();
+      leave(()=>navigate(path()));
+      return;
+    }
     if (b.hasAttribute("data-ideas")) {
       e.preventDefault();
       leave(()=>navigate(scopedUrl("/views",{ideas:1})));
@@ -879,6 +930,7 @@
         id("owner").textContent="";
         id("group-name").textContent=id("mobile-group").textContent="选择范围";
         AdminUI.setScope(null,null);
+        publishScope();
         $("tabs").replaceChildren();
         $("key").replaceChildren();
         $("key").disabled=$("new").disabled=true;

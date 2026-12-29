@@ -24,6 +24,29 @@ window.ModelSettings = function ModelSettings(context) {
   const mode=()=>location.hash.split("/")[1]||"";
   const option=(v,label,active)=>`<option value="${esc(v)}" ${active?"selected":""}>${esc(label)}</option>`;
   const effortLabels={default:"沿用默认",off:"关闭",low:"低",medium:"中",high:"高"};
+  const profile=(m,id)=>m?.profiles?.find(p=>p.id===id);
+  const modelName=(m,id)=>{
+    const label=profile(m,id)?.label;
+    return label&&label!==id?label+" · "+id:id;
+  };
+  function effortOptions(m,row) {
+    const data=profile(m,row.model);
+    if(!data)return Object.entries(effortLabels);
+    const choices=[["default",effortLabels.default],["off",effortLabels.off]];
+    for(const step of data.efforts)choices.push([step.value,step.label+" · "+step.value]);
+    if(row.effort&&!choices.some(([v])=>v===row.effort))choices.push([row.effort,row.effort+"（已选）"]);
+    return choices;
+  }
+  function selectModel(row,id) {
+    if(row.model===id)return;
+    const m=service(row.provider),p=profile(m,id);
+    row.model=id;
+    const capacity=p||discoveredLimits.get(row.provider)?.get(id);
+    if(capacity?.window)row.window=capacity.window;
+    if(capacity?.output)row.output=capacity.output;
+    if(!["default","off"].includes(row.effort)&&!(p?p.efforts.some(e=>e.value===row.effort):Object.hasOwn(effortLabels,row.effort)))
+      row.effort="default";
+  }
   const limitFields=[["connect_timeout_s","连接"],["first_response_timeout_s","首响应"],["stall_timeout_s","停滞"]];
   const rowKeys=["provider","model","timeout","window","output","effort","use_streaming",...limitFields.map(([key])=>key)];
   const capabilityFeatures=[["streaming","流式输出"],["stream_usage","流式用量"],["tools","工具调用"]];
@@ -65,7 +88,8 @@ window.ModelSettings = function ModelSettings(context) {
     }
     return result;
   }
-  const open=new Set(),details=new Set(), discovered=new Map();
+  const open=new Set(),details=new Set(), discovered=new Map(),discoveredLimits=new Map();
+  let onlyConfigured=false;
   const capabilityCancelButton="<button type=\"button\" class=\"btn\" data-close>取消</button>";
   const capabilityConfirmControls="<button type=\"button\" class=\"btn\" data-close>取消</button><button type=\"button\" class=\"btn-primary\" data-cap-probe>确认探测所选能力</button>";
   const capabilityCloseButton="<button type=\"button\" class=\"btn\" data-close>关闭</button>";
@@ -245,7 +269,7 @@ window.ModelSettings = function ModelSettings(context) {
   const state=k=>context.pending?.(k)||"";
   const stageNote=k=>`<span class="stage-state" data-stage-state="${k}">${state(k)}</span>`;
   const search=PublicSearch({...context,render});
-  const services=ModelServices({...context,slot,rows,effectiveRows,choices,service,button,fresh,discovered,render,inline});
+  const services=ModelServices({...context,slot,rows,effectiveRows,choices,service,button,fresh,discovered,discoveredLimits,selectModel,modelName,render,inline});
   function describe(k,v,s) {
     const main=v.reply.length?v.reply:s.reply;
     const local=v[k].length?v[k]:s[k];
@@ -254,7 +278,8 @@ window.ModelSettings = function ModelSettings(context) {
     return (kind?s.links[kind]+"\n":"")+(a.map(x=>{
       const m=s.models.find(m=>m.name===keyOf(x));
       const row=typeof x==="string"&&m?slot(m):x;
-      return typeof row==="string"?row:`${row.provider} / ${row.model} · ${row.timeout} 秒 · 窗口 ${num(row.window)} · 最大输出 ${num(row.output)} · 思考 ${effortLabels[row.effort]} · ${limitReadback(row,rowModel(row,s)||m)}`;
+      const effort=effortOptions(m,row).find(([v])=>v===row.effort)?.[1]||row.effort;
+      return typeof row==="string"?row:`${row.provider} / ${modelName(m,row.model)} · ${row.timeout} 秒 · 窗口 ${num(row.window)} · 最大输出 ${num(row.output)} · 思考 ${effort} · ${limitReadback(row,rowModel(row,s)||m)}`;
     }).join("\n→ ")||(s.roles.find(r=>r.key===k)?.chat?"未设置":"本机试验 · "+s.fixed_model));
   }
   function reset(data){
@@ -263,6 +288,7 @@ window.ModelSettings = function ModelSettings(context) {
     localRows.clear();
     if(account!==data.account){
       open.clear(); details.clear(); discovered.clear();inlineOpen.clear();sorting.clear();
+      discoveredLimits.clear();onlyConfigured=false;
       account=data.account;
       lastHash=null;
     }
@@ -278,15 +304,14 @@ window.ModelSettings = function ModelSettings(context) {
   function modelSelect(r,i,row) {
     const title=caption(r,i);
     const models=row? [service(row.provider)] : choices();
+    const ids=m=>[...new Set([m.model,...(m.profiles||[]).map(p=>p.id),...(onlyConfigured?[]:fresh(m))])];
     let items=[];
     if(row){
-      const ids=fresh(models[0]);
-      items=[...new Set([row.model,...ids,models[0].model])].map(id=>option(id,id,id===row.model));
+      items=[...new Set([row.model,...ids(models[0])])].map(id=>option(id,modelName(models[0],id),id===row.model));
     } else {
       items.push(option("",r.chat?"选择模型":setup().fixed_model,true));
       models.forEach((m,j)=>{
-        const ids=[...new Set([...fresh(m),m.model])];
-        items.push(`<optgroup label="${esc(m.name)}">${ids.map(id=>option(`${j}|${id}`,id,false)).join("")}</optgroup>`);
+        items.push(`<optgroup label="${esc(m.name)}">${ids(m).map(id=>option(`${j}|${id}`,modelName(m,id),false)).join("")}</optgroup>`);
       });
     }
     return `<select data-slot="model" aria-label="${title}模型" title="${esc(row?.model||"选择首选模型")}">
@@ -302,13 +327,13 @@ window.ModelSettings = function ModelSettings(context) {
   }
   function advanced(r,i,row) {
     if(!row||!details.has(r.key+"-"+i))return "";
-    const title=caption(r,i);
+    const title=caption(r,i),m=rowModel(row),p=profile(m,row.model);
     return `<div class="model-advanced">
       <label>上下文窗口${number("window",row.window,256,10000000,title+"上下文窗口")}</label>
       <label>最大输出${number("output",row.output,1,9999999,title+"最大输出")}</label>
-      <label>思考强度<select aria-label="${title}思考强度" data-slot="effort">${Object.entries(effortLabels).map(([v,label])=>option(v,label,v===row.effort)).join("")}</select></label>
+      <label>思考强度<select aria-label="${title}思考强度" data-slot="effort">${effortOptions(m,row).map(([v,label])=>option(v,label,v===row.effort)).join("")}</select></label>
       <div class="model-tools">${button("manual","手填 ID")}${button("probe","测试连接")}</div>
-      <small>窗口和最大输出以 token 计。切换模型后请核对参数。部分服务不接受思考强度，遇到不兼容可选“沿用默认”。</small>
+      <small>${p?`登记能力 · ${p.inputs.includes("image")?"文本及图片":"文本"} · 窗口 ${num(p.window)} · 输出 ${num(p.output)} ${row.window!==p.window||row.output!==p.output?button("apply-profile","使用登记参数"):""}`:"窗口和最大输出以 token 计。切换模型后请核对参数。"} 部分服务不接受思考强度，遇到不兼容可选“沿用默认”。</small>
     </div>`;
   }
   function limitControls(r,i,row){
@@ -343,12 +368,12 @@ window.ModelSettings = function ModelSettings(context) {
     if(!a.length)return "";
     const pending=state(r.key)||(style(r.key)!=="own"&&state("reply"));
     return `<div class="model-order"><span>${pending?"应用后顺序":"实际顺序"}</span><ol>${a.map((x,i)=>
-      `<li>${esc(x.provider)} / ${esc(x.model)} · ${num(x.timeout)} 秒</li>`).join("")}</ol></div>`;
+      `<li>${esc(x.provider)} / ${esc(modelName(rowModel(x),x.model))} · ${num(x.timeout)} 秒</li>`).join("")}</ol></div>`;
   }
   function selection(r,compact=false){
     const a=effectiveRows(r.key),first=a[0];
     if(!follows(r.key))return fields(r,0,first,compact);
-    return `<div class="model-follow-target">${first?`<span>${esc(first.provider)}</span><b>${esc(first.model)}</b> <small>${num(first.timeout)} 秒</small>`:"请先配置主回复"}</div>`;
+    return `<div class="model-follow-target">${first?`<span>${esc(first.provider)}</span><b>${esc(modelName(rowModel(first),first.model))}</b> <small>${num(first.timeout)} 秒</small>`:"请先配置主回复"}</div>`;
   }
   function backstop(r){
     if(r.key==="reply"||!setup().links||follows(r.key)||!rows(r.key).length)return "";
@@ -362,7 +387,7 @@ window.ModelSettings = function ModelSettings(context) {
     const expanded=compact?inlineOpen.has(k):open.has(k),aux=!r.chat;
     const scope=following?(style(k)==="primary"?"跟随首选":"跟随主链"):style(k)==="append"?"独立 + 回主链":explicit?"已指定":(aux?"本机试验":"沿用启动配置");
     const chain=effectiveRows(k),count=chain.length-1;
-    const summary=chain.length?chain[0].provider+" / "+chain[0].model:aux?"本机试验 · "+setup().fixed_model:"待选择";
+    const summary=chain.length?chain[0].provider+" / "+modelName(rowModel(chain[0]),chain[0].model):aux?"本机试验 · "+setup().fixed_model:"待选择";
     const compactOrder=sorting.has(k)&&!following&&a.length>1;
     const label=caption(r,0);
     const ids=first&&fresh(service(first.provider));
@@ -439,7 +464,8 @@ window.ModelSettings = function ModelSettings(context) {
     const link=(id,label)=>`<a href="#models${id==="stages"?"":"/"+id}" ${tab===id?'aria-current="page"':""}>${label}</a>`;
     panel.innerHTML=`<div class="model-bar"><nav aria-label="模型设置">
       ${link("stages","按阶段选模型")}${link("services","服务商 <span>"+choices().length+"</span>")}${link("search","公开搜索"+(tab!=="search"&&search.dirty&&search.dirty()?'<span class="stage-state">未保存</span>':""))}
-      </nav>${tab==="stages"?`<select id="stage-jump" aria-label="定位模型阶段"><option value="">定位阶段…</option>
+      </nav>${tab==="stages"?`<label class="service-check" title="保留服务商默认模型、已登记模型和当前选择"><input type="checkbox" id="only-configured" ${onlyConfigured?"checked":""}>只看已登记</label>
+        <select id="stage-jump" aria-label="定位模型阶段"><option value="">定位阶段…</option>
         ${setup().roles.map(r=>option(r.key,r.title,false)).join("")}</select>`:""}
       ${tab!=="search"?'<button class="btn" data-m="create">＋ 添加服务商</button>':""}</div>
       ${tab==="stages"?`${!choices().length?'<div class="notice-bar">还没有可选服务，请先添加一项。</div>':""}
@@ -477,12 +503,16 @@ window.ModelSettings = function ModelSettings(context) {
     const input=$("#manual-id");input.select();
     $("#manual-save").onclick=()=>{
       if(!input.value.trim()){input.focus();return;}
-      a[n].model=input.value.trim();
+      selectModel(a[n],input.value.trim());
       modal.element.close();set(k,a);
     };
     input.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)$("#manual-save").click();};
   }
   function changed(e){
+    if(e.target.id==="only-configured"&&e.type==="change"){
+      onlyConfigured=e.target.checked;
+      update();$("#only-configured")?.focus({preventScroll:true});return;
+    }
     if(e.target.id==="stage-jump"&&e.type==="change"&&role(e.target.value)){
       const k=e.target.value;
       if(mode()===k){
@@ -558,15 +588,16 @@ window.ModelSettings = function ModelSettings(context) {
       if(!key){set(k,[]);return;}
       a[n]=slot(service(key));
       const ids=fresh(service(key));
-      if(ids.length&&!ids.includes(a[n].model)&&ids.includes("cn:"+a[n].model))a[n].model="cn:"+a[n].model;
+      if(!profile(service(key),a[n].model)&&ids.length&&!ids.includes(a[n].model)&&ids.includes("cn:"+a[n].model))selectModel(a[n],"cn:"+a[n].model);
     } else if(field==="model"&&!a[n]&&key.includes("|")){
-      const [j,id]=key.split("|");a[n]={...slot(choices()[+j]),model:id};
+      const split=key.indexOf("|");a[n]=slot(choices()[Number(key.slice(0,split))]);selectModel(a[n],key.slice(split+1));
     } else if(field==="model"&&(key==="+manual"||key==="+list")){
       e.target.value=a[n].model;
       if(key==="+manual")manual(k,n,a);
       else services.list(service(a[n].provider),k,n);
       return;
-    } else if(a[n])a[n][field]=key;
+    } else if(field==="model"&&a[n])selectModel(a[n],key);
+    else if(a[n])a[n][field]=key;
     set(k,a);
   }
   [panel,quick].forEach(container=>{
@@ -606,7 +637,12 @@ window.ModelSettings = function ModelSettings(context) {
     if(act==="capability"){openCapability(k,n);return;}
     if(act==="probe"){services.probe(a[n]);return;}
     if(act==="reset"){set(k,[]);return;}
-    if(act==="match")a[0].model="cn:"+a[0].model;
+    if(act==="apply-profile"){
+      const p=profile(rowModel(a[n]),a[n].model);
+      if(p){a[n].window=p.window;a[n].output=p.output;set(k,a);}
+      return;
+    }
+    if(act==="match")selectModel(a[0],"cn:"+a[0].model);
     if(act==="add"){
       if(a.length>=setup().model_limit)return;
       const next=choices().find(m=>!a.some(v=>v.provider===m.name));

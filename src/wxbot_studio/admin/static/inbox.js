@@ -36,8 +36,7 @@
   }
   document.querySelectorAll(".review-change").forEach(compare);
 
-  const sync = byId("review-sync");
-  sync?.addEventListener("click", async () => {
+  async function syncIndex(sync) {
     const notice = byId("review-sync-result");
     sync.disabled = true;
     notice.textContent = "正在核对来源和批准版本…";
@@ -51,13 +50,10 @@
       notice.textContent = error?.payload?.message || "同步未确认，请刷新后核对。";
       sync.disabled = false;
     }
-  });
+  }
 
   const dialog = byId("review-confirm");
 
-  const approve = byId("inbox-approve");
-  const reject = byId("inbox-reject");
-  const restore = byId("inbox-restore");
   const batch = byId("inbox-approve-selected");
   const selectAll = byId("inbox-select-all");
   const boxes = Array.from(document.querySelectorAll('input[name="proposal"]'));
@@ -73,6 +69,55 @@
   if (back) back.hash = "proposal-" + back.dataset.focusId;
   const search = byId("inbox-filter");
   const visible = box => !box.disabled && !box.closest("tr").hidden;
+  const reader = byId("inbox-reader");
+  const wide = matchMedia("(min-width: 960px)");
+  let activeLink, pending;
+
+  // Fetch only one read-only server-rendered detail. Keep links navigable without JS.
+  // Discard stale responses and the previous decision buttons as soon as selection changes.
+  async function preview(link, focus=false) {
+    if (!reader || !wide.matches || busy || dialog?.open) return;
+    pending?.abort();
+    activeLink?.removeAttribute("aria-current");
+    activeLink = link;
+    const hint = document.createElement("p");
+    hint.className = "review-placeholder";
+    hint.setAttribute("role", "status");
+    hint.textContent = link ? "正在读取提案…" : "本页没有匹配的提案。";
+    reader.replaceChildren(hint);
+    reader.setAttribute("aria-busy", String(Boolean(link)));
+    if (!link) return;
+    link.setAttribute("aria-current", "true");
+    const url = new URL(link.href);
+    const id = link.id.slice("proposal-".length);
+    const controller = pending = new AbortController();
+    try {
+      if (url.origin !== location.origin || !validId(id) || url.pathname !== "/inbox/" + id) throw new Error();
+      const response = await fetch(url, {signal:controller.signal, cache:"no-store", redirect:"error"});
+      if (!response.ok) throw new Error();
+      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      if (controller !== pending) return;
+      const detail = doc.querySelector(".review-document");
+      if (detail?.dataset.proposal !== id) throw new Error();
+      detail.querySelectorAll(".review-change").forEach(compare);
+      reader.replaceChildren(detail);
+      const separate = document.createElement("a");
+      separate.className = "review-inline";
+      separate.textContent = "单独查看";
+      separate.href = link.href;
+      detail.querySelector(".review-top").prepend(separate);
+      if (focus) byId("review-title").focus({preventScroll:true});
+    } catch {
+      if (controller !== pending) return;
+      const fallback = document.createElement("a");
+      fallback.href = link.href;
+      fallback.className = "review-inline";
+      fallback.textContent = "单独打开这份提案";
+      hint.replaceChildren("详情暂时无法加载。", fallback);
+    } finally {
+      if (pending === controller) reader.setAttribute("aria-busy", "false");
+    }
+  }
   if (search) {
     const list = document.querySelector(".review-list");
     const rows = [...list.querySelectorAll("tbody tr")];
@@ -98,6 +143,9 @@
         : count ? "本页匹配 " + count + " 条" : "本页没有匹配项，试试其他关键词或编号。";
       open.hidden = !byNumber;
       updateBatch();
+      if (!activeLink || activeLink.closest("tr").hidden) {
+        preview(rows.find(row => !row.hidden)?.querySelector(".review-subject"));
+      }
     }
     search.addEventListener("input", filter);
     byId("inbox-find").addEventListener("submit", event => {
@@ -115,13 +163,44 @@
       }
     });
     for (const row of rows) {
+      const link = row.querySelector(".review-subject");
+      link.addEventListener("click", event => {
+        if (!wide.matches || !reader || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        preview(link, event.detail === 0);
+        history.replaceState(history.state, "", "#" + link.id);
+      });
       row.addEventListener("click", event => {
         if (event.target.closest("input,button,a,label") || window.getSelection()?.toString()) return;
         row.querySelector(".review-subject").click();
       });
     }
+    const loadSelected = () => {
+      const selected = rows.find(row => !row.hidden && row.querySelector(".review-subject").matches(":target"));
+      preview((selected || rows.find(row => !row.hidden))?.querySelector(".review-subject"));
+    };
+    wide.addEventListener("change", () => {
+      if (wide.matches) loadSelected();
+      else {
+        pending?.abort();
+        pending = null;
+        activeLink?.removeAttribute("aria-current");
+        activeLink = null;
+        reader?.replaceChildren();
+      }
+    });
     if (search.value) filter();
+    // Never put another proposal under the prior decision's success notice.
+    else if (!document.querySelector("#content > .review-feedback")) loadSelected();
   }
+  document.addEventListener("click", event => {
+    const button = event.target.closest(".review-document button");
+    if (!button || button.disabled || busy) return;
+    if (button.id === "review-sync") syncIndex(button);
+    else if (button.id === "inbox-restore") confirmAction("restore", button);
+    else if (button.id === "inbox-approve") confirmAction("approve", button);
+    else if (button.id === "inbox-reject") confirmAction("reject", button);
+  });
   if (!dialog) return;
 
   function updateBatch() {
@@ -133,8 +212,8 @@
     selectAll.checked = checked > 0 && checked === regular.length;
     selectAll.indeterminate = checked > 0 && checked < regular.length;
     selectAll.disabled = !regular.length;
-    byId("inbox-selected-count").textContent = "已选 " + (checked+archived) + " 条" +
-      (archived ? "，含归档 " + archived + " 条" : "");
+    byId("inbox-selected-count").textContent = checked+archived ? "已选 " + (checked+archived) + " 条" +
+      (archived ? "，含归档 " + archived + " 条" : "") : "";
     batch.disabled = (checked+archived) === 0;
   }
 
@@ -170,8 +249,8 @@
     byId("review-impact").textContent = blocked || (undo ?
       "恢复原条目并新增一个版本，保留归档和恢复记录。恢复后请核对索引。":
       many && withdrawals ? "其中 "+withdrawals+" 条知识将归档并退出常规检索。保留群聊原话和历史。各项独立生效，请核对以下范围。":
-      archive?"本条将退出常规检索。原消息、出处与审计记录保留，可从这里恢复。":decline
-      ? "只记录拒绝决定，保留现有知识。"
+      decline ? "只记录拒绝决定，保留现有知识。"
+      :archive?"本条将退出常规检索。原消息、出处与审计记录保留，可从这里恢复。"
       : many ? "逐条写入以下范围。某项失败时，其他已批准项仍会生效。"
         : "将改动写入以下范围。请先核对证据和目标内容。");
     const items = byId("review-items");
@@ -185,7 +264,7 @@
     status.textContent = "";
     submit.textContent = "确认" + verb;
     submit.disabled = Boolean(blocked);
-    action = blocked ? null : {ids, kind, target, version};
+    action = blocked ? null : {ids, kind, target, version, archive, back:byId("review-back")?.href};
     dialog.showModal();
   }
 
@@ -243,13 +322,13 @@
         renderBatch(result);
       } else {
         if (!result.redirect?.startsWith("/inbox")) throw new Error();
-        if(action.kind==="approve"&&approve?.dataset.archive==="true"&&result.ok){
-          location.reload();
+        if(action.kind==="approve"&&action.archive&&result.ok){
+          location.assign("/inbox/" + action.ids[0] + "?view=handled");
           return;
         }
         const target = new URL(result.redirect, location.origin);
         if (action.kind==="approve" && result.ok) target.searchParams.set("reviewed",action.ids[0]);
-        const back = new URL(byId("review-back").href);
+        const back = new URL(action.back);
         back.searchParams.forEach((value, key) => target.searchParams.set(key, value));
         window.location.assign(target);
         return;
@@ -259,11 +338,9 @@
     }
     busy = false;
     cancel.disabled = submit.disabled = note.disabled = false;
+    if (many && !dialog.open) preview(activeLink);
   }
 
-  restore?.addEventListener("click",()=>confirmAction("restore",restore));
-  approve?.addEventListener("click", () => confirmAction("approve", approve));
-  reject?.addEventListener("click", () => confirmAction("reject", reject));
   batch?.addEventListener("click", () => confirmAction("batch", batch));
   cancel.addEventListener("click", () => dialog.close());
   dialog.addEventListener("cancel", e => { if (busy) e.preventDefault(); });

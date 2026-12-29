@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/govern-workbench.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/govern-conversation.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/govern-outcomes.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/govern-model-picker.css?v={{ asset_version }}">
 {% endblock %}
 {% block scripts %}
 <script src="/static/view-checks.js?v={{ asset_version }}" defer></script>
@@ -20,23 +21,15 @@
 <script src="/static/govern-workbench.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern-conversation.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern-outcomes.js?v={{ asset_version }}" defer></script>
+<script src="/static/govern-model-picker.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern.js?v={{ asset_version|default('2') }}" defer></script>
 {% endblock %}
 {% block content %}
-<div id="govern" class="gov" data-pane="chat">
+<div id="govern" class="gov history-hidden" data-pane="chat">
   <aside class="gov-history" aria-label="本群任务" id="gov-history">
     <button type="button" class="btn btn-primary" id="gov-new" disabled>
       <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>新建任务
     </button>
-    <details class="gov-tools" id="gov-tools">
-      <summary>{{ icon('settings') }} 更多整理方式</summary>
-      <div>
-        <button type="button" class="gov-progress-link" id="gov-coverage" disabled>{{ icon('activity') }} 增量进度 {{ icon('next') }}</button>
-        <button type="button" class="gov-progress-link" id="gov-overlaps" disabled>{{ icon('lineage') }} 重复与同源 {{ icon('next') }}</button>
-        <button type="button" class="gov-progress-link" id="gov-archive" disabled>{{ icon('inbox') }} 归档知识 {{ icon('next') }}</button>
-        <button type="button" class="gov-progress-link" id="gov-day" disabled>{{ icon('group') }} 成员近况 {{ icon('next') }}</button>
-      </div>
-    </details>
     <div class="gov-between">
       <h2>最近任务</h2>
       <button class="gov-narrow text-link" id="gov-hide-list">返回</button>
@@ -56,14 +49,30 @@
   </aside>
   <section class="gov-main">
     <div class="gov-title">
-      <button type="button" class="gov-narrow quiet" id="gov-list" aria-label="显示最近任务" aria-controls="gov-history" aria-expanded="false">{{ icon('clock') }}</button>
-      <button type="button" class="quiet" id="gov-toggle-history" aria-label="收起任务列表" title="收起任务列表" aria-controls="gov-history" aria-expanded="true">{{ icon("menu") }}</button>
-      <h2 id="gov-name">新任务</h2>
+      <button type="button" class="gov-narrow quiet" id="gov-list" aria-label="历史任务" title="历史任务" aria-controls="gov-history" aria-expanded="false">{{ icon('clock') }}<span>历史</span></button>
+      <button type="button" class="quiet" id="gov-toggle-history" aria-label="展开历史任务" title="展开历史任务" aria-controls="gov-history" aria-expanded="false">{{ icon("clock") }}历史任务</button>
       <span class="gov-divider"></span>
+      <h2 id="gov-name">新任务</h2>
       <span id="gov-room" class="muted"></span>
-      <button id="gov-reset" class="gov-narrow text-link" disabled>新建任务</button>
+      <small id="gov-state" role="status"></small>
+      <div class="gov-panes" id="gov-panes" role="group" aria-label="任务视图" hidden>
+        <button type="button" data-pane="chat" aria-pressed="true">对话</button>
+        <button type="button" data-pane="activity" aria-pressed="false">执行轨迹 <span id="gov-step-count"></span></button>
+        <button type="button" data-pane="results" aria-pressed="false">成果 <span id="gov-result-count"></span></button>
+      </div>
+      <button id="gov-reset" class="btn" aria-label="新建任务" disabled>{{ icon("spark") }}新任务</button>
+      <details class="gov-tools gov-more-small" id="gov-tools">
+        <summary aria-label="更多整理方式" title="更多整理方式">···</summary>
+        <div>
+          <button type="button" class="gov-progress-link" id="gov-coverage" disabled>{{ icon('activity') }} 增量进度</button>
+          <button type="button" class="gov-progress-link" id="gov-overlaps" disabled>{{ icon('lineage') }} 重复与同源</button>
+          <button type="button" class="gov-progress-link" id="gov-archive" disabled>{{ icon('inbox') }} 归档知识</button>
+          <button type="button" class="gov-progress-link" id="gov-day" disabled>{{ icon('group') }} 成员近况</button>
+          <a href="/inbox">{{ icon('inbox') }} 查看待审核</a>
+        </div>
+      </details>
       <details class="gov-narrow gov-more-small" id="gov-tools-small">
-        <summary>更多</summary>
+        <summary aria-label="更多整理方式" title="更多整理方式">···</summary>
         <div>
           <button type="button" id="gov-progress-small" disabled>增量进度</button>
           <button type="button" data-overlaps>重复与同源</button>
@@ -72,14 +81,6 @@
           <a href="/inbox">查看待审核</a>
         </div>
       </details>
-      <a class="text-link gov-wide" href="/inbox">查看待审核 {{ icon('arrow') }}</a>
-    </div>
-    <div class="gov-panes" id="gov-panes" role="group" aria-label="任务视图" hidden>
-      <button type="button" data-pane="chat" aria-pressed="true">{{ icon("records") }}对话</button>
-      <button type="button" data-pane="activity" aria-pressed="false">{{ icon("trace") }}执行轨迹 <span id="gov-step-count"></span></button>
-      <button type="button" data-pane="results" aria-pressed="false">{{ icon("layers") }}成果 <span id="gov-result-count"></span></button>
-      <small id="gov-state" role="status"></small>
-      <small id="gov-elapsed" hidden></small>
     </div>
     <div id="gov-alert" role="alert" hidden></div>
     <div id="gov-stream" tabindex="-1" aria-label="整理任务内容">
@@ -96,12 +97,9 @@
         <div class="gov-answer">
           <div>
             <div class="gov-line" id="gov-outcome"></div>
-            <div class="gov-run-info">
-              <div id="gov-meter" class="gov-meter"></div>
-              <button id="gov-issues" type="button" hidden>{{ icon("trace") }} <span></span> {{ icon("next") }}</button>
-            </div>
+            <button id="gov-issues" type="button" hidden>{{ icon("trace") }} <span></span> {{ icon("next") }}</button>
             <details id="gov-execution" class="gov-execution">
-              <summary>{{ icon("trace") }} <span>执行过程</span><small id="gov-execution-summary"></small>{{ icon("down") }}</summary>
+              <summary>{{ icon("down") }} <span>执行过程</span><small id="gov-execution-summary"></small><small id="gov-elapsed" hidden></small></summary>
               <div id="gov-activity" hidden></div>
               <section id="gov-program-receipts" class="gov-receipts" aria-label="程序回执" hidden></section>
             </details>
@@ -112,6 +110,11 @@
               <section id="gov-work-items" aria-label="待核对成果" hidden></section>
               <div id="gov-outputs"></div>
             </section>
+            <footer class="gov-run-info">
+              <small id="gov-metadata"></small>
+              <button id="gov-show-activity" class="text-link" type="button">查看执行详情 {{ icon("arrow") }}</button>
+              <details id="gov-info"><summary>范围与用量</summary><div id="gov-meter" class="gov-meter"></div></details>
+            </footer>
           </div>
         </div>
       </div>
@@ -126,7 +129,7 @@
           <textarea required id="gov-task" aria-label="任务说明" maxlength="1200" rows="1" placeholder="输入整理目标，或从下方选择任务…"></textarea>
         </div>
         <div class="gov-bottom">
-          <button type="button" id="gov-add" aria-label="引用知识" title="引用一条已有知识"><span aria-hidden="true">+</span></button>
+          <button type="button" id="gov-add" aria-label="引用知识" title="引用一条已有知识">{{ icon("stack") }}<span>引用知识</span></button>
           <label title="选择整理范围">{{ icon("clock") }}
             <select id="gov-window" aria-label="整理范围">
               <option value="catalog">仅现有知识</option>
@@ -136,6 +139,24 @@
               <option value="incremental">未整理增量</option>
             </select>
           </label>
+          <div class="gov-model-label" id="gov-model-picker">
+            <select id="gov-model" aria-label="执行方式"></select>
+            <button id="gov-model-button" type="button" aria-expanded="false" aria-controls="gov-model-menu" aria-haspopup="dialog" hidden>
+              <span></span>{{ icon('down') }}
+            </button>
+            <button id="gov-effort-button" type="button" aria-expanded="false" aria-controls="gov-model-menu" aria-haspopup="dialog" hidden>
+              <span></span>{{ icon('down') }}
+            </button>
+            <div id="gov-model-menu" role="dialog" aria-label="选择模型" hidden>
+              <label id="gov-model-search">{{ icon("search") }}<input id="gov-model-query" type="search" aria-label="搜索模型或提供商" placeholder="搜索模型或提供商" autocomplete="off" maxlength="128"></label>
+              <div id="gov-model-list"></div>
+              {% if offline_govern and request.state.manage_govern_models %}
+              <a id="gov-model-settings" data-govern-only target="_blank" rel="noopener">{{ icon("models") }}管理管家模型 {{ icon("arrow") }}</a>
+              {% elif not offline_govern and nav_items | selectattr("key","equalto","assistant") | selectattr("ready") | list %}
+              <a id="gov-model-settings" target="_blank" rel="noopener">{{ icon("models") }}管理模型与提供商 {{ icon("arrow") }}</a>
+              {% endif %}
+            </div>
+          </div>
           <details id="gov-options" class="gov-options">
             <summary aria-label="日期与整理选项" title="日期与整理选项">{{ icon("filter") }}<span>选项</span></summary>
             <div id="gov-panel">
@@ -174,7 +195,6 @@
               <small id="gov-hint"></small>
             </div>
           </details>
-          <label class="gov-model-label" title="选择执行方式">{{ icon('bot') }}<select id="gov-model" aria-label="执行方式"></select></label>
           <button type="button" id="gov-back" title="收起输入框" aria-label="收起输入框" hidden>{{ icon("down") }}</button>
           <button type="submit" class="btn btn-primary" id="gov-preview" aria-label="预览范围" title="预览范围 · Ctrl / ⌘ + Enter" aria-keyshortcuts="Control+Enter Meta+Enter">预览范围 {{ icon('up') }}</button>
         </div>

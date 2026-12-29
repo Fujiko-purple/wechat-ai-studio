@@ -32,7 +32,8 @@ BOOT = r"""() => {
   const sources={discovered:46,readable:42,read:9,partial:1,remaining:33,processed:0,read_chars:2600,total_chars:14000,more:true,status:'valid',excluded:{robot:3,redacted:1}};
   const events=[
     event(1,'context',0,{label:'确认本次资料范围',summary:'只读取本次已确认的交接资料及关联来源。'}),
-    event(2,'model',1,{label:'分析本批材料',intent:'先读完交接规则，再对照群友原话核对版本和更正。',summary:'请求读取长文',model:'cn:deepseek-v4.1-flash',usage:{input:2100,output:130,total:2230}}),
+    event(2,'model',1,{label:'分析本批材料',intent:'先读完交接规则，再对照群友原话核对版本和更正。',summary:'请求读取长文',model:'cn:deepseek-v4.1-flash',usage:{input:2100,output:130,total:2230},
+      thought:'本次核对包含长文和两条更正。\n当前只读到第一段，后面可能有不同版本。',thought_ttl_ms:600000}),
     event(3,'tool',1,{label:'阅读知识正文',subject:'发布交接规则 · 第一段',tool:'read_material',summary:'已读取前 1,800 字，材料尚未读完整。'}),
     event(4,'tool',1,{label:'阅读知识正文',subject:'发布交接规则 · 第二段',tool:'read_material',summary:'累计读取 3,600 字，继续核对剩余字段。'}),
     event(5,'model',2,{label:'核对关联来源',intent:'查阅同一范围内的原话，区分确认、更正与转述。',model:'cn:deepseek-v4.1-flash'}),
@@ -42,7 +43,7 @@ BOOT = r"""() => {
   window.fixture={id:'synthetic-ui-run',status:'running',model:'fixture',events,reading_progress:reading,source_progress:sources,budget:{calls:28,tokens:200000,seconds:600,total_tokens:500000,total_seconds:1800}};
   window.payloadCalls=0;
   window.timeline=createGovernActivity({host:document.getElementById('gov-activity'),esc,num:n=>Number(n).toLocaleString('zh-CN'),timezone:()=> 'Asia/Shanghai',
-    icon:n=>`<svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="${n==='next'?'M7 4l6 6-6 6':n==='book'?'M3 4h6l1 2 1-2h6v13h-6l-1 1-1-1H3Z':n==='bot'?'M4 6h12v10H4ZM10 6V3M7 10v3m6-3v3':'M4 5h12M4 10h12M4 15h8'}"/></svg>`,
+    icon:n=>`<svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="${n==='down'?'M4 7l6 6 6-6':n==='next'?'M7 4l6 6-6 6':n==='book'?'M3 4h6l1 2 1-2h6v13h-6l-1 1-1-1H3Z':n==='bot'?'M4 6h12v10H4ZM10 6V3M7 10v3m6-3v3':'M4 5h12M4 10h12M4 15h8'}"/></svg>`,
     onError:()=>false,material:async()=>({ref:'m1',text:'合成原话'}),
     load:async(id,seq)=>{window.payloadCalls++;return {event:{seq},input:{id:17,offset:0,limit:1800},output:{material:{kind:'object',id:17,name:'发布交接规则与回滚说明',version:4},field:'detail',offset:0,end:1800,length:15800,next_offset:1800,text:'【合成原文】交接前核对负责人、发布清单和回滚步骤。后续更正应保留出处。\n'.repeat(15)},truncated:false};}});
   timeline.render(fixture);
@@ -88,6 +89,22 @@ def main():
                     check("payloads lazy", page.evaluate("payloadCalls") == 0)
                     heading = page.locator('[data-event="3"] .ga-event-heading')
                     row = page.locator('[data-event="3"] .ga-detail-toggle')
+                    mark = row.locator(".ga-toggle-mark .icon").last
+                    check("no persistent arrow at the end", row.locator(".ga-event-end .icon").count() == 0)
+                    check("icon before hover", not mark.is_visible())
+                    row.hover()
+                    check("hover exposes left disclosure", mark.is_visible())
+                    page.mouse.move(0, 0)
+                    note = page.locator(".ga-thought")
+                    check("only the supplied model note exists", note.count() == 1)
+                    note.locator("summary").focus()
+                    page.keyboard.press("Enter")
+                    check("keyboard opens note", note.evaluate("e=>e.open") and
+                          "不同版本" in note.locator(".ga-note-body").inner_text())
+                    page.evaluate("fixture.events[1].thought_ttl_ms=450000;timeline.render(fixture)")
+                    check("poll preserves note", note.evaluate("e=>e.open"))
+                    page.keyboard.press("Space")
+                    check("note collapses independently", not note.evaluate("e=>e.open") and page.evaluate("payloadCalls") == 0)
                     check("article text is inside the receipt button", "发布交接规则" in row.inner_text())
                     check("one line or two compact mobile lines", heading.evaluate(
                         "el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * "
@@ -106,6 +123,8 @@ def main():
                     row.focus()
                     page.keyboard.press("Enter")
                     page.locator('[data-event="3"] .ga-payload').wait_for(state="visible")
+                    check("expanded icon points up", mark.is_visible() and mark.evaluate(
+                        "el=>getComputedStyle(el).transform.startsWith('matrix(-1')"))
                     check("keyboard focus remains on opened row", row.evaluate("el=>document.activeElement===el"))
                     check("readable result first", "合成原文" in page.locator('[data-event="3"] .ga-payload').inner_text())
                     check("technical json folded", not page.locator('.ga-technical').evaluate("e=>e.open"))
@@ -120,6 +139,8 @@ def main():
                     check("locate finds actual step", page.evaluate("timeline.locate(3)"))
                     check("locate opens ancestry", page.locator('[data-event="3"]').is_visible())
                     check("no fabricated step", not page.evaluate("timeline.locate(99)"))
+                    page.evaluate("delete fixture.events[1].thought;timeline.render(fixture)")
+                    check("expired note removed", note.count() == 0)
                     check("no external requests or errors", not blocked and not errors)
                     results.append({"viewport": label, "checks": checks})
                 finally:

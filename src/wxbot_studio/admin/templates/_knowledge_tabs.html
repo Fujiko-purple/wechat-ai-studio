@@ -1,0 +1,21 @@
+<nav class="knowledge-tabs" aria-label="知识库">
+  <div class="kb-sections">
+    {{ nav_page('views',title='浏览知识',directory=false) }}
+    {{ nav_page('govern',directory=false) }}
+    {{ nav_page('inbox',directory=false) }}
+  </div>
+  <details id="kb-tools">
+    <summary class="btn" aria-label="管理工具">{{ icon('cogwheel') }} <span>管理工具</span>{{ icon('down') }}</summary>
+    <div>
+      <small>整理资料</small>
+      <a href="/views?classifications=1" data-scope-link>{{ icon('folder') }}管理分类</a>
+      {{ nav_page('open_records',directory=false) }}
+      {{ nav_page('reorganize',title='合并与拆分',directory=false) }}
+      <small>查询与核对</small>
+      {{ nav_page('originals',directory=false) }}{{ nav_page('wiki',directory=false) }}
+      {{ nav_page('lineage',directory=false) }}
+      {{ nav_page('lab',title='测试检索效果',directory=false) }}
+      {{ nav_page('curator_runs',directory=false) }}
+    </div>
+  </details>
+</nav>

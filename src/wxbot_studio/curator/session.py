@@ -517,12 +517,17 @@ class Session:
             meta.update(attempt=choice.index+1,stage=choice.task,timeout_s=choice.timeout)
         if native:
             meta.update(protocol="tool_calls", functions=len(tools))
+        envelope = None
         with self.trace.running("model", purpose, inputs=meta) as event:
             try:
                 if native:
-                    reply = self.llm.plan(context, tools, self.budget["seconds"] - (time.monotonic() - self.started))
+                    envelope = reply = self.llm.plan(context, tools, self.budget["seconds"] - (time.monotonic() - self.started))
                 elif choice:
                     reply=self.llm.complete(choice,context,self.budget["seconds"]-(time.monotonic()-self.started))
+                    if hasattr(self.llm, "take_display"):
+                        envelope = self.llm.take_display()
+                elif isinstance(self.llm, native_tools.Pinned) and not self.llm.plain:
+                    reply, envelope = self.llm.text(context)
                 else:
                     reply = self.llm(context)
             except Exception as exc:
@@ -653,4 +658,7 @@ class Session:
                         status="error",
                     )
                 result = action, code, intent
+        # The model step has been saved. Never add display metadata to its durable header or body.
+        if envelope is not None and self.trace.notes is not None:
+            self.trace.notes.save(event.header, envelope)
         return result

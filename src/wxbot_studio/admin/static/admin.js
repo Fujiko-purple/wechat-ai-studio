@@ -121,7 +121,18 @@
     // the room the operator actually sees, including links opened in new tabs.
     const accountKey = Number.isSafeInteger(account) && account > 0 ? "?account=" + account : "";
     const groupKey = scope ? accountKey + "&room=" + room : "";
-    for (const a of sidebar.querySelectorAll(".nav-link,.brand")) {
+    for (const a of document.querySelectorAll("a.nav-link,a.brand,a[data-scope-link]")) {
+      if (a.hasAttribute("data-scope-link")) {
+        const u=new URL(a.href);
+        u.searchParams.delete("account");
+        u.searchParams.delete("room");
+        if (scope) {
+          u.searchParams.set("account",account);
+          u.searchParams.set("room",room);
+        }
+        a.href=u.pathname+u.search+u.hash;
+        continue;
+      }
       if (["/studio","/rooms","/views","/records","/reorganize","/govern","/originals"].includes(a.pathname)) {
         a.setAttribute("href", a.pathname + groupKey + a.hash);
       } else if (a.pathname === "/media" || a.pathname === "/assistant") {
@@ -171,13 +182,13 @@
   }
 
   const terms = {
-    "回复记录":"上下文 语境 提问 原文 追踪 历史",
-    "群聊管理":"群聊预演 最近消息 群成员 群友 新消息 观察 试答 运行 禁发 同步 定时 每日动态",
+    "上下文":"回复记录 语境 提问 原文 追踪 历史",
+    "最近消息":"群聊管理 群友 新消息 观察 同步",
     "运行日志":"执行记录 实时 控制台 终端 错误 异常 失败 日志",
     "用量统计":"token 模型消耗 请求数 统计",
-    "模型与搜索":"调用链 备用 故障切换 服务商 provider 模型 公开搜索 规划 主回复",
+    "模型与搜索":"模型调用链 备用 故障切换 服务商 provider 模型 公开搜索 规划 主回复",
     "人设与提示词":"提示 人设 角色 prompt 账号设置 留存 诊断 试聊",
-    "知识管家":"治理 新任务 agent 管家",
+    "管家整理":"知识管家 治理 新任务 agent 管家",
     "知识库":"地图 动态视图 分类 主题"
   };
   function find() {
@@ -186,7 +197,7 @@
     const text = input.value.trim();
     results.replaceChildren();
     links.replaceChildren();
-    const pages = [...sidebar.querySelectorAll(".nav-link")].filter(a => {
+    const pages = [...document.querySelectorAll("a[data-nav-page]")].filter(a => {
       const title=a.textContent.trim();
       return (title+" "+(terms[title]||"")).toLowerCase().includes(text.toLowerCase());
     });
@@ -238,7 +249,7 @@
     const tab = location.hash.slice(1).split("/")[0];
     const attr = location.pathname === "/studio" ? "view" :
       location.pathname === "/assistant" ? "profile" : null;
-    if (attr) {
+    if (attr && attr==="view") {
       const links = [...nav.querySelectorAll("[data-" + attr + "]")];
       const current = links.find(a => a.dataset[attr] === tab) || links[0];
       if (current) {
@@ -303,7 +314,32 @@
     one("#skip").onclick = e => { e.preventDefault(); one("#content").focus(); };
     one("#help-toggle").onclick = () => guide.showModal();
     one("#jump-toggle").onclick = openJump;
-    for (const dlg of [guide, jump]) {
+    const settings=one("#console-settings");
+    one("#open-settings").onclick=()=>{drawer(false);settings.showModal();};
+    const tools=one("#kb-tools");
+    if(tools){
+      document.addEventListener("click",e=>{if(!tools.contains(e.target)||e.target.closest("a"))tools.open=false;});
+      tools.addEventListener("keydown",e=>{
+        if(e.key==="Escape"){tools.open=false;tools.querySelector("summary").focus();}
+      });
+    }
+    function activateSection(){
+      let link;
+      if(location.pathname==="/rooms"){
+        link=one(location.hash==="#members"?'[data-nav-page="members"]':'[data-nav-page="rooms"]');
+      } else if(location.pathname==="/studio"){
+        const page=location.hash.slice(1).split("/")[0];
+        link=one('[data-nav-page="'+(page==="lab"?"views":page==="records"?"records":"home")+'"]');
+      }
+      if(!link)return;
+      for(const a of sidebar.querySelectorAll(".app-nav a")){
+        a.classList.toggle("is-active",a===link);
+        if(a===link)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
+      }
+    }
+    activateSection();
+    window.addEventListener("hashchange",activateSection);
+    for (const dlg of [guide, jump, settings]) {
       dlg.addEventListener("click", event => {
         if (event.target.closest("[data-dismiss],a")) dlg.close();
         if (event.target !== dlg) return;
@@ -315,6 +351,7 @@
     input.addEventListener("input", find);
     input.addEventListener("keydown", e => {
       if (e.isComposing) return;
+      if(e.key==="Escape"){e.preventDefault();jump.close();return;}
       if (["ArrowDown","ArrowUp","Enter"].includes(e.key)) e.preventDefault();
       if (e.key === "ArrowDown") highlight(selected + 1, true);
       if (e.key === "ArrowUp") highlight(selected - 1, true);

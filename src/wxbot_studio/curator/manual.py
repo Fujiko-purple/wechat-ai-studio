@@ -33,7 +33,7 @@ from . import (
     topic_probe,
 )
 from .inventory import Inventory
-from . import model_routes, native_tools
+from . import live_notes, model_routes, native_tools
 from . import source_paging
 from .manifest import MODEL, LABELS, Problem, authorize, collect, source
 from .workspace import Journal, binding, dumps
@@ -412,6 +412,7 @@ class Manual:
 
     def options(self, world, models):
         groups = []
+        catalogues = {}
         for row in world.execute(
             """
           SELECT a.scope_id account,g.scope_id room,a.display_name owner,g.name,
@@ -431,13 +432,20 @@ class Manual:
             scope = authorize(world, group["account"], group["room"])
             group["since"] = self.log.since(binding(world, scope))
             stages=model_routes.available(self,world,scope)
+            if group["account"] not in catalogues:
+                catalogues[group["account"]] = model_routes.choices(self, world, scope)
+            if catalogues[group["account"]]:
+                group["model_choices"] = catalogues[group["account"]]
             if stages:
                 group["model_stages"]=stages
                 group["account_model"]=dict(id=manifest.ACCOUNT,label=LABELS[manifest.ACCOUNT])
             groups.append(group)
         return dict(
             groups=groups,
-            models=[dict(id=m, label=LABELS[m]) for m in models],
+            models=[dict(id=m, label=LABELS[m], **(
+                {"efforts":[dict(label="XHigh" if e == "xhigh" else e.title(), value=e)
+                            for e in native_tools.EFFORTS]} if m == MODEL else {}
+            )) for m in models],
             today=datetime.now(self.tz).date().isoformat(),
             timezone=str(self.tz),
             max_batches=manifest.MAX_BATCHES,
@@ -462,7 +470,9 @@ class Manual:
                 world.execute("BEGIN")
             scope = authorize(world, payload.get("account"), payload.get("room"))
             bucket = binding(world, scope)
-            if action in ("preview","start","member_day") and model_routes.available(self,world,scope):
+            if action in ("preview","start","member_day") and (
+                model_routes.available(self,world,scope) or (action!="member_day" and "target_id" in payload)
+            ):
                 models=(*models,manifest.ACCOUNT)
             job = payload.get("id")
             token_limit = None
@@ -546,6 +556,10 @@ class Manual:
                 result = self.log.event(bucket, job, payload.get("seq"))
                 references = result.pop("_refs", {})
                 if action == "event":
+                    if payload.get("show_thought") is True and record.get("model") in (MODEL, manifest.ACCOUNT):
+                        if binding(world, authorize(world, scope.account_scope_id, scope.group_scope_id)) != bucket:
+                            raise Problem("账号与群身份已变化。", 403)
+                        result["event"], = live_notes.Window(self, bucket, job).include([result["event"]])
                     return result
                 ref = payload.get("ref")
                 if not isinstance(ref, str) or ref not in references:
@@ -590,6 +604,8 @@ class Manual:
                 authorize(world, scope.account_scope_id, scope.group_scope_id)
                 if binding(world, scope) != bucket:
                     raise Problem("账号与群身份已变化。", 403)
+                if payload.get("show_thought") is True and detail.get("model") in (MODEL, manifest.ACCOUNT):
+                    detail["events"] = live_notes.Window(self, bucket, job).include(detail["events"])
                 return detail
             if action == "submit":
                 return self.submit(bucket, scope, job, payload.get("index"))
@@ -600,6 +616,23 @@ class Manual:
             if action not in ("preview", "start"):
                 raise Problem("未知管家操作", 404)
             spec = manifest.parameters(payload, self.tz, self.log.since(bucket), models)
+            target = payload.get("target_id")
+            effort = payload.get("effort", "default")
+            if not isinstance(effort, str) or not 1 <= len(effort) <= 32:
+                raise Problem("请选择已登记的思考档位。")
+            if "target_id" in payload:
+                if spec["model"] != manifest.ACCOUNT or not isinstance(target, str) or len(target) != 64:
+                    raise Problem("请选择当前账号的已启用模型。")
+                spec.update(target_id=target, effort=effort)
+            elif spec["model"] == MODEL:
+                if effort not in ("default", "off", *native_tools.EFFORTS):
+                    raise Problem("固定通道不支持此思考档位。")
+                thinking = self.cfg.get("curator.gateway_thinking", "default")
+                if thinking not in ("default", "disabled"):
+                    raise Problem("请检查固定通道的思考配置。")
+                spec.update(effort=effort, gateway_thinking=thinking)
+            elif effort != "default":
+                raise Problem("本机体检和账号分阶段链不支持统一调整思考档位。")
             spec["budget"]["total_tokens"] = token_limit
             spec["reading_version"] = 1
             use_catalog_sources = payload.get("catalog_sources", False)
@@ -804,6 +837,9 @@ class Manual:
                     if exc.status != 404:
                         raise
                 else:
+                    if any(existing.get(k, default) != spec.get(k, default) for k, default in
+                           (("target_id", None), ("effort", "default"), ("gateway_thinking", "default"))):
+                        raise Problem("模型或思考档位与已确认的任务不符。", 409)
                     if bool(existing.get("screen"))!=screen:
                         raise Problem("筛查方式与原任务不符，请重新预览。",409)
                     if spec.get("archive_ids")!=existing.get("archive_ids"):
@@ -892,6 +928,8 @@ class Manual:
             if spec["series"]:
                 covered = self.log.receipts(bucket + "/" + spec["series"])
             model_routes.bind(self, world, scope, spec)
+            if spec.get("effort", "default") != "default":
+                spec["model_label"] += " · 思考 " + ("关闭" if effort == "off" else effort)
             if not self.llm and (spec["model"] == MODEL or any(
                 row.get("trial") for rows in spec.get("model_routes", {}).values() for row in rows
             )):
@@ -1067,10 +1105,16 @@ class Manual:
                     ]
                 if source_refs:
                     preview["messages"] = selected_messages
+                for name in ("target_id", "effort"):
+                    if name in spec:
+                        preview[name] = spec[name]
                 if spec.get("model_routes"):
                     preview["model_routes"]=spec["model_routes"]
                     preview["warnings"]=[t.replace("本机反代","以上所选模型") for t in preview["warnings"]]
-                    preview["warnings"].append("只按各阶段显示的顺序尝试。备用也可能收到同一份材料，每次请求都计入预算。")
+                    preview["warnings"].append(
+                        "本次只使用指定模型，覆盖本次筛查与整理。账号调用链保持原样。" if spec.get("target_id")
+                        else "只按各阶段显示的顺序尝试。备用也可能收到同一份材料，每次请求都计入预算。"
+                    )
                 preview.update(prompt_rules.preview(spec, rule))
                 return preview
             if not secrets.compare_digest(signed, token):

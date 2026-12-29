@@ -18,12 +18,13 @@
   <nav aria-label="日志视图">
     <a href="/logs">实时日志</a>
     <a href="/logs/history" aria-current="page">执行记录</a>
+    {% if nav_items | selectattr('key','equalto','traces') | selectattr('ready') | list %}<a href="/traces">调用追踪</a>{% endif %}
   </nav>
   <span class="log-counts" id="activity-since">正在读取 Studio 记录…</span>
   {{ controls() }}
 </div>
 {% endif %}
-<div id="activity-view" data-mode="{{ 'usage' if usage else 'logs' }}" data-initial>
+<div id="activity-view" data-mode="{{ 'usage' if usage else 'logs' }}" data-initial{% if nav_items | selectattr('key','equalto','traces') | selectattr('ready') | list %} data-traces{% endif %}>
   {% if usage or not live_console %}
   <div class="page-intro">
     <div>
@@ -48,8 +49,14 @@
       <option value="govern">知识管家</option><option value="summary">成员动态</option><option value="memo">滚动备忘</option>
       <option value="trial">人设试聊</option><option value="lab">检索实验</option><option value="rehearsal">群聊预演</option><option value="other">其他调用</option>
     </select>
-    <select id="model" aria-label="模型"><option value="">所有模型</option></select>
-    <select id="provider" aria-label="服务"><option value="">所有服务</option></select>
+    <details id="model-filter">
+      <summary>{{ icon("models") }}<span>模型与服务</span>{{ icon("down") }}</summary>
+      <div>
+        <label>模型<select id="model" aria-label="模型"><option value="">所有模型</option></select></label>
+        <label>服务<select id="provider" aria-label="服务"><option value="">所有服务</option></select></label>
+        <button type="button" id="reset-model" class="text-link">清除模型和服务筛选</button>
+      </div>
+    </details>
     {% else %}
     <select id="kind" aria-label="日志类型">
       <option value="">所有类型</option><option value="turn">群回复</option><option value="govern">知识管家</option>
@@ -66,7 +73,7 @@
       <option value="unknown">状态未知</option>
     </select>
     <label class="activity-query">{{ icon("search") }}<input id="activity-search" type="search" maxlength="160" aria-label="查找任务、模型或编号" placeholder="任务、模型、编号…"></label>
-    <button class="text-link" type="reset">清空</button>
+    <button class="text-link" type="reset">重置</button>
     <button type="submit" hidden>筛选</button>
   </form>
   <p class="notice-bar" role="alert" id="activity-error" hidden></p>
@@ -87,7 +94,7 @@
       <div id="legend"></div>
     </section>
     <section class="console-card breakdown-panel">
-      <div class="chart-heading"><h3>用量分布</h3>
+      <div class="chart-heading"><h3 id="breakdown-heading">用量分布</h3>
         <div class="console-switch"><button data-by="purposes" aria-pressed="true">按用途</button><button data-by="services" aria-pressed="false">按模型</button></div>
       </div>
       <div class="console-scroll" id="breakdown"></div>
@@ -98,6 +105,7 @@
     <div class="list-heading">
       <h3>{{ "调用明细" if usage else "运行记录" }} <span id="result-count"></span></h3>
       <div class="toolbar">
+        <button type="button" id="failed-only" aria-pressed="false" class="btn">只看失败</button>
         <select id="order" aria-label="排序"><option value="time">最新在前</option><option value="total">用量最多</option><option value="elapsed">耗时最长</option></select>
       </div>
     </div>

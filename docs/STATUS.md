@@ -4,6 +4,12 @@
 
 ## 当前阶段
 
+治理任务输入框可按提供商搜索模型、选择单次推理档位或沿用账号分阶段链。模型设置支持多模型资料、手动添加档位和获取清单。管家对话与轨迹的工具行可原位展开，按需展示模型明确返回的临时说明。见[模型设置](design/assistant-settings-usability.md)、[授权边界](adr/ADR-037-governance-model-selection.md)和[离线配置](runbooks/private-runtime.md)。
+
+`feat/knowledge-workspace` 接续[管家多轮稳定性](https://github.com/Fujiko-purple/wechat-ai-studio/pull/9)。管理台左侧保留八个日常入口。知识库整合浏览、管家整理、待审核和管理工具。正式分类与视图允许交叉，条目详情另外显示直接关联与本群原话。管家可核对两类的交集和差异。见[使用方法](design/compact-console.md)和[验证记录](reports/knowledge-workspace.md)。
+
+## 管家多轮稳定性
+
 `feat/curator-reliability` 基于[管家执行流](https://github.com/Fujiko-purple/wechat-ai-studio/pull/8)。本机通道的调查规划支持函数调用、配对回执和有限纠偏。预览区分单次模型能力与多轮累计用量。任务详情可定位异常与调整。见[回归范围及限制](reports/curator-reliability.md)。
 
 ## 前一阶段

@@ -5,8 +5,7 @@
 }
 #mobile-group{display:none}
 #ro-mast{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-bottom:12px}
-#ro-mast.ro-live{grid-template-columns:minmax(0,1fr) auto}
-#ro-mast.ro-live .room-tabs{grid-column:1/-1}
+#ro-mast.ro-live{grid-template-columns:auto minmax(0,1fr) auto}
 #ro-mast .room-tabs{margin:0;display:flex;max-width:100%;gap:2px;border:0;align-items:center;padding:2px;background:#e9ecf2;border-radius:8px;justify-self:start;min-width:0}
 #ro-mast .room-tabs a{border:0;color:var(--secondary);font-size:13px;border-radius:6px;gap:5px;min-height:31px;padding:4px 11px}
 #ro-mast .room-tabs a:hover{color:var(--action)}

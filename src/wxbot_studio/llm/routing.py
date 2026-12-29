@@ -71,6 +71,25 @@ def _checked(value, low, high, label):
     return value
 
 
+def accepts_effort(spec, model, effort):
+    if effort in EFFORTS:
+        return True
+    profile = spec.model_profiles.get(model)
+    return bool(profile and isinstance(effort, str)
+                and any(e["value"] == effort for e in profile["efforts"]))
+
+
+def input_declarations(spec, model):
+    declared = dict(spec.declared_capabilities)
+    if spec.model_profiles:
+        # An unlisted manual ID must not inherit the default model's image declaration.
+        declared.pop("text", None)
+        declared.pop("image", None)
+        if profile := spec.model_profiles.get(model):
+            declared.update(text=True, image="image" in profile["inputs"])
+    return declared
+
+
 def _optional_fields(row):
     """Validate explicit stage-row overrides; omitted/None values inherit from the service."""
     options = {}
@@ -119,11 +138,12 @@ def normalize(rows, entries, cfg):
         window = _checked(row["window"], 256, 10000000, "上下文窗口")
         output = _checked(row["output"], 1, window - 1, "最大输出")
         timeout = _checked(row["timeout"], 1, 1800, "超时秒数")
-        if row["effort"] not in EFFORTS:
-            raise ValueError("未识别的思考设置。")
+        model = model_id(row["model"], secrets)
+        if not accepts_effort(entries[key], model, row["effort"]):
+            raise ValueError("请使用此模型已登记的推理档位。")
         normalized = dict(
             provider=key,
-            model=model_id(row["model"], secrets),
+            model=model,
             timeout=timeout,
             window=window,
             output=output,
@@ -145,6 +165,8 @@ def resolve_row(row, entries):
     extra = _flatten_extra(spec.extra)
     overrides = _optional_fields(row)
     effort = row["effort"]
+    if not accepts_effort(spec, row["model"], effort):
+        raise ValueError("请使用此模型已登记的推理档位。")
     if effort != "default":
         extra.pop("thinking", None)
         extra.pop("reasoning_effort", None)
@@ -158,6 +180,7 @@ def resolve_row(row, entries):
         timeout_s=row["timeout"],
         context_window=row["window"],
         max_output_tokens=row["output"],
+        declared_capabilities=input_declarations(spec, row["model"]),
         extra=extra,
         **overrides,
     )
@@ -222,6 +245,11 @@ def requested_effort(request, effort):
     """An explicit stage option takes precedence over implicit defaults such as planner thinking off."""
     if effort == "default":
         return request
+    # A rebuilt per-stage spec retains only its already validated wire option.
+    if effort not in EFFORTS and (not isinstance(effort, str)
+            or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", effort)
+            or request.spec.extra.get("reasoning_effort") != effort):
+        raise ValueError("调用链的推理档位与当前模型不符。")
     extra = {
         k: v
         for k, v in _flatten_extra(request.extra).items()
@@ -234,16 +262,25 @@ def requested_effort(request, effort):
     return replace(request, extra=extra)
 
 
-def describe(rows):
+def describe(rows, *, profiles=None):
     labels = dict(default="默认", off="关", low="低", medium="中", high="高")
     rendered = []
     for row in rows:
         if isinstance(row, str):
             rendered.append(row)
             continue
+        profile = (profiles or {}).get((row["provider"], row["model"]), {})
+        name = row["model"]
+        if profile.get("label") and profile["label"] != name:
+            name = f"{profile['label']}（{name}）"
+        effort = labels.get(row["effort"], row["effort"])
+        for step in profile.get("efforts", ()):
+            if step["value"] == row["effort"]:
+                effort = f"{step['label']}（{step['value']}）"
+                break
         text = (
-            f"{row['provider']} / {row['model']} · {row['timeout']} 秒 · 窗口 {row['window']:,}"
-            f" · 输出 {row['output']:,} · 思考 {labels[row['effort']]}"
+            f"{row['provider']} / {name} · {row['timeout']} 秒 · 窗口 {row['window']:,}"
+            f" · 输出 {row['output']:,} · 思考 {effort}"
         )
         if row.get("use_streaming") is not None:
             text += " · 流式 " + ("开启" if row["use_streaming"] else "关闭")

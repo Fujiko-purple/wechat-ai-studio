@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}管家模型 · 示例助手 Studio{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="/static/console.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/assistant.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/model-settings.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/govern-model-services.css?v={{ asset_version }}">
+{% endblock %}
+{% block content %}
+<section id="gov-model-services" data-account="{{ account }}" data-room="{{ room }}">
+  <a href="/govern?account={{ account }}&amp;room={{ room }}" class="text-link" id="gm-back">← 返回管家整理</a>
+  <header>
+    <div>
+      <h2>管家模型</h2>
+      <p><b id="gm-owner">{{ owner_name|e }}</b> · 该账号各群共用。保存后，在管家输入框选用模型。</p>
+    </div>
+    <button id="gm-new" class="btn btn-primary" disabled>＋ 添加服务商</button>
+  </header>
+  <div id="gm-feedback" class="callout callout-error" role="alert" hidden></div>
+  <div id="gm-providers" class="vendor-grid" aria-live="polite">正在读取本账号的服务商…</div>
+</section>
+<dialog id="settings-dialog" class="console-dialog" aria-labelledby="dialog-heading">
+  <div class="console-dialog-head"><h2 id="dialog-heading"></h2><button class="quiet" data-close aria-label="关闭">{{ icon("close") }}</button></div>
+  <div class="console-dialog-body"></div>
+  <div class="dialog-feedback" role="alert" hidden></div>
+  <div class="console-dialog-footer"></div>
+</dialog>
+<div class="console-toast" role="status" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/console.js?v={{ asset_version }}"></script>
+<script src="/static/model-services.js?v={{ asset_version }}"></script>
+<script src="/static/govern-model-services.js?v={{ asset_version }}"></script>
+{% endblock %}

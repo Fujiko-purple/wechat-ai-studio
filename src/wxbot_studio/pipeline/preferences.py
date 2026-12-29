@@ -72,6 +72,9 @@ def providers(cfg):
             spec = ProviderSpec.from_mapping(raw)
         except (ValueError, TypeError, OverflowError):
             continue
+        if spec.managed_endpoint and (profiles := catalog.profiles(cfg, spec.name)):
+            spec = replace(spec, model_profiles={p["id"]: p for p in profiles})
+            spec = replace(spec, declared_capabilities=routing.input_declarations(spec, spec.model_id))
         if spec.name in found or spec.max_output_tokens >= spec.context_window:
             raise ValueError(
                 "模型配置有重名服务或窗口设置不正确。请先检查 Studio 的模型配置。"

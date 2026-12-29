@@ -54,6 +54,12 @@
     $("#ro-chat").hidden=isMembers();
     $("#ro-members").hidden=!isMembers();
     document.title=(isMembers()?"群成员":"群消息")+AdminUI.titleSuffix;
+    $(".app-header h1").textContent=isMembers()?"群成员":"最近消息";
+    for(const a of $$(".app-nav a[data-nav-page]")){
+      const on=a.dataset.navPage===(isMembers()?"members":"rooms");
+      a.classList.toggle("is-active",on);
+      if(on)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
+    }
   }
   function invalidate(){
     run++;pick++;reading++;groupRun++;membersPending=false;

@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import closing, nullcontext
 import sqlite3
 import httpx
-from . import model_routes, native_tools
+from . import live_notes, model_routes, native_tools
 import time
 
 from ..core import events
@@ -171,7 +171,8 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
         log.save(bucket, job, data, activity=event, claim=claim)
         transferred = transferred or claim
 
-    trace = activity.Activity(data, save_activity)
+    notes = live_notes.Window(service, bucket, job) if spec["model"] in (MODEL, manifest.ACCOUNT) else None
+    trace = activity.Activity(data, save_activity, notes=notes)
 
     def save_step(label, detail):
         if time.monotonic() - started >= spec["budget"]["total_seconds"]:
@@ -239,7 +240,10 @@ def run(service, bucket, job, spec, scope, batches, previous, point=None):
                 },
             )
             call = None if local else model_routes.worker(
-                service, world, scope, spec, client, service.llm or native_tools.Pinned(None, transport, spec["budget"])
+                service, world, scope, spec, client, service.llm or native_tools.Pinned(
+                    None, transport, spec["budget"], thinking=spec.get("gateway_thinking", "default"),
+                    effort=spec.get("effort", "default") if spec["model"] == MODEL else "default",
+                )
             )
             program_ancestors = ()
             if point is not None and not local and (point.get("reading_checkpoint") or program_recovery.point_has_program(point) or
