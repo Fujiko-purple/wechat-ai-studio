@@ -1,0 +1,90 @@
+{% macro relation_change(change) -%}
+<section class="proof-block proof-link" id="review-link">
+  <h3>关系方向</h3>
+  <div class="proof-direction">
+    <b>{{ change.source.name }}<small>#{{ change.source.id }} · v{{ change.source.version }}</small></b>
+    <span aria-label="指向">→</span>
+    <b>{{ change.target.name }}<small>#{{ change.target.id }} · v{{ change.target.version }}</small></b>
+  </div>
+  {% set impact = change.impact %}
+  {% if impact and (impact.relation_count or impact.classification_count) %}
+    <div class="proof-alert">
+      <b>批准后需复核</b>
+      {% if impact.classification_count %} · {{ impact.classification_count }} 个正式分类的 {{ impact.decision_count }} 条判断{% endif %}
+      {% if impact.relation_count %} · {{ impact.relation_count }} 条待审关系{% endif %}
+      <details>
+        <summary>哪些内容引用了这两个版本</summary>
+        <ul>
+          {% for item in impact.classifications %}
+            <li>{{ item.name }} · v{{ item.version }} · {% for obj in item.objects %}{{ change.source.name if obj.id == change.source.id else change.target.name }}（{{ {'include':'纳入','exclude':'排除','defer':'待核对'}.get(obj.verdict, '需复核') }}）{% if not loop.last %}、{% endif %}{% endfor %}</li>
+          {% endfor %}
+          {% for item in impact.relations %}
+            <li><a href="/inbox/{{ item.proposal_id }}" class="review-inline">提案 #{{ item.proposal_id }}</a> · {{ {'add':'添加关系','edit':'修订关系','remove':'移除关系'}.get(item.mode, '关系变更') }} · 共用{% for oid in item.object_ids %}「{{ change.source.name if oid == change.source.id else change.target.name }}」{% endfor %}</li>
+          {% endfor %}
+        </ul>
+        {% if impact.relation_count > impact.relations|length or impact.classification_count > impact.classifications|length %}<small>各列出前 20 项。</small>{% endif %}
+      </details>
+    </div>
+  {% endif %}
+  {% for caption, side in [('原关系', change.before), ('建议改为', change.after)] %}
+  <div class="proof-side">
+    <small>{{ caption }}</small>
+    <div>
+      {% if side %}
+        <b>{{ side.label }}</b>{% if side.label != side.base %} <small>基础类型 · {{ side.base }}</small>{% endif %}
+        {% if side.note %}<p>{{ side.note }}</p>{% endif %}
+      {% else %}{{ "尚无此关系" if loop.first else "移除这条关系，保留两端知识" }}{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+  {% if change.quotes %}
+    <h3>知识原文</h3>
+    {% for item in change.quotes %}
+      <blockquote><small>{{ item.name }} · {{ item.field_label }}</small>{{ item.quote }}</blockquote>
+    {% endfor %}
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{% macro semantic_review(review, name) -%}
+<section class="proof-block" id="review-semantic">
+  {% if review.connections or review.removed %}
+    <h3>分类间的联系</h3>
+    {% for link in review.connections + (review.removed or []) %}
+      <div class="proof-connection">
+        {% if link in (review.removed or []) %}<span class="proof-stale">建议解除</span>{% endif %}
+        <b>{{ name }}</b> → {{ link.predicate }} → <b>{{ link.name }}</b>
+        <small>#{{ link.class_id }} · v{{ link.version }}</small>
+        <p>{{ link.reason }}</p>
+        {% if link.stale %}<span class="proof-stale">目标分类版本已变化或不可见。</span>{% endif %}
+      </div>
+    {% endfor %}
+  {% endif %}
+  {% if review.decisions %}
+    <h3>归类依据 <small>共 {{ review.decisions | length }} 条判断</small></h3>
+    {% set stale = review.decisions | selectattr("stale") | list | length %}
+    {% if stale %}<p class="proof-stale">{{ stale }} 条判断需要复核。旧版本引文已隐藏。</p>{% endif %}
+    {% for key, text in [('include','纳入'), ('exclude','排除'), ('defer','待核对')] %}
+    {% set choices = review.decisions | selectattr('verdict', 'equalto', key) | list %}
+    {% if choices %}
+      <details class="proof-group" data-verdict="{{ key }}"{% if choices|length <= 3 %} open{% endif %}>
+        <summary><b>{{ text }} {{ choices | length }}</b>
+          {% if choices|length == 1 %}{{ choices[0].title }} <small class="proof-version">#{{ choices[0].object_id }} · v{{ choices[0].version }}</small>
+          {% else %}<small>{{ choices[:3] | map(attribute='title') | join('、') }}{% if choices|length > 3 %} 等{% endif %}</small>{% endif %}
+        </summary>
+        {% for row in choices %}
+        {% if choices|length == 1 %}<div class="proof-entry">{% else %}
+        <details class="proof-entry">
+          <summary><b>{{ row.title }}</b> <small>#{{ row.object_id }} · v{{ row.version }}</small></summary>
+        {% endif %}
+          <p>{{ row.reason }}</p>
+          {% if row.stale %}<p class="proof-stale">原版本或引文不可用，请重新核对。</p>
+          {% else %}<blockquote><small>{{ row.field_label }}原文</small>{{ row.quote }}</blockquote>{% endif %}
+        {% if choices|length == 1 %}</div>{% else %}</details>{% endif %}
+        {% endfor %}
+      </details>
+    {% endif %}
+    {% endfor %}
+  {% endif %}
+</section>
+{%- endmacro %}

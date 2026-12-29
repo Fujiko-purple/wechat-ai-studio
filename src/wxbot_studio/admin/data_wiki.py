@@ -22,6 +22,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
+from ..ontology.relation_changes import parse_note
 from .data import _count, _rows, db_path, open_readonly
 from .data_bookshelf import CHAPTER_PAGE_SIZE, _like_pattern, page_items  # LIKE 转义与书架页同一口径（ESCAPE '!'），不写第二套
 
@@ -428,7 +429,9 @@ def object_links(conn: sqlite3.Connection, object_id: int) -> list[dict[str, Any
     oid = int(object_id)
     rows = _rows(conn, _LINKS_OF_SQL, (oid, oid, oid, oid))
     for row in rows:
-        row["relation_label"] = RELATION_LABELS.get(str(row.get("relation") or ""), str(row.get("relation") or ""))
+        parsed = parse_note(row["note"])
+        row["note"] = parsed["note"]
+        row["relation_label"] = parsed["predicate"] or RELATION_LABELS.get(row["relation"], row["relation"])
     labels = object_labels(conn, [int(row["other_id"]) for row in rows if row.get("other_id")])
     for row in rows:
         other = labels.get(int(row["other_id"])) if row.get("other_id") else None

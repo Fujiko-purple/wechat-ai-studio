@@ -5,7 +5,7 @@
   const $ = id => el("gov-" + id);
   const root = el("govern");
   const api = (action, body = {}) => AdminUI.api("/api/govern/" + action, {
-    method: "POST", json: action === "options" ? {} : {...body, ...scope()}
+    method: "POST", json: action === "options" && !Object.keys(body).length ? {} : {...body, ...scope()}
   });
   const scope = () => ({account:group.account, room:group.room});
   const keyOf = g => g.account + "/" + g.room;
@@ -29,7 +29,10 @@
     class:"帮我整理【填写主题】相关的已有知识。如果有两个相近的视图，先比较它们的规则和覆盖范围，再设计一个新视图。说明哪些内容会新增或移出，选择合适的布局和分组，用正反例检查。"
   };
   const isActive = run => ["queued","running"].includes(run?.status);
-  const status = run => `<span class="gov-status" data-state="${esc(run.status)}">${esc(states[run.status] || run.status)}</span>`;
+  const acceptance=window.createGovernAcceptance?.({$,esc,num});
+  const stateLabel=run=>acceptance?.badge(run)||states[run.status]||run.status;
+  const stateColor=run=>(run.acceptance_state||run.acceptance_result?.status)==="unmet"?"unmet":run.status;
+  const status = run => `<span class="gov-status" data-state="${esc(stateColor(run))}">${esc(stateLabel(run))}</span>`;
   const message = err => typeof err.payload?.error === "string" ? err.payload.error : "暂时无法连接管家，请刷新核对任务状态。";
   const dateRange = r => r.from_date === r.to_date ? r.from_date : r.from_date + " 至 " + r.to_date;
   let options, group, job, reference, poll, stamp = 0, historyTicket = 0, modalTicket = 0, detailSeq = 0;
@@ -83,11 +86,12 @@
     host:$("activity"), esc, icon, num, timezone:()=>options.timezone,
     load:(id,seq)=>api("event",{id,seq}), material:(id,seq,ref)=>api("material",{id,seq,ref}), onError:revoked
   });
-  const conversation=window.createGovernConversation?.({root,api,esc,icon,num,link,revoked,states,
+  const conversation=window.createGovernConversation?.({root,api,esc,icon,num,link,revoked,states,stateLabel,stateColor,
     visible:activity.visible,locate:seq=>activity.locate(seq),adjustment:activity.adjustment,
     rejected:activity.rejected,pairedValidation:activity.pairedValidation,refusalHint:activity.refusalHint,
     openIssues:activity.openIssues,detailsFor:activity.detailsFor,thoughtLine:activity.thoughtLine});
-  const picker=window.createGovernModelPicker?.({$,esc,icon,num});
+  const picker=window.createGovernModelPicker?.({$,esc,icon,num,revoked,
+    readGateway:()=>api("options",{refresh_gateway:true})});
   const modelFields=()=>picker?.fields() || {model:$("model").value};
   const canUseModel=r=>picker?.available(r) ?? options.models.some(m=>m.id===r.model);
   const modelLabel=r=>picker?.describe(r) ?? r.model_label;
@@ -220,6 +224,17 @@
 
   function showPrepared(r) {
     const pane=$("prepared");
+    const picked=r?.exploration;
+    const greeting=$("welcome");
+    greeting.querySelector("h2").textContent=picked?(picked.kind==="relation"?"发现知识关系":"逐条核对分类"):"今天想整理什么？";
+    greeting.querySelector("p").textContent=picked?"从所选资料出发，可查阅本群其他可见知识。不会读取群聊原话。":"先预览资料范围，确认后再开始。";
+    greeting.querySelector(".gov-picks")?.remove();
+    if(picked && r.items?.length){
+      const holder=document.createElement("div");
+      holder.className="gov-picks";
+      holder.innerHTML=r.items.map(row=>`<span title="${esc(row.title)}">#${row.id}　${esc(row.title)}</span>`).join("");
+      greeting.append(holder);
+    }
     const special=!!(r?.source_refs || r?.compare_ids);
     root.classList.toggle("gov-scoped",special);
     pane.hidden=!special || !!job;
@@ -235,22 +250,29 @@
       ${(r.rows||[]).map(row=>`<article><b>${esc(row.title)}</b><small>${esc(row.detail)}</small></article>`).join("")}`;
   }
   function updateReference(r) {
+    const oldSelection=reference?.exploration;
     reference = r;
+    $("ref").classList.toggle("gov-pick-clear",Boolean(r?.exploration));
     showPrepared(r);
-    $("window").disabled = Boolean(r?.compare_ids || r?.source_refs);
+    if(oldSelection&&!r?.exploration&&!job)$("composer-title").hidden=true;
+    if(r?.exploration&&!job){
+      $("composer-title").hidden=false;
+      $("composer-title").textContent=r.title;
+    }
+    $("window").disabled = Boolean(r?.compare_ids || r?.source_refs || r?.exploration);
     if (picker) picker.restrictAI($("window").disabled);
     else $("model").disabled = $("window").disabled;
     $("to").disabled = Boolean(r?.source_refs);
     $("batches").disabled = !!r?.source_refs || $("window").value==="catalog" || recovering;
     if (r?.compare_ids || r?.source_refs) $("probe").checked=$("semantic").checked=false;
     $("ref").hidden = !r;
-    $("ref").innerHTML = r ? `<button type="button" id="gov-remove" title="移除引用">
-      ${icon("book")}<span>${esc(r.title || "知识 #" + r.id + " · 预览时核对")}</span>${icon("close")}</button>` : "";
+    $("ref").innerHTML = r ? `<button type="button" id="gov-remove" title="${r.exploration?"移除所选知识和预填任务":"移除引用"}">
+      ${icon("book")}<span>${esc(r.exploration?"清除选择":r.title || "知识 #" + r.id + " · 预览时核对")}</span>${icon("close")}</button>` : "";
     if (r?.id && !r.source_refs && !recovering && !resuming && job?.mode!=="member_day") {
       $("ref").insertAdjacentHTML("beforeend",`<button type="button" data-source="${Number(r.id)}">${icon("lineage")} 查找原话</button>`);
     }
     $("window").querySelector('[value="incremental"]').disabled = !!r;
-    $("add").disabled = $("window").value === "incremental" || !!r?.source_refs;
+    $("add").disabled = $("window").value === "incremental" || !!r?.source_refs || !!r?.exploration;
     $("add").title = r ? "更换引用" : "引用知识";
     $("add").setAttribute("aria-label",$("add").title);
     hint();
@@ -336,17 +358,17 @@
     conversation?.syncComposer();
     $("depth-field").hidden = local;
     $("limit-field").hidden = $("token-limit").disabled = local;
-    $("probe-field").hidden = local || Boolean(reference?.compare_ids) || $("window").value!=="catalog" || (!reference && !$("probe").checked);
+    $("probe-field").hidden = local || Boolean(reference?.compare_ids || reference?.exploration) || $("window").value!=="catalog" || (!reference && !$("probe").checked);
     $("semantic-field").hidden = $("probe-field").hidden || !$("probe").checked;
     $("contrast-field").hidden = $("semantic-field").hidden || !$("semantic").checked;
     $("fixed-field").hidden = $("contexts").hidden = $("contrast-field").hidden || !$("contrast").checked;
     $("check-field").hidden = local || $("window").value==="catalog";
     $("screen-field").hidden = $("check-field").hidden || !!reference || !options.screening;
-    $("boundary").hidden = !options.operator_samples || local || $("window").value!=="catalog" || Boolean(reference?.compare_ids || reference?.source_refs) || $("probe").checked;
+    $("boundary").hidden = !options.operator_samples || local || $("window").value!=="catalog" || Boolean(reference?.compare_ids || reference?.source_refs || reference?.exploration) || $("probe").checked;
     $("boundary").disabled = recovering;
     $("boundary").querySelector("span").textContent = operatorSamples.length ? "分类样本 · "+num(operatorSamples.length) : "指定分类样本";
     if ($("catalog-sources-field")) {
-      $("catalog-sources-field").hidden = local || $("window").value!=="catalog" || Boolean(reference?.compare_ids || reference?.source_refs) || $("probe").checked;
+      $("catalog-sources-field").hidden = local || $("window").value!=="catalog" || Boolean(reference?.compare_ids || reference?.source_refs || reference?.exploration) || $("probe").checked;
       $("options-summary").textContent = [local?"":$("depth").value==="extended"?"扩展预算":"标准预算", $("window").value!=="catalog"?$("batches").value+" 批":"", !$("catalog-sources-field").hidden && $("catalog-sources").checked?"核对关联原话":"", !$("check-field").hidden && $("verify").checked?"逐份核验":""].filter(Boolean).join(" · ");
     }
     if (recovering) {
@@ -389,7 +411,7 @@
     }
     $("from").max = $("to").max = options.today;
     $("from").min = "1970-01-01";
-    $("add").disabled = incremental || !!reference?.source_refs;
+    $("add").disabled = incremental || !!reference?.source_refs || !!reference?.exploration;
     $("add").title = incremental ? "增量整理覆盖全群，选定引用请切换为日期范围" : reference ? "更换引用" : "引用知识";
     hint();
   }
@@ -397,7 +419,7 @@
   function memo() {
     if (modified && group && !$("editor").hidden && !recovering && !resuming) {
       unsent.set(formKey(), {samples:operatorSamples, task:$("task").value, ref:reference, ...modelFields(), depth:$("depth").value, verify:$("verify").checked,screen:$("screen").checked, probe:$("probe").checked, semantic:$("semantic").checked,contrast:$("contrast").checked, fixed:$("fixed").value, contexts:[$("positive").value,$("negative").value],
-        tokenLimit:$("token-limit").value, catalogSources:$("catalog-sources")?.checked || false,
+        acceptance:acceptance?.values(), tokenLimit:$("token-limit").value, catalogSources:$("catalog-sources")?.checked || false,
         range:$("window").value, from:$("from").value, to:$("to").value, batches:$("batches").value});
     }
   }
@@ -410,6 +432,7 @@
     recovering = recover;
     resuming = retry && r?.mode === "range" && !r.source_refs?.length && Boolean(r.remaining);
     const locked = recovering || resuming;
+    acceptance?.restore(options.acceptance_types,previous?.acceptance??(retry||recover?r?.acceptance:undefined),locked);
     for (const field of ["window","model","from","to","batches","add"]) $(field).disabled = false;
     $("task").readOnly = false;
     modified = !!previous;
@@ -452,6 +475,7 @@
     ["positive","negative"].forEach((id,i)=>{$(id).value=pair[i]||"";$(id).disabled=recovering;});
     $("batches").value = previous?.batches || r?.batches || Math.min(3, options.max_batches);
     const ref = object ? {id:object} : previous ? previous.ref :
+      (retry || recover) && r?.exploration ? {exploration:r.exploration,title:"沿用所选知识"} :
       (retry || recover) && r?.source_refs?.length ? sourceRef(r.object,r.object_title,r.source_refs) :
       (retry || recover) && r?.compare_ids?.length ? comparisonRef(r.comparison.items) : r?.object ? {id:r.object,title:r.object_title} : null;
     updateReference(ref);
@@ -514,6 +538,7 @@
   async function preview(e) {
     e.preventDefault();
     if ($("preview").disabled) return;
+    if (picker?.missing()) return alert("此前选择的模型或档位已不可用，请重新选择。");
     $("options").open=false;
     const mode = ["incremental","catalog"].includes($("window").value) ? $("window").value : "range";
     const catalogue = mode==="catalog";
@@ -532,6 +557,15 @@
       catalog_source_paging:catalogue && !$("catalog-sources-field")?.hidden && !!$("catalog-sources")?.checked && (!recovering || !!job?.catalog_source_paging),
       recover:recovering, depth:$("model").value==="local" ? "standard" : $("depth").value
     };
+    if(reference?.exploration)request.exploration=reference.exploration;
+    const targets=acceptance?.values();
+    if(targets!==undefined){
+      if(!Object.keys(targets).length&&$("goal-mode").value==="manual"){
+        acceptance.focus();
+        return alert("请为至少一项成果填写数量，或选择不设目标。");
+      }
+      request.acceptance=targets;
+    }
     if (request.model==="local" && (reference?.compare_ids || reference?.source_refs)) return alert("该任务需要选择 AI 模型。");
     if (request.model!=="local" && $("token-limit").value) {
       request.token_limit = Number($("token-limit").value);
@@ -572,6 +606,7 @@
         closeDialog();
         return alert("模型或推理强度与预览不一致。请刷新并重新选择。");
       }
+      picker?.observe(p.gateway_capabilities);
       if (request.token_limit && p.budget?.total_tokens!==request.token_limit) {
         closeDialog();
         return alert("未能确认填写的累计上限，任务未启动。请刷新后重新预览。");
@@ -585,7 +620,20 @@
         closeDialog();
         return alert("所选样本版本已变化。请移除变更的条目，重新查阅后再指定。");
       }
-      const ai = request.model !== "local", blocked = ai && !catalogue && !p.selected;
+      if(targets&&Object.entries(targets).some(([k,v])=>p.acceptance?.[k]!==v)){
+        closeDialog();
+        return alert("服务未确认指定的验收目标，请刷新后重新预览。");
+      }
+      if (request.exploration && (!p.exploration ||
+          request.exploration.items.length!==p.exploration.items?.length ||
+          request.exploration.items.some(({id,version},i)=>id!==p.exploration.items[i]?.id || version!==p.exploration.items[i]?.version) ||
+          request.exploration.class_id!==(p.exploration.topic?.class_id??null) ||
+          request.exploration.class_version!==(p.exploration.topic?.version??null))) {
+        closeDialog();
+        return alert("服务未确认所选知识和分类版本。请重新选择，任务未启动。");
+      }
+      const ai=request.model!=="local", unavailable=!!p.acceptance_preview?.blocked?.length;
+      const blocked=unavailable || (ai && !catalogue && !p.selected);
       const instructions = [
         p.messages ? "核对通过后可提议补来源，送审和批准需单独操作。" :
           catalogue ? "" : "模型可以查阅本批消息和本群可见知识。草案送审后仍需人工批准。",
@@ -598,9 +646,12 @@
         <dt>账号与群</dt><dd>${esc(group.owner)} · ${esc(group.name)}</dd>
         ${p.messages?`<dt>消息范围</dt><dd>仅选中的 ${num(p.selected)} 条消息片段</dd>`:catalogue?`<dt>知识范围</dt><dd>可见知识 ${num(p.knowledge)} 条</dd>`:`<dt>整理时段</dt><dd>${esc(dateRange(p))}（含首尾）</dd>`}
         ${p.object_title?`<dt>引用知识</dt><dd>${esc(p.object_title)}</dd>`:""}
+        ${p.exploration?.topic?`<dt>指定分类</dt><dd>${esc(p.exploration.topic.name)} · v${p.exploration.topic.version}</dd>`:""}
+        ${p.exploration?.items.length?`<dt>重点核对</dt><dd>${p.exploration.items.map(row=>esc(row.title)+" · v"+row.version).join("、")}</dd>`:""}
         ${p.contrast?`<dt>同句追问</dt><dd>${esc(p.contrast_question || "交给管家拟写")}</dd>`:""}
         ${p.contrast_contexts?.length?`<dt>应关联的上文</dt><dd>${esc(p.contrast_contexts[0])}</dd><dt>不关联的上文</dt><dd>${esc(p.contrast_contexts[1])}</dd>`:""}
-        <dt>执行方式</dt><dd>${esc(modelLabel(p))}${p.screen?" · 先筛查长期价值":""}${p.verify_drafts?" · 逐份核验证据":""}${p.test_target?" · 试查引用知识":""}${p.semantic?" · 语义选材对照":""}${p.contrast?" · 同句换语境":""}</dd>
+        <dt>执行方式</dt><dd>${esc(modelLabel(p))}${p.screen?" · 先筛查长期价值":""}${p.verify_drafts?" · 逐份核验证据":""}${p.test_target?" · 试查引用知识":""}${p.semantic?" · 语义选材对照":""}${p.contrast?" · 同句换语境":""}
+          ${p.gateway_capabilities && picker?`<br><small>${esc(picker.status(p.gateway_capabilities.gateway))}</small>`:""}</dd>
         ${recovering?`<dt>恢复位置</dt><dd>第 ${num(job.recovery.batch)} 批 · 第 ${num(job.recovery.round)} 轮</dd>`:""}
         ${ai && budget?`<dt>分析预算</dt><dd class="gov-limits">${p.depth==="extended"?"扩展":"标准"} · 每批最多 ${num(budget.calls)} 次模型调用
           <small>每批最多 ${num(budget.seconds)} 秒 · 全程最多 ${num(budget.total_seconds)} 秒</small>
@@ -611,13 +662,14 @@
         <dt>预计未覆盖</dt><dd>${num(p.remaining)} 条</dd>`}
       </dl>
       ${p.account_rule?`<details class="gov-rule"><summary>随任务提交 · ${esc(p.account_rule.title)} v${num(p.account_rule.revision)}</summary><p>${esc(p.account_rule.text)}</p></details>`:""}
+      ${acceptance?.preview(p,recovering||resuming)||""}
       ${samplesSummary(p.operator_samples)}
       ${comparison.summary(p.comparison)}
       ${p.messages?sources.preview(p.messages):batchPlan(p)}
       ${sourcePreview(p.catalog_sources)}
       ${catalogue||p.messages?"":"<small>每批最多 40 条、约 12,000 字，单独分析。只保留完整批次的结果。</small>"}
       ${warnings?`<p class="gov-tip ${p.remaining?"caution":""}">${warnings}</p>`:""}
-      ${blocked?'<p class="gov-tip caution">没有可分析的消息，请更换日期或选择本地体检。</p>'
+      ${unavailable?"":blocked?'<p class="gov-tip caution">没有可分析的消息，请更换日期或选择本地体检。</p>'
         :ai?`${instructions ? `<p>${instructions}</p>` : ""}
         <label class="gov-consent"><input type="checkbox" id="gov-consent"><span>我同意本次将任务、${catalogue?(request.catalog_sources?(request.catalog_source_paging?"本次固定范围内按需读取的关联原话和":"已关联原话和"):""):"选中群消息和"}相关知识片段${p.operator_samples?.length?"及我指定的分类样本和预期":""}${p.contrast?"（含追问、测试上文和对照候选）":p.semantic?"（含试查问题和对照候选）":""}发给 ${esc(modelLabel(p))}${p.comparison||p.messages?"。":"，也可按需发送本群已启用视图的名称、规则与历史版本。"}</span></label>`
         :'<p>只在本机保存体检记录，不发送给模型，不修改正式知识。</p>'}`,
@@ -631,12 +683,19 @@
           conversation?.retain(job);
           navigate(response.id);
         });
+      if($("edit-goals"))$("edit-goals").onclick=()=>{
+        closeDialog();
+        acceptance.restore(options.acceptance_types,p.acceptance);
+        modified=true;
+        acceptance.focus();
+      };
       if ($("consent")) {
         $("ok").disabled = true;
         $("consent").onchange = () => { $("ok").disabled = !$("consent").checked; };
       }
     } catch (err) {
       if (mark !== modalTicket || revoked(err)) return;
+      if (err.status===409 && picker?.active()?.gateway) picker.active().validUntil=0;
       closeDialog();
       alert(message(err));
     }
@@ -1341,7 +1400,9 @@
     const headline=topicSummary(r) || (r.status==="completed" && conversation
       ? conversation.summary(summary)
       : `<p class="${live?"gov-working":r.status==="failed"?"gov-failure":""}">${esc(summary)}</p>`);
-    update("conclusion",`${headline}
+    const statement=r.acceptance_result?.status==="unmet"?
+      `<details><summary>查看模型总结（以实际成果为准）</summary>${headline}</details>`:headline;
+    update("conclusion",`${acceptance?.result(r)||""}${statement}
       ${r.sequence?`<p class="gov-tip${r.source_stale?" caution":""}">${r.source_stale?"原帖或相邻目录发生了变化，需重新对齐。":"仅核对选中原帖与相邻两段。作者和版本需人工确认，不记入增量。"}</p>`:""}
       ${r.source_refs?.length?`<p class="gov-tip${r.source_stale?" caution":""}">${r.source_stale?"引用、目标或所选背景已变化，请重新查找。":"本次仅核对 "+num(r.source_refs.length)+" 条所选消息片段，未检查整天消息。"} </p>`:""}
       ${r.samples_stale?'<p class="gov-tip caution">指定样本已变化，请重新选择并预览。当前任务不能用于生成新版视图。</p>':samplesSummary(r.operator_samples)}
@@ -1365,7 +1426,7 @@
     outcomes?.render(r);
     if (selected) inspect(selected.type,selected.index,null,true);
     conversation?.afterRender(r);
-    $("live").textContent = states[r.status] + (latest?.label?" · "+latest.label:"");
+    $("live").textContent = stateLabel(r) + (latest?.label?" · "+latest.label:"");
     if (!$("editor").hidden) return;
     $("follow").hidden = false;
     if (live) {
@@ -1504,8 +1565,8 @@
       return alert("比对名单无效，请回到试分处重新选择。");
     }
     try {
-      // Loading the list does not start a task. The editor will request a new signed preview.
-      const pre=await api("preview",{mode:"catalog",...model,task:comparisonTask,compare_ids:ids});
+      // Opening a comparison link must not contact a gateway, even for metadata.
+      const pre=await api("options",{prepare_comparison:ids});
       if (stamp!==prior||job||modified||$("task").value.trim()) return;
       activateAI(model);
       updateReference(comparisonRef(pre.comparison.items));
@@ -1592,7 +1653,7 @@
       if (key !== historyTicket) return;
       const id = new URLSearchParams(location.search).get("run");
       const scroll = list.scrollTop;
-      update("runs", runs.map(row=>`<a data-state="${esc(row.status)}" href="${esc(link(row.id))}" data-run="${esc(row.id)}" ${row.id===id?'aria-current="page"':""}>
+      update("runs", runs.map(row=>`<a data-state="${esc(stateColor(row))}" href="${esc(link(row.id))}" data-run="${esc(row.id)}" ${row.id===id?'aria-current="page"':""}>
         <b>${esc(row.task)}</b><small>${status(row)} ${esc(date(row.created_at))}</small></a>`).join("") ||
         "<small>还没有任务。开始整理后可在这里查看进度。</small>");
       conversation?.filterRecent();
@@ -1661,6 +1722,8 @@
         loadComparison(params);
       } else if (params.get("intent")==="classes" && !modified && !reference) {
         prepareClassCheck(params);
+      } else if (["organize","relate"].includes(params.get("intent")) && !modified && !reference) {
+        prepareExploration(params);
       } else if (params.get("intent")==="source" && reference?.id && !modified) {
         sources.open(reference.id,options.models.some(m=>m.id!=="local"),group.name);
       } else if (params.get("intent")==="probe" && !modified) {
@@ -1671,6 +1734,53 @@
     }
   }
 
+  async function prepareExploration(params) {
+    const ids=params.has("ids")?params.get("ids").split(",").map(Number):[];
+    const class_id=params.has("cid")?Number(params.get("cid")):null;
+    if (Number(params.get("account"))!==group.account || Number(params.get("room"))!==group.room ||
+        (class_id!==null && (params.get("intent")!=="organize" || !Number.isSafeInteger(class_id) || class_id<=0)) ||
+        !ids.every(id=>Number.isSafeInteger(id)&&id>0) || new Set(ids).size!==ids.length || ids.length>8)
+      return alert("请从本群知识库重新选择要整理的资料。");
+    const ticket=stamp;
+    const current=()=>ticket===stamp && !modified && !job && !reference && !$("task").value;
+    try {
+      const data=await AdminUI.api("/api/views/exploration",{method:"POST",json:{...scope(),ids,class_id}});
+      if(current())fillExploration(params.get("intent"),data);
+    } catch(err) {
+      if(current()&&!revoked(err))alert("所选资料已变化或不可见，请回知识库重新选择。");
+    }
+  }
+  function fillExploration(intent, {items=[],topic=null}={}) {
+    const model=preferredAI(), relation=intent==="relate";
+    if(!model)return alert("请先为知识管家配置模型。");
+    const anchor=items.map(row=>"#"+row.id).join("、");
+    const title=relation?"发现关系":topic?"补充归类":"语义归类";
+    const pick=items.length?"完整阅读 "+anchor+"。":"";
+    const task=relation?
+      (pick||"请从本群现有知识中自行挑选一个主题。")+
+      "从正文出发，探索其他条目，核对已登记的联系。找出一条值得补充的直接关系，说明方向、依据与不确定之处，准备关系建议。":
+      (topic?"核对正式分类 #"+topic.class_id+" 的边界。"+(pick||"从这个分类的待复核和新条目中挑选一组，完整阅读。")+
+        "只修订这个分类，保留其他判断。":
+        (pick||"请从本群现有知识中自行挑选一组有联系的内容。")+
+        "查阅已有正式分类，按知识的主要含义和用途决定新建还是补充，准备一份语义归类工作稿。")+
+      "逐条说明纳入、排除或暂缓的理由，引用原句。遇到只提及相关词的条目，结合上下文判断。";
+    activateAI(model);
+    $("probe").checked=$("semantic").checked=$("contrast").checked=$("screen").checked=false;
+    if($("catalog-sources"))$("catalog-sources").checked=false;
+    operatorSamples=[];
+    $("depth").value="extended";
+    acceptance?.restore(options.acceptance_types,relation?{relation:1}:{semantic:1});
+    if(items.length||topic){
+      const exploration={kind:relation?"relation":"semantic",items:items.map(({id,version})=>({id,version})),
+        class_id:topic?.class_id??null,class_version:topic?.version??null};
+      updateReference({exploration,items,title:[title,topic?.name,items.length?"已选 "+items.length+" 条":"自动挑选"].filter(Boolean).join(" · ")});
+    }
+    $("task").value=task+"证据不足请说明缺口。只准备工作稿，不送审。";
+    range("catalog");
+    modified=true;
+    hint();
+    $("task").focus();
+  }
   async function prepareClassCheck(params) {
     // Resolve titles only in the authorized scope. Never copy URL text into the task.
     const ids=["left","right"].map(k=>Number(params.get(k)));
@@ -1777,7 +1887,7 @@
         }
         options.startupModels=fresh.models;
         loadModels();
-        picker.restrictAI(!!(reference?.compare_ids || reference?.source_refs));
+        picker.restrictAI(!!(reference?.compare_ids || reference?.source_refs || reference?.exploration));
         picker.restore(selection);
         if (!$("editor").hidden) {
           hint();
@@ -1900,6 +2010,11 @@
       return alert("已选择多条知识比对。请先移除比对名单，再切换任务。");
     }
     if (b.dataset.prompt==="class") return chooseViewTask();
+    if (["organize","relate"].includes(b.dataset.prompt)) {
+      if(reference)return alert("请先移除当前引用，或从知识库选择要整理的条目。");
+      if(modified && $("task").value.trim() && !window.confirm("将替换当前输入的整理要求，继续吗？"))return;
+      return fillExploration(b.dataset.prompt);
+    }
     if (b.dataset.prompt==="probe") return chooseProbe();
     if (b.dataset.prompt) {
       $("probe").checked = false;
@@ -1949,6 +2064,11 @@
       case "gov-sync": refreshHistory(); break;
       case "gov-add": findReference(); break;
       case "gov-remove": {
+        if(reference?.exploration){
+          if($("task").value.trim()&&!window.confirm("清除当前选择和输入的任务说明？"))return;
+          $("task").value="";
+          acceptance?.restore(options.acceptance_types);
+        }
         const narrowed=!!reference?.source_refs;
         modified=true; updateReference(null);
         if(narrowed){range("catalog");$("task").value="";}

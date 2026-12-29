@@ -2,6 +2,7 @@
 (() => {
   "use strict";
   window.createGovernConversation = ({root, api, esc, icon, num, link, revoked, states, locate, visible,
+      stateLabel=job=>states[job.status],stateColor=job=>job.status,
       adjustment,rejected,pairedValidation,refusalHint,openIssues,detailsFor,thoughtLine}) => {
     const $ = id => document.getElementById("gov-"+id);
     const paneButtons = Array.from($("panes").querySelectorAll("[data-pane]"));
@@ -74,16 +75,18 @@
 
     function retain(prior) {
       pendingParent=prior?{id:prior.id,task:prior.task,status:prior.status,summary:prior.summary,
-        parent:prior.parent,scope:link("")}:null;
+        parent:prior.parent,acceptance_result:prior.acceptance_result,scope:link("")}:null;
     }
 
     function priorTurn(prior,button) {
       seen.add(prior.id);
       const turn=document.createElement("article");
       turn.className="gov-prior";
-      const text=visible(prior.summary || "这轮没有保存结论。");
+      const shortfall=prior.acceptance_result?.status==="unmet"?prior.acceptance_result:null;
+      const text=visible(shortfall?shortfall.rows.map(r=>r.label+" "+num(r.count)+"/"+num(r.required)).join(" · ")+"。"+shortfall.next:
+        prior.summary || "这轮没有保存结论。");
       turn.innerHTML=`<div class="gov-request">${esc(prior.task)}</div>
-        <div class="gov-line"><small>上轮 · ${esc(states[prior.status]||"")}</small>
+        <div class="gov-line"><small>上轮 · ${esc(stateLabel(prior)||"")}</small>
           <a class="text-link" href="${esc(link(prior.id))}" data-run="${esc(prior.id)}">打开此轮 ${icon("arrow")}</a>
         </div>${text.length>230 ? `<details><summary>查看上轮结论 · ${num(text.length)} 字</summary>${summary(text)}</details>` : summary(text)}`;
       if(button) button.replaceWith(turn); else $("previous").prepend(turn);
@@ -159,7 +162,7 @@
       issues.hidden=!errors && !adjustments;
       if(issues.hidden)return;
       const action=adjustments?"调整 "+num(adjustments)+" 次":num(errors)+" 个异常步骤";
-      const label=action+(states[job.status]?" · 任务"+states[job.status]:"");
+      const label=action+(stateLabel(job)?" · 任务"+stateLabel(job):"");
       issues.querySelector("span").textContent=label;
       issues.title="查看异常、调整和后续调用";
       issues.setAttribute("aria-label",label+"，"+issues.title);
@@ -203,6 +206,9 @@
         read_sources:"查看原话",read_material:"阅读材料",draft:"整理建议"};
       const symbols={catalog:"search",find:"search",inspect:"book",inspect_many:"book",draft:"file",
         read_classifications:"layers",compare_classifications:"lineage",
+        read_neighborhood:"lineage",read_classification_queue:"stack",propose_semantic_classification:"layers",
+        read_classification_boundary:"layers",
+        propose_relation:"lineage",propose_class_connection:"lineage",
         read_sources:"records",read_material:"book",check_source:"records",classify:"stack"};
       function line(events) {
         const event=events[0], tool=event.kind==="tool", model=event.kind==="model";
@@ -325,7 +331,7 @@
       const links=$("runs").querySelectorAll("a[data-state]");
       let count=0;
       for(const row of links) {
-        row.hidden=key!=="all" && !(key==="live"?["queued","running"]:["partial","cancelled","failed"]).includes(row.dataset.state);
+        row.hidden=key!=="all" && !(key==="live"?["queued","running"]:["partial","cancelled","failed","unmet"]).includes(row.dataset.state);
         if(!row.hidden) count++;
       }
       let hint=$("runs").querySelector(".gov-filter-empty");
@@ -418,8 +424,8 @@
       const count=(job.work_items?.length||0)+(job.classes?.length||0)+(job.drafts?.length||0);
       $("step-count").textContent=steps?num(steps):"";
       $("result-count").textContent=count?num(count):"";
-      $("state").textContent=states[job.status] || "";
-      $("state").dataset.state=job.status;
+      $("state").textContent=stateLabel(job) || "";
+      $("state").dataset.state=stateColor(job);
       const last=job.events?.at(-1);
       const elapsed=Date.parse(last?.at)-Date.parse(job.created_at);
       const seconds=Math.round(elapsed/1000);

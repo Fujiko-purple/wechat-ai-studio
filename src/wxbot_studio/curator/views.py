@@ -9,6 +9,7 @@ import sqlite3
 import unicodedata
 
 from ..ontology import classification_registry as registry
+from ..ontology import semantic_membership
 from ..ontology.draft_policy import digest
 from .manifest import Problem, authorize
 
@@ -338,6 +339,7 @@ def _catalogue(world, params, terms, *, brief=False):
             aliases="、".join(names)[:160],
             updated=_stamp(row["updated_at"]),
             scope="本群" if sid == params["room"] else "当前账号" if sid == params["account"] else "全局共享",
+            local=sid == params["room"],
             sources=row["sources"],
             items=0,
             size=row["chapter_size"] if parent else len(body),
@@ -426,7 +428,7 @@ def _published_candidates(world, scope):
     return registry.candidate_metadata(world, scope, limit=cap, kinds=registry.rules.RUNTIME_KINDS)
 
 
-def published_members(world, scope, *, pair=None):
+def published_members(world, scope, *, pair=None, with_decisions=False):
     """Compute current official memberships. Pair comparisons only need two active heads."""
     params = _params(world, scope)
     if not registry.tables_ready(world):
@@ -450,6 +452,7 @@ def published_members(world, scope, *, pair=None):
             if any(item["id"] not in visible or item["version"] != visible[item["id"]][1] for item in pool):
                 incomplete = True
             pool = [item for item in pool if item["id"] in visible]
+        evidence = {}
         for cid, version, raw in heads:
             try:
                 definition = json.loads(raw)
@@ -460,10 +463,26 @@ def published_members(world, scope, *, pair=None):
             members[cid] = dict(version=version, name=definition["name"],
                                 description=definition.get("definition", "")[:120],
                                 members={r["object_id"] for r in verdict["matched"]})
+            decisions = definition.get("semantic", {}).get("decisions", ())
+            evidence[cid] = [d for d in decisions if with_decisions or d["object_id"] in members[cid]["members"]]
+            if with_decisions:
+                members[cid]["decisions"] = {d["object_id"]: d for d in decisions}
+                members[cid]["connections"] = definition.get("connections", [])
+                members[cid]["include_when"] = definition.get("include_when", "")
+                members[cid]["exclude_when"] = definition.get("exclude_when", "")
             if pair is not None:
                 if verdict["stale_refs"]:
                     incomplete = True
                 members[cid]["matches"] = {r["object_id"]: r for r in verdict["matched"]}
+        for cid, stale in semantic_membership.stale_decisions(world, scope, evidence).items():
+            head = members[cid]
+            head["members"].difference_update(stale)
+            if with_decisions:
+                head["stale_decisions"] = stale
+            if pair is not None and stale:
+                incomplete = True
+                for oid in stale:
+                    head["matches"].pop(oid, None)
     return members, settings["enabled"], incomplete
 
 
@@ -507,8 +526,7 @@ def _select(world, scope, config, query, strict, *, metadata=None):
         pool, truncated = _published_candidates(world, scope)
         if truncated:
             raise ViewError("分类候选过多，未能完整核对，不能据此预览或保存。")
-        verdict = registry.rules.evaluate(head["definition"], pool,
-                                          allowed_kinds=registry.rules.RUNTIME_KINDS)
+        verdict = semantic_membership.evaluate(world, scope, head["definition"], pool)
         reasons = {m["object_id"]: m["reason"] for m in verdict["matched"]}
         records = _catalogue(world, _params(world, scope), {query} if query else set())
         rows = []

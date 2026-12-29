@@ -1,0 +1,17 @@
+#gov-goals{padding:7px 0;border-block:1px solid var(--line);margin-block:6px;color:var(--secondary);font-size:13px}
+#gov-goals label,.gov-acceptance header,.gov-acceptance li{display:flex;align-items:center;justify-content:space-between;gap:7px}
+#gov-goals select,#gov-goals input{min-width:0;min-height:30px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:4px 6px;font-size:13px;color:var(--ink)}
+#gov-goals input{width:52px}
+#gov-goal-fields{margin-top:8px;display:grid;gap:7px 14px;grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+#gov-goal-fields small{grid-column:1/-1}
+#gov-goals small,.gov-acceptance small{display:block;line-height:1.65;color:var(--secondary);font-size:12px}
+.gov-acceptance{border:1px solid var(--line);padding:11px 14px;border-radius:9px;margin-block:12px;font-size:14px;background:#fafbfd}
+.gov-acceptance ul{margin:6px 0;padding:0;list-style:none}
+.gov-acceptance li{padding:4px 0}
+.gov-acceptance li b{font-variant-numeric:tabular-nums}
+.gov-acceptance li span{margin-left:9px}
+.gov-acceptance[data-verdict=unmet]{background:#fffbf2;border-color:#f3ddb4}
+.gov-acceptance[data-verdict=unmet] header,.gov-acceptance li span,#gov-state[data-state=unmet],.gov-status[data-state=unmet]{color:#965008}
+#gov-state[data-state=unmet]{background:#fff2dd}
+.gov-acceptance[data-verdict=met] header{color:#14735e}
+.gov-acceptance+details summary{cursor:pointer;font-size:13px;color:var(--secondary)}

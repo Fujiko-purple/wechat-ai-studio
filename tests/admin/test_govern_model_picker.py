@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from test_manual import DONE, MODEL, service
 from test_model_routes import configure, row, sample, worklog
 from wxbot_studio.admin.app import AdminSecurityPolicy, create_app
+from wxbot_studio.curator import gateway_capabilities
 from wxbot_studio.llm import catalog
 
 
@@ -169,13 +170,50 @@ class ModelPicker(unittest.TestCase):
         self.assertNotIn("effort", body)
         self.assertFalse(self.errors)
 
+    def test_gateway_declaration_refresh_invalidates_choice_without_replacing_it(self):
+        caps = gateway_capabilities.parse([dict(id=MODEL, supported_reasoning_levels=["high","max"],
+                                               reasoning_default_effort="high", can_disable_thinking=False)])
+        snapshot = self.enterContext(patch.object(gateway_capabilities, "snapshot", return_value=caps))
+        self.open_picker(offline=True)
+        p = self.page
+        p.locator("#gov-model").select_option(MODEL)
+        p.locator("#gov-task").fill("核对这次整理的来源。")
+        level = p.locator("#gov-effort-button")
+        snapshot.assert_not_called()
+        level.click()
+        p.locator('[data-value="max"]').wait_for()
+        self.assertEqual(p.locator("#gov-model-list button").all_inner_texts(), ["默认", "High", "Max"])
+        self.assertIn("默认 High", p.locator("#gov-effort-info").inner_text())
+        p.locator('[data-value="max"]').click()
+        level.click()
+        snapshot.assert_called_once()
+        snapshot.return_value = gateway_capabilities.parse([
+            dict(id=MODEL, reasoning_supported_efforts=["low"], supported_reasoning_levels=["high"])
+        ])
+        p.locator("#gov-effort-refresh").click()
+        p.locator("#gov-effort-info", has_text="声明不一致").wait_for()
+        self.assertEqual(p.locator("#gov-model-list button").all_inner_texts(), ["默认"])
+        self.assertEqual(level.inner_text().lower(), "max")
+        self.assertIn("unconfirmed", level.get_attribute("class"))
+        self.assertEqual(p.locator('#gov-model-list [aria-pressed="true"]').count(), 0)
+        p.locator('[data-value="default"]').click()
+        p.locator("#gov-preview").click()
+        p.locator("#gov-consent").wait_for()
+        self.assertIn("声明不一致", p.locator("#gov-modal-content").inner_text())
+        self.assertEqual(self.worker.llm.calls, 0)
+        self.assertFalse(self.errors)
+
     def test_offline_fixed_effort_and_changed_preview(self):
+        snapshot = self.enterContext(patch.object(gateway_capabilities, "snapshot",
+            return_value=gateway_capabilities.parse([dict(id=MODEL, reasoning_supported_efforts=["medium","max"])])))
         self.open_picker(offline=True)
         p = self.page
         self.assertEqual(p.locator("#gov-model-settings").count(), 0)
         p.locator("#gov-model").select_option(MODEL)
+        snapshot.assert_not_called()
         p.locator("#gov-effort-button").click()
         p.locator('[data-value="max"]').click()
+        snapshot.assert_called_once()
         p.locator("#gov-task").fill("查看现有知识")
         for width in (320, 390, 880):
             p.set_viewport_size({"width": width, "height": 680})

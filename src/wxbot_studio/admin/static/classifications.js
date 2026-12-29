@@ -26,7 +26,7 @@
   const REF_LIMIT = 500;
   const TOP_KEYS = new Set([
     "schema_version", "name", "aliases", "definition", "include_when", "exclude_when",
-    "positive_examples", "negative_examples", "retrieval_terms", "match"
+    "positive_examples", "negative_examples", "retrieval_terms", "match", "semantic", "connections"
   ]);
   const MATCH_KEYS = new Set([
     "kinds", "domains", "categories", "any", "all", "none", "include_refs", "exclude_ids"
@@ -34,7 +34,7 @@
   const FIELD_LABELS = {
     name: "名称", aliases: "别称", definition: "用途", include_when: "纳入边界",
     exclude_when: "排除边界", positive_examples: "用途正例", negative_examples: "用途反例",
-    retrieval_terms: "补查词", match: "匹配条件"
+    retrieval_terms: "补查词", match: "匹配条件", semantic: "逐条判断", connections: "分类联系"
   };
   const ACTION_LABELS = { publish: "发布", restore: "恢复", retire: "停用", merge: "合并", split: "拆分" };
   const REVIEW_LABELS = { pending: "待审核", approved: "已批准", rejected: "已拒绝", conflict: "需重新核对", reverted: "已撤销" };
@@ -79,7 +79,10 @@
   let retireCounter = 0;
 
   function freshReview() { return { positive: "", negative: "", confirmed: false, rationale: "" }; }
-  function freshEditor() { return { mode: "new", targetClassId: null, expectedHead: 0, draftId: null, advancedLoaded: false }; }
+  function freshEditor() {
+    return { mode: "new", targetClassId: null, expectedHead: 0, draftId: null, advancedLoaded: false,
+      original: {}, links: [], lockedExamples: {} };
+  }
   function freshReferences() { return { seq: 0, status: "idle", options: [], error: "" }; }
   function blankState(open) {
     return {
@@ -292,7 +295,7 @@
                   <small>最多 24 项、每项最多 80 字。</small>
                 </div>
                 <div class="cls-field">
-                  <label for="cls-f-terms">补查词（retrieval_terms）</label>
+                  <label for="cls-f-terms">补查词</label>
                   <textarea id="cls-f-terms" name="retrieval_terms" rows="2" placeholder="每行一个，或用逗号分隔"></textarea>
                   <small>最多 24 项、每项最多 80 字；只是补查线索，不是权限。</small>
                 </div>
@@ -301,13 +304,15 @@
                   <textarea id="cls-f-definition" name="definition" rows="3" maxlength="500" placeholder="说明它帮助回答哪类问题，而不是只写“相关资料”"></textarea>
                 </div>
                 <div class="cls-field">
-                  <label for="cls-f-include">纳入边界（include_when）</label>
+                  <label for="cls-f-include">纳入边界</label>
                   <textarea id="cls-f-include" name="include_when" rows="2" maxlength="1000" placeholder="哪些内容应纳入，最多 1000 字"></textarea>
                 </div>
                 <div class="cls-field">
-                  <label for="cls-f-exclude">排除边界（exclude_when）</label>
+                  <label for="cls-f-exclude">排除边界</label>
                   <textarea id="cls-f-exclude" name="exclude_when" rows="2" maxlength="1000" placeholder="哪些相近内容不应纳入，最多 1000 字"></textarea>
                 </div>
+                <div class="cls-span-2" id="cls-decisions" hidden></div>
+                <div class="cls-field cls-span-2" id="cls-links"></div>
                 <fieldset class="cls-field cls-span-2 cls-kinds">
                   <legend>匹配记录类型（match.kinds）</legend>
                   <div class="cls-checks">
@@ -394,12 +399,12 @@
                   </details>
                 </div>
                 <div class="cls-field">
-                  <label for="cls-f-positive">用途正例问句（positive_examples）</label>
+                  <label for="cls-f-positive">应命中的问题</label>
                   <textarea id="cls-f-positive" name="positive_examples" rows="2" placeholder="每行一个应命中这组内容的问法，最多 12 行"></textarea>
                   <small>每行最多 500 字，最多 12 条。</small>
                 </div>
                 <div class="cls-field">
-                  <label for="cls-f-negative">用途反例问句（negative_examples）</label>
+                  <label for="cls-f-negative">应排除的问题</label>
                   <textarea id="cls-f-negative" name="negative_examples" rows="2" placeholder="每行一个不应命中的问法，最多 12 行"></textarea>
                   <small>每行最多 500 字，最多 12 条。</small>
                 </div>
@@ -662,8 +667,8 @@
     if (aliases.length) parts.push(`<div><dt>别称</dt><dd>${esc(aliases.join("、"))}</dd></div>`);
     parts.push(`<div><dt>纳入边界</dt><dd>${esc(include || "未填写")}</dd></div>`);
     parts.push(`<div><dt>排除边界</dt><dd>${esc(exclude || "未填写")}</dd></div>`);
-    parts.push(`<div><dt>匹配条件</dt><dd>${matchSummaryHTML(definition.match)}</dd></div>`);
-    return '<dl class="cls-summary-list">' + parts.join("") + "</dl>";
+    if (!definition.semantic) parts.push(`<div><dt>匹配条件</dt><dd>${matchSummaryHTML(definition.match)}</dd></div>`);
+    return '<dl class="cls-summary-list">' + parts.join("") + "</dl>" + (compact ? "" : classificationExtras.summary(definition));
   }
 
   function renderCapabilityHTML() {
@@ -905,6 +910,8 @@
   function changeLabel(field) { return FIELD_LABELS[field] || field || "未命名字段"; }
   function fieldValueText(field, value) {
     if (value === undefined || value === null) return "未设置";
+    if (field === "connections") return list(value).map(classificationExtras.connectionText).join("\n") || "无联系";
+    if (field === "semantic") return classificationExtras.counts(list(value.decisions));
     if (field === "positive_examples" || field === "negative_examples") {
       if (!Array.isArray(value)) return typeof value === "string" ? value : JSON.stringify(value, null, 2);
       if (!value.length) return "（空）";
@@ -933,7 +940,7 @@
     return '<div class="cls-diff-list">' + changes.map(change => {
       const field = typeof change.field === "string" ? change.field : "";
       return `<div class="cls-diff">
-        <div class="cls-diff-head"><b>${esc(changeLabel(field))}</b><code>${esc(field)}</code></div>
+        <div class="cls-diff-head"><b>${esc(changeLabel(field))}</b></div>
         <div class="cls-diff-cols">
           <div><span class="cls-diff-tag">原值</span><pre>${esc(fieldValueText(field, change.from))}</pre></div>
           <div><span class="cls-diff-tag cls-diff-new">新值</span><pre>${esc(fieldValueText(field, change.to))}</pre></div>
@@ -1047,7 +1054,10 @@
         <h3>用途与范围</h3>
         <p class="cls-preview-purpose">${esc(typeof def.definition === "string" && def.definition ? def.definition : "未填写用途说明")}</p>
         ${summaryHTML(def, true)}
-        <p class="cls-hint">分类只帮助规划寻找候选证据，不改变知识真伪、权限或原文，也不是固定成员名单。符合规则的后续知识也可能成为候选。</p>
+        ${classificationExtras.review(data)}
+        <p class="cls-hint">${def.semantic
+          ? "仅纳入已核对的知识版本。新知识或内容改版后，请交给知识管家重新核对。"
+          : "分类规则帮助检索候选证据。符合规则的新增知识也可能被选中。"}</p>
       </section>
       <section class="cls-preview-section" aria-label="规则差异">
         <h3>规则差异（与当前版本对比）</h3>
@@ -1276,6 +1286,7 @@
     refs.error = "";
     refs.options = options;
     renderReferencePickers();
+    classificationExtras.decisions();
   }
 
   function renderReferenceCatalogStatus() {
@@ -1602,6 +1613,192 @@
       : "已移除所选的纳入对象；其余引用与固定版本保持不变。", false);
     referenceFocusAfterRemove(safe, at);
   }
+  // Semantic decisions belong to the reviewed definition. Only links have editable form state.
+  const classificationExtras = (() => {
+    const labels = { include: "纳入", exclude: "排除", defer: "待核对" };
+    const active = () => !!(state.editor.original.semantic || state.editor.original.connections || state.editor.links.length);
+    const counts = rows => Object.keys(labels).map(key =>
+      `${labels[key]} ${rows.filter(r => r?.verdict === key).length}`).join(" · ");
+    const idOf = item => asPos(item?.class_id);
+    const versionOf = item => asPos(item?.head_version);
+    const available = cls => cls?.status === "active" && isObj(cls.definition) && idOf(cls) && versionOf(cls) &&
+      (cls.account_scope_id == null || asPos(cls.account_scope_id) === state.group?.account) &&
+      (cls.group_scope_id == null || asPos(cls.group_scope_id) === state.group?.room);
+    const targets = () => catalogClasses().filter(c => available(c) && idOf(c) !== state.editor.targetClassId);
+    const value = row => `${idOf(row)}:${asPos(row.version)}`;
+    function current(link) {
+      const cls = findClass(link.class_id);
+      return available(cls) && versionOf(cls) === asPos(link.version) && !link.stale ? cls : null;
+    }
+    function outdated() {
+      if (state.editor.mode !== "revise") return false;
+      const cls = findClass(state.editor.targetClassId);
+      return !!((active() || cls?.definition?.semantic || cls?.definition?.connections) &&
+        (!available(cls) || versionOf(cls) !== state.editor.expectedHead));
+    }
+    function connectionText(row) {
+      const cls = current(row);
+      return `${row.predicate} → ${cls ? classDisplayName(cls) : "目标版本待复核"} v${row.version} · ${row.reason}`;
+    }
+    function connectionsHTML(rows, source) {
+      if (!rows.length) return "";
+      return `<div class="ce-list"><b>${esc(source || "本分类")} 的联系 · ${rows.length}</b>${rows.map(row => {
+        const cls = current(row);
+        return `<div class="ce-association"><span>${esc(row.predicate)} →</span>
+          <b>${esc(cls ? row.name || classDisplayName(cls) : "目标版本待复核")}</b>
+          <small>v${esc(row.version)}</small><p>${esc(row.reason)}</p></div>`;
+      }).join("")}</div>`;
+    }
+    function decisionHTML(rows, open) {
+      if (!rows.length) return "";
+      const known = new Map(referenceOptions().map(opt => [opt.id, opt]));
+      return `<details class="ce-decisions" ${open ? "open" : ""}>
+        <summary>逐条判断 <span>${esc(counts(rows))}</span></summary>
+        <ul tabindex="0" aria-label="分类判断清单">${rows.map(row => {
+          const obj = known.get(row.object_id);
+          const changed = row.stale === true || (row.stale === undefined && obj && obj.version !== row.version);
+          const title = changed ? "原版本待复核" : row.title || obj?.label || "知识";
+          const verdict = Object.prototype.hasOwnProperty.call(labels, row.verdict) ? row.verdict : "defer";
+          return `<li><span class="ce-verdict ce-${verdict}">${labels[verdict]}</span><div>
+            <b>${esc(title)}</b> <small>#${esc(row.object_id)} · v${esc(row.version)}</small>
+            <p>${esc(row.reason)}</p>
+            ${row.quote && !changed ? `<blockquote>${esc(row.quote)}</blockquote>` : ""}</div></li>`;
+        }).join("")}</ul></details>`;
+    }
+    const summary = def => decisionHTML(list(def.semantic?.decisions), false) + connectionsHTML(list(def.connections), def.name);
+    function review(data) {
+      const rows = data.semantic_review;
+      if (!rows) return summary(data.definition || {});
+      return decisionHTML(list(rows.decisions), true) + connectionsHTML(list(rows.connections), data.definition?.name);
+    }
+    function decisions() {
+      const host = byId("cls-decisions");
+      if (!host) return;
+      const raw = state.editor.original.semantic;
+      host.hidden = !raw;
+      const expanded = host.querySelector("details")?.open ?? true;
+      host.innerHTML = raw ? decisionHTML(list(raw.decisions), expanded) +
+        '<p class="cls-hint">改名和编辑说明会保留这些判断。调整归属请到知识管家重新核对。</p>' : "";
+    }
+    function linkRow(row, index, choices) {
+      const options = choices.filter(cls => !state.editor.links.some((other, i) => i !== index && idOf(other) === idOf(cls)));
+      const stale = idOf(row) && !current(row);
+      const prefix = `cls-link-${index}`;
+      return `<div class="ce-row" data-link-index="${index}">
+        <label>关联到<select data-link-field="target" name="target" id="${prefix}-target">
+          <option value="">选择同群正式分类</option>
+          ${stale ? `<option value="${value(row)}" selected>原目标 · v${esc(row.version)}（待复核）</option>` : ""}
+          ${options.map(cls => `<option value="${idOf(cls)}:${versionOf(cls)}" ${!stale && idOf(row) === idOf(cls) ? "selected" : ""}>
+            ${esc(classDisplayName(cls))} · v${versionOf(cls)}</option>`).join("")}
+        </select></label>
+        <label>关系名称<input type="text" name="predicate" data-link-field="predicate" id="${prefix}-predicate"
+          placeholder="如 改编自" maxlength="24" value="${esc(row.predicate)}"></label>
+        <button type="button" class="btn" data-cls-action="link-remove" aria-label="解除第 ${index + 1} 条联系">解除</button>
+        ${stale ? '<p class="cls-warning">目标版本已失效。请选择当前版本重新核对，或解除联系。</p>' : ""}
+        <label class="ce-reason">联系理由<textarea rows="2" name="reason" data-link-field="reason" id="${prefix}-reason"
+          maxlength="250" placeholder="两项分类为什么有关？">${esc(row.reason)}</textarea></label>
+      </div>`;
+    }
+    function links() {
+      const host = byId("cls-links");
+      if (!host) return;
+      const choices = targets(), rows = state.editor.links;
+      const free = rows.every(idOf) && choices.some(cls => !rows.some(link => idOf(link) === idOf(cls)));
+      host.innerHTML = `<div class="ce-header"><b>分类联系${rows.length ? ` · ${rows.length}` : ""}</b>
+        <button type="button" class="btn" data-cls-action="link-add"
+        ${!free || rows.length >= 24 || jsonOverrideActive() ? "disabled" : ""}>＋ 添加联系</button></div>
+        ${jsonOverrideActive() ? '<p class="cls-hint">当前以高级 JSON 的联系为准，清空后可用表单编辑。</p>' :
+        rows.map((row, i) => linkRow(row, i, choices)).join("") ||
+        `<p class="cls-hint">${free ? "可选。仅说明分类之间的联系，不会合并成员。" : "本群暂无其他生效分类可关联。"}</p>`}`;
+    }
+    function render() {
+      const locked = !!state.editor.original.semantic;
+      for (const id of ["cls-kind-entity","cls-f-domains","cls-f-categories","cls-f-any","cls-f-all","cls-f-none","cls-ref-area"]) {
+        const area = byId(id)?.closest(".cls-field");
+        if (area) area.hidden = locked;
+      }
+      byId("cls-advanced").hidden = locked && !state.editor.advancedLoaded;
+      for (const key of ["positive", "negative"]) byId("cls-f-" + key).readOnly = !!state.editor.lockedExamples[key];
+      decisions();
+      links();
+    }
+    function click(button) {
+      if (state.submitBusy || jsonOverrideActive()) return;
+      const rows = state.editor.links;
+      let index;
+      if (button.dataset.clsAction === "link-add") {
+        if (rows.length >= 24) return;
+        index = rows.push({ class_id: null, version: null, predicate: "", reason: "" }) - 1;
+      } else {
+        index = Number(button.closest("[data-link-index]").dataset.linkIndex);
+        rows.splice(index, 1);
+      }
+      handleEditorMutation();
+      links();
+      focusEl(byId(`cls-link-${Math.min(index, rows.length - 1)}-target`) || byId("cls-links").querySelector("button"));
+    }
+    function change(control) {
+      if (state.submitBusy || jsonOverrideActive()) return;
+      const i = Number(control.closest("[data-link-index]").dataset.linkIndex);
+      const row = state.editor.links[i], key = control.dataset.linkField;
+      if (key === "target") {
+        const [cid, version] = control.value.split(":");
+        row.class_id = asPos(cid);
+        row.version = asPos(version);
+        links();
+        focusEl(byId(`cls-link-${i}-target`));
+      } else if (key === "predicate" || key === "reason") row[key] = control.value;
+      handleEditorMutation();
+    }
+    function validate(rows, advanced = false) {
+      const seen = new Set();
+      return rows.map((row, i) => {
+        const fail = (msg, part) => { throw formFailure(msg, advanced ? "cls-f-json" : `cls-link-${i}-${part}`); };
+        if (!isObj(row) || !idOf(row) || idOf(row) === state.editor.targetClassId || seen.has(idOf(row)))
+          fail("请选择本群其他生效分类，同一个分类只需关联一次。", "target");
+        seen.add(idOf(row));
+        if (!current(row)) fail("目标版本已失效，请选择当前版本或解除这条联系。", "target");
+        const predicate = String(row.predicate || "").trim(), reason = String(row.reason || "").trim();
+        if (!predicate) fail("请写明两个分类之间的关系。", "predicate");
+        if (!reason) fail("请填写这条联系的理由。", "reason");
+        return { ...row, predicate, reason };
+      });
+    }
+    function checkHead() {
+      if (outdated()) throw formFailure("当前分类已变化。请从列表重新选择修订，核对新版判断与联系。", "cls-f-name");
+    }
+    function validateOverride(parsed) {
+      checkHead();
+      const original = state.editor.original;
+      if (JSON.stringify(parsed.semantic) !== JSON.stringify(original.semantic) ||
+          (original.connections?.length && !Array.isArray(parsed.connections)))
+        throw formFailure("请保留原逐条判断和分类联系。调整归属请到知识管家核对。", "cls-f-json");
+      if (Array.isArray(parsed.connections)) validate(parsed.connections, true);
+      return parsed;
+    }
+    function assemble(def) {
+      checkHead();
+      const { original, links } = state.editor;
+      if (original.semantic) Object.assign(def, {semantic: original.semantic, match: original.match});
+      if (links.length || original.connections) def.connections = validate(links);
+      for (const [key, id] of [["aliases","cls-f-aliases"],["retrieval_terms","cls-f-terms"]]) {
+        if (active() && Array.isArray(original[key]) && inputValue(id) === original[key].join("\n")) def[key] = original[key];
+      }
+      return def;
+    }
+    function fillExamples(raw, flag) {
+      for (const key of ["positive", "negative"]) {
+        const rows = raw[key + "_examples"];
+        if (active() && list(rows).some(ex => ex?.kind === "object_ref")) {
+          state.editor.lockedExamples[key] = rows;
+          setFieldValue("cls-f-" + key, rows.map(exampleText).join("\n"));
+        } else setFieldValue("cls-f-" + key, examplesToField(rows, flag));
+      }
+    }
+    return { active, assemble, click, change, connectionText, counts, decisions, fillExamples,
+      links, outdated, render, review, summary, validateOverride };
+  })();
+
   function assembleDefinition() {
     const jsonText = inputValue("cls-f-json").trim();
     if (jsonText) {
@@ -1611,14 +1808,14 @@
         throw formFailure("高级 JSON 解析失败：" + (err && err.message ? err.message : "语法错误") + "。已保留全部输入，请修改后再预览。", "cls-f-json");
       }
       if (!isObj(parsed)) throw formFailure("高级 JSON 必须是完整的分类定义对象，不能是数组、字符串、数字或 null。已保留全部输入。", "cls-f-json");
-      return parsed;
+      return classificationExtras.validateOverride(parsed);
     }
     const name = inputValue("cls-f-name").trim();
     if (!name) throw formFailure("请填写分类名称（或填写高级 JSON 提供完整定义）。", "cls-f-name");
     const definition = inputValue("cls-f-definition").trim();
     if (!definition) throw formFailure("请填写分类用途（或填写高级 JSON 提供完整定义）。", "cls-f-definition");
-    const positive = questionExamples("用途正例问句", inputValue("cls-f-positive"), "cls-f-positive");
-    const negative = questionExamples("用途反例问句", inputValue("cls-f-negative"), "cls-f-negative");
+    const positive = state.editor.lockedExamples.positive || questionExamples("用途正例问句", inputValue("cls-f-positive"), "cls-f-positive");
+    const negative = state.editor.lockedExamples.negative || questionExamples("用途反例问句", inputValue("cls-f-negative"), "cls-f-negative");
     const includeRefs = parseRefsText(inputValue("cls-f-refs"));
     const excludeIds = parseIdsText(inputValue("cls-f-exclude-ids"));
     const kinds = [];
@@ -1626,7 +1823,7 @@
       const checkbox = byId("cls-kind-" + kind.value);
       if (checkbox && checkbox.checked) kinds.push(kind.value);
     }
-    return {
+    return classificationExtras.assemble({
       schema_version: 1,
       name,
       aliases: splitLoose(inputValue("cls-f-aliases")),
@@ -1646,7 +1843,7 @@
         include_refs: includeRefs,
         exclude_ids: excludeIds
       }
-    };
+    });
   }
 
   function setFieldValue(id, value) {
@@ -1704,8 +1901,7 @@
     setFieldValue("cls-f-definition", readText("definition"));
     setFieldValue("cls-f-include", readText("include_when"));
     setFieldValue("cls-f-exclude", readText("exclude_when"));
-    setFieldValue("cls-f-positive", examplesToField(raw.positive_examples, flag));
-    setFieldValue("cls-f-negative", examplesToField(raw.negative_examples, flag));
+    classificationExtras.fillExamples(raw, flag);
     const match = raw.match;
     const matchObj = isObj(match) ? match : {};
     if (match !== undefined && match !== null && !isObj(match)) flag.advanced = true;
@@ -1734,6 +1930,7 @@
 
   function applyEditorChrome() {
     const e = state.editor;
+    classificationExtras.render();
     const title = byId("cls-form-title");
     const subtitle = byId("cls-form-subtitle");
     const previewButton = byId("cls-publish-preview");
@@ -1815,6 +2012,7 @@
     state.restoreIntent = null;
     state.review = freshReview();
     state.editor = {
+      ...freshEditor(), original: raw, links: list(raw.connections).map(link => ({ ...link })),
       mode: meta.mode === "revise" ? "revise" : "new",
       targetClassId: meta.mode === "revise" ? asPos(meta.targetClassId) : null,
       expectedHead: asNonNeg(meta.expectedHead) ?? 0,
@@ -2146,8 +2344,9 @@
       if (state.schemaReady && state.editor.mode === "revise" && !state.submitBusy) {
         const editedClass = findClass(state.editor.targetClassId);
         const freshHead = editedClass ? asNonNeg(editedClass.head_version) : null;
-        if (freshHead !== null) { state.editor.expectedHead = freshHead; applyEditorChrome(); }
+        if (freshHead !== null && !classificationExtras.outdated()) state.editor.expectedHead = freshHead;
       }
+      classificationExtras.render();
       applyBusyState();
       return { ok: true };
     } catch (err) {
@@ -2172,6 +2371,7 @@
     if (!state.open || state.ticket !== at) return;
     if (result.ok) {
       clearError();
+      if (classificationExtras.active()) handleEditorMutation();
       state.notice = { type: "text", text: "已刷新当前账号与群的正式分类、待审核提案与管家草案。" };
       renderNotice();
     } else if (!result.stale) {
@@ -2210,6 +2410,12 @@
         if (cls.status !== "active") {
           renderPreviewFailure("发布预览未生成", "目标分类当前不是“用于回答”状态；请先查看历史并恢复，或改为新建分类。已保留填写内容，尚未提交。", "publish");
           applyBusyState();
+          return;
+        }
+        if (classificationExtras.outdated()) {
+          clearEditorPreview();
+          showFormError("当前分类已变化。请从列表重新选择修订，核对新版判断与联系。");
+          focusEl(byId("cls-f-name"));
           return;
         }
         state.editor.expectedHead = asNonNeg(cls.head_version) ?? state.editor.expectedHead;
@@ -2809,6 +3015,7 @@
     const button = target && typeof target.closest === "function" ? target.closest("button[data-cls-action]") : null;
     if (!button || button.disabled || !root.contains(button)) return;
     const action = button.dataset.clsAction;
+    if (action === "link-add" || action === "link-remove") { classificationExtras.click(button); return; }
     if (action === "retire-cancel") { closeRetireDialog(); return; }
     if (action === "retire-edit-reason") {
       const obj = state.retire;
@@ -2840,6 +3047,7 @@
   function onRootInput(event) {
     const target = event.target;
     if (!target || target.nodeType !== 1) return;
+    if (target.dataset.linkField && target.tagName !== "SELECT") { classificationExtras.change(target); return; }
     if (target.id === "cls-review-positive") { state.review.positive = target.value; syncPreviewControls(); return; }
     if (target.id === "cls-review-negative") { state.review.negative = target.value; syncPreviewControls(); return; }
     if (target.id === "cls-review-rationale") { state.review.rationale = target.value; return; }
@@ -2847,6 +3055,7 @@
     if (target.matches && target.matches("select[data-cls-ref-kind],select[data-cls-ref-select]")) return;
     if (target.id === "cls-f-refs" || target.id === "cls-f-exclude-ids" || target.id === "cls-f-json") {
       handleEditorMutation();
+      if (target.id === "cls-f-json") classificationExtras.links();
       renderReferencePickers();
       return;
     }
@@ -2855,6 +3064,7 @@
   function onRootChange(event) {
     const target = event.target;
     if (!target || target.nodeType !== 1) return;
+    if (target.dataset.linkField) { classificationExtras.change(target); return; }
     if (target.id === "cls-review-confirm") {
       if (state.preview && !state.preview.invalid && !state.previewBusy && !state.submitBusy) {
         state.review.confirmed = target.checked === true;

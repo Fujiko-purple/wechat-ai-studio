@@ -18,7 +18,7 @@ from typing import Any, Mapping, Iterable
 
 from ..storage.schema_world import utc_now_iso
 from . import classification_rules as rules
-from . import repo
+from . import repo, semantic_membership
 
 PUBLISH_ACTION = "publish_classification"
 RETIRE_ACTION = "retire_classification"
@@ -715,6 +715,13 @@ def _review_checks(raw: Any, *, required: bool) -> dict[str, Any] | None:
     return {"confirmed": True, "positive_example": pos.strip(), "negative_example": neg.strip()}
 
 
+def _checked_review(conn, definition, account, group, target, **kwargs):
+    try:
+        return semantic_membership.validate(conn, definition, account, group, target, **kwargs)
+    except ValueError as exc:
+        raise _Conflict(str(exc), code="semantic_evidence_changed") from None
+
+
 def _preview_core(conn, scope_set, account_scope_id: int, group_scope_id: int, definition: dict[str, Any], *,
                   target_class_id: int | None, expected_head: int, action: str = PUBLISH_ACTION,
                   restore_from_version: int | None = None, source: Any = None,
@@ -745,8 +752,17 @@ def _preview_core(conn, scope_set, account_scope_id: int, group_scope_id: int, d
             raise ClassificationError("要恢复的历史版本不存在或定义损坏。", code="not_found", status=404)
         if rules.canonical_json(definition) != rules.canonical_json(source_version["definition"]):
             raise ClassificationError("恢复必须使用所选的原始历史定义，不能偷偷改写。", code="restore_mismatch")
+    semantic = _checked_review(conn, definition, account_scope_id, group_scope_id, target_class_id,
+                               old=old_def) if action == PUBLISH_ACTION else None
     candidates, truncated = candidate_metadata(conn, scope_set)
-    verdict = rules.evaluate(definition, candidates, allowed_kinds=rules.RUNTIME_KINDS)
+    if truncated and definition.get("semantic"):
+        # A later pinned object may lie beyond the generic preview's 5,000-row sample.
+        # Use the same safe upper bound as the library and fail closed on a partial set.
+        limit = conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) - len(scope_set.readable_ids())
+        candidates, truncated = candidate_metadata(conn, scope_set, limit=limit)
+        if truncated:
+            raise _Conflict("知识目录未完整核对，暂不能确认逐条归类。")
+    verdict = semantic_membership.evaluate(conn, scope_set, definition, candidates)
     matched = verdict["matched"]
     # 手选引用指向非补查类型时明确放在未支持项，不悄悄当成证据。
     ref_ids = {int(r["object_id"]) for r in definition["match"]["include_refs"]}
@@ -761,8 +777,8 @@ def _preview_core(conn, scope_set, account_scope_id: int, group_scope_id: int, d
     matched.sort(key=lambda x: (x["kind"], x["object_id"]))
     old_ids: set[int] = set()
     if old_def is not None and action == PUBLISH_ACTION:
-        old_ids = {int(m["object_id"]) for m in rules.evaluate(old_def, candidates,
-                                                               allowed_kinds=rules.RUNTIME_KINDS)["matched"]}
+        old_ids = {int(m["object_id"]) for m in semantic_membership.evaluate(
+            conn, scope_set, old_def, candidates)["matched"]}
     new_ids = {int(m["object_id"]) for m in matched}
     by_kind: dict[str, int] = {}
     for item in matched:
@@ -779,7 +795,9 @@ def _preview_core(conn, scope_set, account_scope_id: int, group_scope_id: int, d
     }
     unverified: list[str] = []
     warnings: list[str] = []
-    if not rules.positive_rule(definition["match"]) and not definition["match"]["include_refs"]:
+    if definition.get("semantic"):
+        unverified.append("按条目版本归类。新增和改版知识需另行核对，未读条目不会自动纳入。")
+    elif not rules.positive_rule(definition["match"]) and not definition["match"]["include_refs"]:
         unverified.append("没有可执行的纳入条件：只能作为草案，不能自动匹配任何知识。")
     elif not rules.positive_rule(definition["match"]):
         unverified.append("目前只靠手选引用，不会随新知识自动泛化。")
@@ -817,6 +835,10 @@ def _preview_core(conn, scope_set, account_scope_id: int, group_scope_id: int, d
         "expires_at": expires, "expires_in": TOKEN_TTL_SECONDS,
         "token_fingerprint": fingerprint,
     }
+    if semantic is not None:
+        preview["semantic_review"] = semantic
+        if any(link["stale"] for link in semantic["connections"]):
+            warnings.append("关联分类已修改或停用。请复核失效联系，确认后再更新目标版本。")
     return preview
 
 
@@ -1034,8 +1056,8 @@ def _heads(raw: Any, class_ids: list[int]) -> dict[int, int]:
     return out
 
 
-def _match_summary(definition: Mapping[str, Any], candidates: list[dict[str, Any]], truncated: bool) -> dict[str, Any]:
-    verdict = rules.evaluate(definition, candidates, allowed_kinds=rules.RUNTIME_KINDS)
+def _match_summary(conn, scope_set, definition: Mapping[str, Any], candidates: list[dict[str, Any]], truncated: bool) -> dict[str, Any]:
+    verdict = semantic_membership.evaluate(conn, scope_set, definition, candidates)
     matched = verdict["matched"]
     by_kind: dict[str, int] = {}
     for item in matched:
@@ -1129,11 +1151,13 @@ def merge_preview(conn, scope_set, *, account_scope_id: int, group_scope_id: int
         normalized = rules.normalize_definition(definition)
         origin = "admin"
     candidates, truncated = candidate_metadata(conn, scope_set)
-    target_before = _match_summary(target_view["definition"], candidates, truncated)
-    target_after = _match_summary(normalized, candidates, truncated)
+    _checked_review(conn, normalized, account_scope_id, group_scope_id, target,
+                    old=target_view["definition"], retiring=sources)
+    target_before = _match_summary(conn, scope_set, target_view["definition"], candidates, truncated)
+    target_after = _match_summary(conn, scope_set, normalized, candidates, truncated)
     source_impacts = []
     for sview in source_views:
-        before = _match_summary(sview["definition"], candidates, truncated)
+        before = _match_summary(conn, scope_set, sview["definition"], candidates, truncated)
         source_impacts.append({"class_id": sview["class_id"], "head_version": sview["head_version"],
                                "before": before, "after": {"count": 0, "matched_digest": hashlib.sha256(b"[]").hexdigest()},
                                "status_to": "retired"})
@@ -1273,8 +1297,12 @@ def split_preview(conn, scope_set, *, account_scope_id: int, group_scope_id: int
         normalized_source = rules.normalize_definition(source_definition)
         origin = "admin"
     candidates, truncated = candidate_metadata(conn, scope_set)
-    before = _match_summary(sview["definition"], candidates, truncated)
-    after = _match_summary(normalized_source, candidates, truncated)
+    _checked_review(conn, normalized_source, account_scope_id, group_scope_id, sid, old=sview["definition"])
+    for item in normalized_new:
+        _checked_review(conn, item, account_scope_id, group_scope_id, None,
+                        retiring=[sid] if source_status=="retired" else [])
+    before = _match_summary(conn, scope_set, sview["definition"], candidates, truncated)
+    after = _match_summary(conn, scope_set, normalized_source, candidates, truncated)
     new_impacts = []
     unverified = [
         "拆分只新增分类版本与血缘，不自动搬运或重写任何知识对象、原文、成员或引用。",
@@ -1287,7 +1315,7 @@ def split_preview(conn, scope_set, *, account_scope_id: int, group_scope_id: int
     if after["stale_refs"]:
         warnings.append("源分类新版本有 " + str(len(after["stale_refs"])) + " 个手选引用失效，发布前需重新核对。")
     for index, item in enumerate(normalized_new):
-        impact = _match_summary(item, candidates, truncated)
+        impact = _match_summary(conn, scope_set, item, candidates, truncated)
         new_impacts.append({"index": index, "name": item["name"], "matched": impact})
         if impact["stale_refs"]:
             warnings.append("新分类[" + str(index) + "] 有 " + str(len(impact["stale_refs"])) + " 个手选引用失效。")

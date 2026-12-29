@@ -11,7 +11,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_manual import DONE, FIND, REQ, launch, manual, refused, sample, service
-from wxbot_studio.curator import native_tools
+from wxbot_studio.curator import gateway_capabilities, native_tools
 from wxbot_studio.curator.manifest import MODEL, Problem
 
 
@@ -102,12 +102,12 @@ class LimitsTest(unittest.TestCase):
 
     @patch.dict(os.environ, STUDIO_EVAL_KEY="synthetic-local-fixture")
     def test_capability_change_invalidates_confirmation_before_dispatch(self):
-        with sample() as (cfg, _), patch.object(native_tools, "limits") as probe:
+        with sample() as (cfg, _), patch.object(gateway_capabilities, "_read") as probe:
             m = manual.Manual(cfg, spawn=lambda fn: self.fail("must not start"))
-            probe.return_value = dict(window=256000, output=16000)
+            probe.return_value = [dict(id=MODEL, context_length=256000, max_output_tokens=16000)]
             preview = m.request("preview", REQ)
             self.assertEqual(preview["budget"]["window"], 256000)
-            probe.return_value = dict(window=32000, output=8000)
+            probe.return_value = [dict(id=MODEL, context_length=32000, max_output_tokens=8000)]
             refused(lambda: m.request("start", dict(REQ, token=preview["token"], consent=True)), 409)
 
 

@@ -1090,11 +1090,15 @@ def list_pending(conn, *, scope_set=None, limit=50):
     if scope_set is None:
         return pending[:capped]
 
+    from . import relation_changes
+
     readable = scope_set.readable_ids()
     visible = []
     for item in pending:
         scope_id = _proposal_scope(conn, item)
         if scope_id is None or scope_id not in readable:
+            continue
+        if relation_changes.managed(item) and not relation_changes.visible_to(conn, scope_set, item):
             continue
         visible.append(item)
         if len(visible) >= capped:

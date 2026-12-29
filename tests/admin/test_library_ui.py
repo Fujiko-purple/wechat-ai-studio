@@ -5,6 +5,7 @@ from pathlib import Path
 import os
 import sys
 import unittest
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -12,7 +13,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools" / "eval")]
 from fastapi.testclient import TestClient
 from governance import sample
 from wxbot_studio.admin.app import create_app
-from wxbot_studio.curator import view_store, views
+from wxbot_studio.curator import manual, task_workbench, view_store, views
 from wxbot_studio.curator.manifest import authorize
 from wxbot_studio.curator.workspace import Journal, binding
 from wxbot_studio.ontology import approval, classification_registry as registry, repo
@@ -34,6 +35,7 @@ class LibraryUI(unittest.TestCase):
         cfg, w = stack.enter_context(sample())
         cfg.raw["admin"] = {"port": 18895}
         self.world = w
+        self.cfg = cfg
         w.execute("UPDATE groups SET name=CASE WHEN scope_id=3 THEN '创作组' ELSE '设计组' END")
         w.execute("INSERT INTO account_groups(account_scope_id,group_scope_id,state,updated_at)"
                   " VALUES(2,4,'active',?)", (STAMP,))
@@ -85,7 +87,8 @@ class LibraryUI(unittest.TestCase):
         elif request.method == "POST" and request.headers.get("x-csrf-token") and path in (
             "/api/govern/options", "/api/views/catalog", "/api/views/library", "/api/views/read",
             "/api/views/revision", "/api/views/preview", "/api/views/classification_catalog",
-            "/api/records/catalog", "/api/views/save", "/api/govern/history"
+            "/api/records/catalog", "/api/views/save", "/api/govern/history", "/api/views/exploration",
+            "/api/govern/preview", "/api/govern/catalog_coverage"
         ):
             response = self.client.post(path, json=request.post_data_json,
                                         headers={"origin": ORIGIN, "x-csrf-token": request.headers["x-csrf-token"]})
@@ -222,6 +225,90 @@ class LibraryUI(unittest.TestCase):
         self.assertNotIn("海岸场景", p.url)
         p.goto(p.url.replace("room=3", "room=4"))
         p.wait_for_function("document.body.innerText.includes('分类已停用或不在本群')")
+        self.assertEqual(p.locator("#gov-task").input_value(), "")
+
+    def seed_semantic(self):
+        scope = authorize(self.world, 2, 3)
+        other = self.propose_coast("地图与场景", dict(any=["小路", "码头"]))["proposal_id"]
+        peer = approval.approve(self.world, other, allowed_scope_ids=[1, 2, 3], actor_id="fixture").detail["class_id"]
+        b = task_workbench.Workbench(self.world, None, scope, allowed_uids=set(), task_id="fixture")
+        dock, ship, chart, _ = self.ids
+        for oid in (dock, ship, chart):
+            b.observe_object(oid, 1)
+        args = dict(definition=dict(name="陆上通行", definition="描述从一个地点步行前往另一个地点的走法",
+                                    include_when="明确的步行起点与去向", exclude_when="水上路线",
+                                    positive_examples=["怎样走到码头"], negative_examples=["航标在哪"]),
+                    decisions=[dict(object_id=dock, verdict="include", quote="从山脚到码头有一条小路",
+                                    reason="连接两个地点的步行路线"),
+                               dict(object_id=ship, verdict="exclude", quote="经过航标后驶向港口", reason="航行路线"),
+                               dict(object_id=chart, verdict="defer", quote="包含小路和水道", reason="未明确起点")],
+                    rationale="区分水陆通行方式")
+        payload = b.prepare("propose_semantic_classification", args)["payload"]
+        payload["definition"]["connections"] = [dict(class_id=peer, version=1, predicate="细分自",
+                                                      reason="只收录地图上可步行的路线，场景范围更广。")]
+        opts = dict(payload, account_scope_id=2, group_scope_id=3)
+        preview = registry.publication_preview(self.world, scope, **opts)
+        result = registry.submit_publish(self.world, scope, **opts, preview_token=preview["preview_token"],
+            actor_id="fixture", rationale="步行路线便于导航",
+            review=dict(confirmed=True, positive_example="山脚到码头怎么走", negative_example="今天几度"))
+        approved = approval.approve(self.world, result["proposal_id"], allowed_scope_ids=[1,2,3], actor_id="fixture")
+        worker = manual.Manual(self.cfg, llm=lambda _: self.fail("must not start"), spawn=lambda _: self.fail("no start"))
+        self.enterContext(patch("wxbot_studio.admin.routers.govern.Manual", return_value=worker))
+        return approved.detail["class_id"]
+
+    def test_semantic_judgments_filters_and_scoped_handoff(self):
+        cid = self.seed_semantic()
+        for width in (1440, 390):
+            p = self.page(width, f"&topic=class:{cid}")
+            self.names(p, ["旧码头"])
+            self.assertIn("细分自", p.locator(".lib-connections").inner_text())
+            self.assertNotIn(QUOTE, p.locator("#lib-panel").inner_text())
+            p.locator("[data-bucket=excluded]").click()
+            self.names(p, ["补给船"])
+            p.locator("#lib-list th [data-oid]").click()
+            self.assertIn("航行路线", p.locator(".lib-decision").inner_text())
+            self.assertIn("经过航标后驶向港口", p.locator(".lib-decision blockquote").inner_text())
+            self.assertTrue(p.locator("#lib-sheet").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+            p.keyboard.press("Escape")
+            p.locator("[data-bucket=defer]").click()
+            self.names(p, ["旧城地图"])
+            p.locator("#lib-context [data-pick]").click()
+            p.locator("[data-select]").check()
+            self.assertTrue(p.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            p.locator("#lib-selection a.btn-primary").click()
+            p.locator("#gov-composer-title").wait_for()
+            self.assertIn("陆上通行", p.locator("#gov-composer-title").inner_text())
+            self.assertNotIn("陆上通行", p.url)
+            self.assertIn(f"正式分类 #{cid}", p.locator("#gov-task").input_value())
+            self.assertEqual(p.locator("#gov-window").input_value(), "catalog")
+            self.assertFalse(p.locator("#gov-catalog-sources").is_checked())
+            self.assertEqual(p.locator('[data-goal="semantic"]').input_value(), "1")
+            self.assertTrue(p.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            p.locator("#gov-preview").click()
+            p.locator("#gov-dialog .gov-acceptance").wait_for()
+            self.assertIn("语义归类", p.locator("#gov-dialog").inner_text())
+            self.assertIn("旧城地图", p.locator("#gov-dialog").inner_text())
+            self.assertIn("陆上通行", p.locator("#gov-dialog").inner_text())
+            p.close()
+
+    def test_exploration_basket_multi_page_and_no_url_instructions(self):
+        self.seed_semantic()
+        p = self.page()
+        self.names(p, ["旧码头", "旧城地图", "补给船"])
+        p.locator("#lib-context [data-pick]").click()
+        p.locator(f'[data-select="{self.ids[0]}"]').check()
+        p.locator("#lib-q").fill("补给船")
+        self.names(p, ["补给船"])
+        p.locator("[data-select]").check()
+        self.assertEqual(p.locator("[data-unpick]").count(), 2)
+        p.locator("#lib-selection a[href*='intent=relate']").click()
+        p.locator("#gov-composer-title").wait_for()
+        self.assertIn("发现关系", p.locator("#gov-composer-title").inner_text())
+        self.assertEqual(p.locator('[data-goal="relation"]').input_value(), "1")
+        for oid in self.ids[:2]:
+            self.assertIn("#"+str(oid), p.locator("#gov-task").input_value())
+        p.goto(p.url.split("&ids=")[0]+"&ids=bad&task=external")
+        p.locator("#gov-alert").wait_for()
         self.assertEqual(p.locator("#gov-task").input_value(), "")
 
     def test_linked_layout_keeps_membership_until_explicit_detach(self):

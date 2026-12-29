@@ -27,6 +27,7 @@
   let groups, group, catalog, clock, current, shown, edit, altLayout = "", dirty = false;
   let serial = 0, timer, modalAction, sending = false, currentPath;
   const library = window.createLibrary({api,esc,num,icon,scopedUrl,safeTarget,fail,error,
+    scope:()=>({account:group.account,room:group.room}),
     open:key=>leave(()=>navigate(path(key))), revision:value=>remember(value)});
   const ideas = window.suggestionGallery({
     host:$("ideas"),adjusted:showAdjusted,env:()=>({group,catalog,model:auditModel,clock}),api,esc,num,icon,

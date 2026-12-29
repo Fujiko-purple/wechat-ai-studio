@@ -28,7 +28,7 @@ from . import archival, draft_policy, repo
 from . import classification_registry
 from . import field_templates
 from . import records as records_mod
-from . import reorganization
+from . import relation_changes, reorganization
 from . import scope_policy as sp
 
 #: 需要 base_version 的动作（§9.4-4）。`create_object` 没有基线版本，其余可空。
@@ -619,6 +619,34 @@ def _scope_allowed(conn, allowed_scope_ids, scope_id) -> bool:
 
 
 # ──────────────────────────────────────────────────────────── 对外 API
+def _approve_relation(conn, proposal, allowed_scope_ids, actor_type, actor_id, note):
+    pid = proposal["id"]
+    if actor_type not in ("owner", "admin"):
+        return ApprovalResult(pid, "failed", "scope_denied", "关系变更须由管理员审核。")
+    try:
+        with repo.transaction(conn):
+            if proposal["review_status"] != "pending" or _load_proposal(conn, pid) != proposal:
+                raise ApprovalError("提案状态已变化，请重新核对。", code="not_pending")
+            try:
+                view = relation_changes._verify(conn, proposal, allowed_scope_ids)
+            except relation_changes.RelationError as exc:
+                if exc.status != 409:
+                    return ApprovalResult(pid, "failed", exc.code, str(exc))
+                if not _mark(conn, pid, "conflict", actor_type=actor_type, actor_id=actor_id, note=str(exc)):
+                    raise ApprovalError("提案状态已变化。", code="not_pending")
+                return ApprovalResult(pid, "conflict", exc.code, str(exc))
+            result = relation_changes._apply_verified(conn, proposal, view, actor_type=actor_type, actor_id=actor_id)
+            if not _mark(conn, pid, "approved", actor_type=actor_type, actor_id=actor_id, note=note):
+                raise ApprovalError("提案状态已变化。", code="not_pending")
+    except ApprovalError as exc:
+        return ApprovalResult(pid, "failed", exc.code, str(exc))
+    except (TypeError, KeyError, ValueError, AttributeError, RecursionError):
+        return ApprovalResult(pid, "failed", "schema_invalid", "关系提案信息不完整，请重新预览。")
+    except Exception:
+        return ApprovalResult(pid, "failed", "apply_failed", "关系变更未落地，请检查存储和审计状态。")
+    return ApprovalResult(pid, "success", "", "关系已变更。", **result)
+
+
 def approve(conn, proposal_id, *, allowed_scope_ids=None, actor_type="owner", actor_id="", note=""):
     """审批一条提案并落地；返回 ApprovalResult（不抛业务异常，全部走 outcome/code）。
 
@@ -631,6 +659,8 @@ def approve(conn, proposal_id, *, allowed_scope_ids=None, actor_type="owner", ac
     proposal = _load_proposal(conn, proposal_id)
     if proposal is None:
         return ApprovalResult(int(proposal_id), "failed", "not_found", "提案不存在")
+    if relation_changes.managed(proposal):
+        return _approve_relation(conn, proposal, allowed_scope_ids, actor_type, actor_id, note)
     # 重组适配器自行处理重复批准幂等与已冲突状态；必须在通用 pending 判断前分发。
     if str(proposal["action_type"]) in reorganization.ACTIONS:
         reorg = reorganization.approve_proposal(

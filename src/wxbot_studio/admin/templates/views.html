@@ -4,12 +4,14 @@
 {% block styles %}<link rel="stylesheet" href="/static/views.css?v={{ asset_version|default('2') }}">
 <link rel="stylesheet" href="/static/suggestions.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/classifications.css?v={{ asset_version|default('2') }}">
+<link rel="stylesheet" href="/static/knowledge-relations.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/knowledge-library.css?v={{ asset_version }}">{% endblock %}
 {% block scripts %}<script src="/static/knowledge-watch.js?v={{ asset_version }}" defer></script>
 <script src="/static/view-checks.js?v={{ asset_version }}" defer></script>
 <script src="/static/topic-run.js?v={{ asset_version }}" defer></script>
 <script src="/static/topic-flow.js?v={{ asset_version }}" defer></script>
 <script src="/static/suggestions.js?v={{ asset_version }}" defer></script>
+<script src="/static/knowledge-relations.js?v={{ asset_version }}" defer></script>
 <script src="/static/knowledge-library.js?v={{ asset_version }}" defer></script>
 <script src="/static/views.js?v={{ asset_version|default('2') }}" defer></script>
 <script src="/static/classifications.js?v={{ asset_version|default('2') }}" defer></script>{% endblock %}
@@ -97,6 +99,7 @@
   <div id="v-alert" class="callout callout-error" role="alert" hidden></div>
   <section id="lib-panel" hidden>
     <div id="lib-context"></div>
+    <div id="lib-selection" hidden></div>
     <div id="lib-list"></div>
   </section>
   <dialog id="lib-sheet" aria-labelledby="lib-name">
@@ -104,6 +107,15 @@
     <div id="lib-body"></div><footer id="lib-footer"></footer>
   </dialog>
   <section id="v-ideas" hidden aria-label="管家试分"></section>
+  <dialog id="kr-sheet" aria-labelledby="kr-title">
+    <header><button class="quiet" type="button" data-kr="back" aria-label="上一步" hidden>←</button>
+      <h2 id="kr-title">管理关系</h2>
+      <button class="quiet" type="button" data-kr="close" aria-label="关闭关系管理">{{ icon("close") }}</button>
+    </header>
+    <div id="kr-body" tabindex="-1"></div>
+    <div id="kr-problem" role="alert" hidden></div>
+    <footer id="kr-actions" hidden></footer>
+  </dialog>
   <dialog id="sg-dialog" aria-labelledby="sg-title">
     <h2 id="sg-title"></h2>
     <div id="sg-content"></div>

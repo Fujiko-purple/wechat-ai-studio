@@ -13,7 +13,7 @@ import re
 from typing import Any, Mapping
 
 from ..context.grounding import resolve_scopes
-from ..ontology import records as records_mod, repo, reorganization as rz
+from ..ontology import records as records_mod, relation_changes, repo, reorganization as rz
 from .data_inbox import OBJECT_TYPE_LABELS
 
 DEFAULT_PAGE_SIZE = 20
@@ -652,6 +652,7 @@ def _links_for(conn, oid: int, acct: int, group: int):
     for row in rows:
         other_id = int(row["other_id"])
         other_kind = str(row["other_type"])
+        decoded = relation_changes.parse_note(row["note"])
         visible.append({
             "link_id": int(row["link_id"]),
             "direction": "out" if int(row["src_object_id"]) == int(oid) else "in",
@@ -659,7 +660,8 @@ def _links_for(conn, oid: int, acct: int, group: int):
             "other_object_type": other_kind, "other_type_label": TYPE_LABELS.get(other_kind, other_kind),
             "other_title": light_titles.get(other_id) or (TYPE_LABELS.get(other_kind, other_kind) + " #" + str(other_id)),
             "other_version": int(row["other_version"]),
-            "note": str(row["note"] or ""), "confidence": float(row["confidence"]),
+            "note": decoded["note"], "confidence": float(row["confidence"]),
+            **({"predicate": decoded["predicate"]} if decoded["predicate"] else {}),
         })
     return visible, visible_total, visible_total > MAX_RELATED_ITEMS, raw_total
 

@@ -9,6 +9,9 @@
 #gov-model-picker button:focus-visible,#gov-model-settings:focus-visible{outline:2px solid var(--action);outline-offset:-2px}
 #gov-model-picker:has(#gov-effort-button:not([hidden])) #gov-model-button .icon{display:none}
 #gov-model-picker #gov-effort-button{color:var(--action);font-weight:500;max-width:45%;flex-shrink:0}
+#gov-model-picker #gov-effort-button.unconfirmed{color:#6d7588;text-decoration:underline dotted;text-underline-offset:4px}
+#gov-effort-info{display:flex;align-items:center;gap:8px;justify-content:space-between;color:var(--secondary);font-size:12px;line-height:1.5;border-top:1px solid var(--line);padding:5px 7px 5px 13px}
+#gov-effort-info #gov-effort-refresh{flex:none;color:var(--action)}
 #gov-model-menu{position:absolute;bottom:calc(100% + 6px);z-index:5;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px #283d6124;background:white;color:var(--ink);font-size:14px;overflow:hidden}
 #gov-model-menu.below{top:calc(100% + 6px);bottom:auto}
 #gov-model-search,#gov-model-settings{display:flex;align-items:center;gap:8px;padding:0 14px;color:#667896;flex:none;height:42px}

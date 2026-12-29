@@ -1,4 +1,4 @@
-"""One native function per investigation turn. Never used by the reply client."""
+"""Native governance requests. The investigation loop dispatches one checked action at a time."""
 
 from __future__ import annotations
 
@@ -39,6 +39,50 @@ _READ = {
     "inspect": ("核对单条知识的内容和版本。", {"id": _ID}, ["id"]),
     "list_views": ("列出已启用视图，查分类草案无需此步骤。", {"query": _TEXT, "page": _ID}, []),
 }
+MAX_READS = 4
+_DIRECTORIES = {
+    "read_classifications": {"class_id": _ID, "include_retired": {"type": "boolean"}},
+    "read_field_templates": {"template_id": _ID, "include_retired": {"type": "boolean"}},
+    "read_records": {"record_id": _ID, "template_id": _ID},
+}
+_READ_HINT = {
+    "find": '用 query 填名称字符串，如 {"query":"关键词"}。',
+    "inspect": '只用 id 填一个已查到的数字编号，多项改用 inspect_many。',
+    "inspect_many": '用 ids 填 1 到 8 个不同的数字编号，如 {"ids":[1,2]}。',
+    "catalog": "多词用 any 或 all 数组。类型、领域和分类分别用 kinds、domains、categories 数组。",
+    "list_views": "只接受可选的 query 文本和 page 正整数页码。",
+}
+
+
+def _valid_field(value, schema):
+    kind = schema["type"]
+    if kind == "string":
+        return isinstance(value, str) and ("enum" not in schema or value in schema["enum"])
+    if kind == "integer":
+        return type(value) is int and schema["minimum"] <= value <= schema.get("maximum", 2**53 - 1)
+    if kind == "boolean":
+        return type(value) is bool
+    return (kind == "array" and isinstance(value, list)
+            and schema.get("minItems", 0) <= len(value) <= schema["maxItems"]
+            and all(_valid_field(item, schema["items"]) for item in value))
+
+
+def group_issue(action, allowed):
+    """Closed subset for both protocols. Business validation remains in the investigation loop."""
+    name = action.get("tool")
+    if name not in allowed or name not in _READ and name not in _DIRECTORIES:
+        return "仅本批允许的独立目录查询和知识核对可以成组。其他操作与结束请求须单独提交。"
+    args = action["arguments"]
+    if name in _READ:
+        _, schema, required = _READ[name]
+    else:
+        schema = dict(_DIRECTORIES[name], offset={"type": "integer", "minimum": 0},
+                      limit={**_ID, "maximum": 50})
+        required = ()
+    if not set(required) <= args.keys() or any(
+            k not in schema or not _valid_field(v, schema[k]) for k, v in args.items()):
+        return _READ_HINT.get(name, "只填写相应目录的数字编号与可选分页参数，不要添加账号、群或范围。")
+    return ""
 
 
 def _function(name, description, fields, required):
@@ -217,12 +261,51 @@ class Protocol:
     """Only keep identifiers and function names in memory. Rebuild args from accepted actions."""
 
     def __init__(self, allowed):
+        self.allowed = frozenset(allowed)
         self.tools = _schema(allowed)
         self.pending = None
+        self.group = ()
         self.pairs = {}
+
+    def _decode_one(self, call, tools, content, *, single):
+        self.issue = "函数需要有效的调用编号、名称和 JSON 参数。请按当前函数清单重新请求。"
+        ref, fn = call["id"], call["function"]
+        if (call["type"] != "function" or not re.fullmatch(r"[\w.-]{1,128}", ref, re.ASCII)
+                or activity.safe_text(ref) != ref):
+            raise ValueError
+        name = fn["name"]
+        # Some gateways return an introductory sentence with a read. Never use it as an action.
+        if name not in _READ and content not in (None, ""):
+            self.issue = "不要同时输出正文和工具。公开目标只放在 purpose，结论只用 finish。"
+            raise ValueError
+        self.issue = "函数未在本轮开放。请使用当前清单中的名称和参数。"
+        schema = next(t["function"]["parameters"] for t in tools if t["function"]["name"] == name)
+        if single:
+            self.pending = (ref, name)
+        self.issue = _READ_HINT.get(name, (
+            "结束时仅用 summary 填简短的中文结论。" if name == "finish" else
+            "govern 仅接收 tool、arguments 和可选 purpose。目录与单条核对请直接调用同名函数。"
+        ))
+        if not isinstance(fn["arguments"], str):
+            raise ValueError
+        fields = json.loads(fn["arguments"], object_pairs_hook=_unique)
+        if (not isinstance(fields, dict) or fields.keys() - schema["properties"].keys()
+                or not set(schema["required"]) <= fields.keys()):
+            raise ValueError
+        if name == "finish":
+            action = dict(done=True, **fields)
+        elif name == "govern":
+            if (fields["tool"] not in schema["properties"]["tool"]["enum"]
+                    or not isinstance(fields["arguments"], dict)):
+                raise ValueError
+            action = fields
+        else:
+            action = dict(tool=name, purpose=fields.pop("purpose", ""), arguments=fields)
+        return (ref, name), action
 
     def decode(self, response, tools):
         self.pending = None
+        self.group = ()
         self.issue = "函数请求格式不完整，请按当前清单调用一个函数。"
         try:
             choices = response["choices"]
@@ -234,45 +317,29 @@ class Protocol:
             if not isinstance(calls, list) or not calls:
                 self.issue = "没有收到函数调用。结束时也须调用 finish，不要另写答复。"
                 return ""
-            if len(calls) != 1:
-                self.issue = "本轮收到多个调用，均未执行。请先调用一个函数，等待回执。"
+            if len(calls) > MAX_READS:
+                self.issue = "本轮均未执行。一次最多四项独立只读查询，多个知识编号优先用 inspect_many。"
                 return ""
             if message.get("function_call") or message.get("role") != "assistant":
                 return ""
             if choice.get("finish_reason") != "tool_calls":
                 self.issue = "调用未完整结束。请减少参数或缩短结论，再提交一个完整函数。"
                 return ""
-            call = calls[0]
-            ref, fn = call["id"], call["function"]
-            if (call["type"] != "function" or not re.fullmatch(r"[\w.-]{1,128}", ref, re.ASCII)
-                    or activity.safe_text(ref) != ref):
-                raise ValueError
-            name = fn["name"]
-            # Some gateways return an introductory sentence alongside one native read.
-            # Drop it entirely. Never derive actions, conclusions or receipts from prose.
-            if name not in _READ and message.get("content") not in (None, ""):
-                self.issue = "不要同时输出正文和工具。公开目标只放在 purpose，结论只用 finish。"
+            pairs, actions = [], []
+            for call in calls:
+                pair, action = self._decode_one(call, tools, message.get("content"), single=len(calls) == 1)
+                if len(calls) > 1 and (issue := group_issue(action, self.allowed)):
+                    self.issue = f"整组未执行。第 {len(actions) + 1} 项：" + issue
+                    return ""
+                pairs.append(pair)
+                actions.append(action)
+            if len({ref for ref, name in pairs}) != len(pairs):
+                self.issue = "同一响应的调用编号重复，均未执行。请重新提交一项查询。"
                 return ""
-            schema = next(t["function"]["parameters"] for t in tools if t["function"]["name"] == name)
-            self.pending = (ref, name)
-            self.issue = "请核对函数的必填字段、层级及 JSON 格式，移除额外字段。"
-            if not isinstance(fn["arguments"], str):
-                raise ValueError
-            fields = json.loads(fn["arguments"], object_pairs_hook=_unique)
-            if (not isinstance(fields, dict) or fields.keys() - schema["properties"].keys()
-                    or not set(schema["required"]) <= fields.keys()):
-                raise ValueError
-            if name == "finish":
-                action = dict(done=True, **fields)
-            elif name == "govern":
-                if (fields["tool"] not in schema["properties"]["tool"]["enum"]
-                        or not isinstance(fields["arguments"], dict)):
-                    raise ValueError
-                action = fields
-            else:
-                action = dict(tool=name, purpose=fields.pop("purpose", ""), arguments=fields)
-            text = dumps(action)
+            text = dumps(actions[0] if len(actions) == 1 else actions)
             text.encode("utf-8")
+            if len(pairs) > 1:
+                self.group = tuple(pairs)
             return text
         except (KeyError, TypeError, ValueError, AttributeError, RecursionError, StopIteration):
             return ""

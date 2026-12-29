@@ -1,6 +1,6 @@
 # 分类发布与检索辅助契约（R0 已实现）
 
-> 实现状态（2026-12-20）：核心提交 `66069ec`，world v7，管理台补丁见执行账本/最终报告。实际实现的边界：初轮目录最多 6 项、补目录后合计最多 12 项；类元数据过滤受全轮 96 对象预算约束；辅助运行时仅覆盖 entity/meme/work/chapter；其余类型在预览列为不支持，不借分类绕开时间核验。历史回放按“当时 class 版本”查询尚未实现，报告与界面不得宣称支持。
+初次提供的目录最多 6 项，补充后最多 12 项。类元数据过滤受全轮 96 对象预算约束。辅助运行时可检查 entity、meme、work、chapter 和 record，仍执行各自的可见性与时间核验。历史目录按已有版本快照读取，不能据此重建当时已经缺失的知识正文。逐条归类和分类联系见[语义治理契约](semantic-governance.md)。
 
 权威：[ADR-032](../adr/ADR-032-classification-publication.md)。本契约仅规定跨模块数据和失败语义，不替代现有群权限、对象审批、SearchPlan或上下文契约。
 
@@ -24,6 +24,8 @@ storage/schema_world及新增分类schema；ontology的分类规则、注册和a
 | positive_examples、negative_examples | 可选的对象版本引用或合成问句；真实引文必须能核对，不能混成知识证据 |
 | retrieval_terms | 管家/管理员给出的补查词，不得携带脚本或检索权限 |
 | match | 注册类型/领域/分类条件、any/all/none、include_refs、exclude_ids；匹配面按ADR-032 |
+| semantic | 可选。decisions 记录已核对版本、判断、理由和字面引文位置。正向引用只允许精确对应纳入项，不得叠加自动条件。 |
+| connections | 可选。逐项引用其他正式分类版本，记下联系名称、方向和原因。仅供复核与导航，不传播成员或访问范围。 |
 
 class_id、account_scope_id、group_scope_id、version、epoch、actor、状态、时间由服务端管理，不在模型可写定义里。初始字段校验沿用现有视图的名称48字、说明500字及词项24个/80字上限；新增语义边界每段至多1000字，别称24项，示例各12项，手选与排除各500项。上限用于拒绝异常载荷，不能静默截断保存或解释为检索token配额。
 

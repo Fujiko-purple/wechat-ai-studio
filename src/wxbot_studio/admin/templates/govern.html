@@ -5,9 +5,11 @@
 <link rel="stylesheet" href="/static/govern.css?v={{ asset_version|default('2') }}">
 <link rel="stylesheet" href="/static/govern-activity.css?v={{ asset_version|default('2') }}">
 <link rel="stylesheet" href="/static/govern-workbench.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/inbox-evidence.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/govern-conversation.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/govern-outcomes.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/govern-model-picker.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/govern-acceptance.css?v={{ asset_version }}">
 {% endblock %}
 {% block scripts %}
 <script src="/static/view-checks.js?v={{ asset_version }}" defer></script>
@@ -22,6 +24,7 @@
 <script src="/static/govern-conversation.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern-outcomes.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern-model-picker.js?v={{ asset_version }}" defer></script>
+<script src="/static/govern-acceptance.js?v={{ asset_version }}" defer></script>
 <script src="/static/govern.js?v={{ asset_version|default('2') }}" defer></script>
 {% endblock %}
 {% block content %}
@@ -150,6 +153,10 @@
             <div id="gov-model-menu" role="dialog" aria-label="选择模型" hidden>
               <label id="gov-model-search">{{ icon("search") }}<input id="gov-model-query" type="search" aria-label="搜索模型或提供商" placeholder="搜索模型或提供商" autocomplete="off" maxlength="128"></label>
               <div id="gov-model-list"></div>
+              <div id="gov-effort-info" hidden>
+                <span role="status"></span>
+                <button type="button" id="gov-effort-refresh" title="仅读取固定网关的模型清单">刷新档位</button>
+              </div>
               {% if offline_govern and request.state.manage_govern_models %}
               <a id="gov-model-settings" data-govern-only target="_blank" rel="noopener">{{ icon("models") }}管理管家模型 {{ icon("arrow") }}</a>
               {% elif not offline_govern and nav_items | selectattr("key","equalto","assistant") | selectattr("ready") | list %}
@@ -162,6 +169,14 @@
             <div id="gov-panel">
               <div class="gov-between"><b>整理选项</b><button type="button" id="gov-done" class="text-link">完成</button></div>
               <small id="gov-options-summary"></small>
+              <div id="gov-goals" hidden>
+                <label>验收目标<select id="gov-goal-mode">
+                  <option value="auto">从任务说明识别</option>
+                  <option value="manual">指定成果和数量</option>
+                  <option value="off">不设目标</option>
+                </select></label>
+                <div id="gov-goal-fields" hidden></div>
+              </div>
               <div id="gov-dates" hidden>
                 <label>从 <input type="date" id="gov-from" aria-label="起始日期" required></label>
                 <label>至 <input type="date" id="gov-to" aria-label="结束日期（含当天）" required></label>
@@ -202,6 +217,8 @@
       <div class="gov-caption"><small id="gov-mode-note"></small><span>Ctrl / ⌘ + Enter 预览</span></div>
     </form>
     <div class="gov-prompts" id="gov-presets" role="group" aria-label="快捷任务">
+      <button type="button" data-prompt="organize" title="读懂内容后给出分类和逐条理由">{{ icon('layers') }}语义归类</button>
+      <button type="button" data-prompt="relate" title="从已有知识中发现有据可查的联系">{{ icon('lineage') }}发现关系</button>
       <button type="button" data-prompt="audit" title="在本机盘点已有知识和来源">{{ icon('lineage') }}盘点来源</button>
       <button type="button" data-prompt="check" title="对照原话与旧说法">{{ icon('check') }}核对更正</button>
       <button type="button" data-prompt="probe" title="换个问法，看能否找到">{{ icon('lab') }}试查知识</button>

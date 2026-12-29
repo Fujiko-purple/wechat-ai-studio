@@ -14,7 +14,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from ..ontology import classification_registry as registry
 from ..ontology import classification_rules as rules
-from ..ontology import scope_policy
+from ..ontology import scope_policy, semantic_membership
 from .candidate import RecallCandidate
 from .plan import ClassRef
 from .engine import RecallRequest
@@ -614,7 +614,7 @@ def auxiliary_for_need(world: Any, snapshot: Mapping[str, Any], scope_set: Any, 
             diag["reasons"].append("metadata_budget_truncated")
         pool = [budget.metadata_cache[oid] for oid in budget.metadata_order if oid in budget.metadata_cache]
         try:
-            verdict = rules.evaluate(entry["definition"], pool, allowed_kinds=rules.RUNTIME_KINDS)
+            verdict = semantic_membership.evaluate(world, scope_set, entry["definition"], pool)
         except Exception as exc:  # noqa: BLE001 - 规则异常只影响该辅助
             diag["reasons"].append("aux_rules_failed:" + type(exc).__name__)
             diag["metadata_checked"] = budget.metadata_checked

@@ -13,24 +13,25 @@ import re
 from ..core.logging import public_text, redact_contacts
 from ..ontology import classification_registry as classes
 from ..ontology import field_templates as templates
-from ..ontology import records, repo
-from . import classification_tools, record_tools, activity, reading_coverage, views
+from ..ontology import records, relation_changes, repo
+from . import classification_tools, record_tools, activity, reading_coverage, semantic_tools, views
 from .manifest import Problem, authorize
 from .workspace import binding
 
 VERSION = 1
-MATERIAL_TOOLS = frozenset({"read_classifications", "read_field_templates", "read_records", "read_material"})
-READ_TOOLS = MATERIAL_TOOLS | {"compare_classifications"}
+_BOUNDARY = "read_classification_boundary"
+MATERIAL_TOOLS = frozenset({"read_classifications", "read_field_templates", "read_records", "read_material", _BOUNDARY})
+READ_TOOLS = MATERIAL_TOOLS | {"compare_classifications", *semantic_tools.READ}
 WRITE_TOOLS = frozenset({"propose_classification", "suggest_classification_change",
     "propose_field_template", "suggest_field_template_change", "propose_record",
-    "propose_classification_merge", "propose_classification_split", "propose_reorganization"})
+    "propose_classification_merge", "propose_classification_split", "propose_reorganization", *semantic_tools.WRITE})
 TOOLS = {"read_classifications": "查阅正式分类", "read_field_templates": "查阅字段模板",
     "compare_classifications": "对比正式分类",
     "read_records": "查阅结构化记录", "read_material": "完整阅读知识材料", "propose_classification": "准备正式分类工作稿",
     "suggest_classification_change": "准备分类状态变更", "propose_field_template": "准备模板工作稿",
     "suggest_field_template_change": "准备模板状态变更", "propose_record": "准备记录工作稿",
     "propose_classification_merge": "准备分类合并", "propose_classification_split": "准备分类拆分",
-    "propose_reorganization": "准备知识重组"}
+    "propose_reorganization": "准备知识重组", **semantic_tools.READ, **semantic_tools.WRITE}
 _SPECS = {s["name"]: copy.deepcopy(s) for s in (*classification_tools.TOOL_SPECS, *record_tools.TOOL_SPECS)}
 _SPECS["compare_classifications"] = {"name": "compare_classifications", "parameters": (
     {"name": "left_id", "type": "integer", "required": True},
@@ -47,7 +48,7 @@ for _name, _spec in _SPECS.items():
         _spec["parameters"] = (*_spec["parameters"], {"name": "evidence_msg_uids", "type": "array", "required": False})
 _SPECS["propose_record"]["parameters"] = (*_SPECS["propose_record"]["parameters"],
     {"name": "observed_version", "type": "integer", "required": False})
-for _name in MATERIAL_TOOLS:
+for _name in MATERIAL_TOOLS - {_BOUNDARY}:
     _params = list(_SPECS[_name]["parameters"])
     for _param in ("offset", "limit"):
         if not any(p["name"] == _param for p in _params):
@@ -83,7 +84,26 @@ propose_reorganization 的 operations 是固定操作数组，不能用source_id
 999/1000只是格式占位，必须替换为本次完整inspect读到的实际编号和版本；field_resolutions字段名按对象实际字段，strategy=retain保留原值，strategy=value需另给value。未解决的差异应保留给人核对，不编造综合正文。
 拆分格式：{"op_id":"split1","type":"split","source":{"object_id":999,"expected_version":1},"source_action":"archive","primary_part":"part1","parts":[{"temp_id":"part1","object_type":"entity","fields":{"canonical_name":"第一部分","entity_type":"concept","summary":"已核对内容"},"source_refs":[{"msg_uid":"实际已展示UID","range":[0,3]}]},{"temp_id":"part2","object_type":"meme","fields":{"term":"第二部分","meaning":"已核对含义"},"source_refs":[]}]}。
 source_refs的range是原消息字符起止位置，必须有已核对原话，不能编造；不确定时保留候选供人工。questions可给最多12个字符串问法，空数组表示未试查，不代表检索有收益。
-""" + "\n" + json.dumps([{k: s[k] for k in ("name", "parameters")} for s in _SPECS.values()], ensure_ascii=False)
+"""
+
+
+def tool_guide(allowed):
+    """List the actual argument types once, with no other mode's write tools in a read-only session."""
+    lines = ["操作参数（? 表示可选，[] 表示数组）"]
+    for name, spec in _SPECS.items():
+        if name not in allowed:
+            continue
+        fields = [p["name"] + ("" if p.get("required") else "?") + ":" +
+                  ("[]" if p["type"] == "array" else p["type"]) for p in spec["parameters"]]
+        lines.append(name + " {" + ", ".join(fields) + "}")
+    return "\n".join(lines)
+
+
+CATALOG_GUIDE = """
+read_classifications、read_field_templates、read_records 查正式分类、模板和记录。目录支持 offset、limit 和按编号读取。
+对比两个本群有效正式分类先完整读定义，再用 compare_classifications。交集只说明共同归类，不能证明直接关系；样本不计已读。
+read_material {kind,id,field?,version?,offset?,limit?} 补齐过长材料。kind 用 object、classification 或 field_template。按 next_offset 与 version 接续，省略 field 自动选择下一未读字段。以服务器实际送达的 reading_progress 完整回执为准。
+"""
 
 
 def _dump(value):
@@ -150,7 +170,7 @@ def _source(item):
 def _preview(world, index, scope, item, *, guard=None):
     try:
         return _domain_preview(world, index, scope, item, guard=guard)
-    except (classes.ClassificationError, templates.TemplateError, records.RecordError) as exc:
+    except (classes.ClassificationError, templates.TemplateError, records.RecordError, relation_changes.RelationError) as exc:
         status = getattr(exc, "status", 400)
         if getattr(exc, "code", "") == "scope_denied":
             status = 403
@@ -162,6 +182,8 @@ def _preview(world, index, scope, item, *, guard=None):
 def _domain_preview(world, index, scope, item, *, guard=None):
     p, kind, action = item["payload"], item["kind"], item["action"]
     common = {"account_scope_id": scope.account_scope_id, "group_scope_id": scope.group_scope_id}
+    if kind == "relation":
+        return relation_changes.preview(world, scope, p)
     if kind == "reorganization":
         from . import task_reorganization
         return task_reorganization.revalidate(world, index, scope, p, recheck=guard)
@@ -206,6 +228,8 @@ class Workbench:
         self.task_id = str(task_id)
         self.guard = recheck
         self.reads = {}
+        # Deliberately separate from the full reading ledger. No boundary grants object access.
+        self.boundary_reads = {}
         self.defer_observation = bool(defer_observation)
         self.reading_identity = binding(world, scope)
         self.coverage = reading_coverage.CoverageLedger()
@@ -213,11 +237,19 @@ class Workbench:
         self.compared_heads = {}
 
     def _check(self):
-        if self.guard:
-            self.guard()
-        authorize(self.world, self.scope.account_scope_id, self.scope.group_scope_id)
-        if binding(self.world, self.scope) != self.reading_identity:
+        try:
+            if self.guard:
+                self.guard()
+            authorize(self.world, self.scope.account_scope_id, self.scope.group_scope_id)
+            identity = binding(self.world, self.scope)
+        except Problem:
+            self.boundary_reads.clear()
+            self.pending_readings.clear()
+            raise
+        if identity != self.reading_identity:
             self.reads.clear()
+            self.boundary_reads.clear()
+            self.pending_readings.clear()
             for key in self.coverage.entries:
                 self.coverage.invalidate(key)
             raise Problem("阅读任务的账号或群绑定已变化，请重新选择范围。", 403)
@@ -365,6 +397,33 @@ class Workbench:
             {"field": f, "start": 0, "end": material["fields"][f]["length"]} for f in context]
         return self._stage(result, [(material, segments)])
 
+    def _boundary_view(self, args):
+        if not self.defer_observation:
+            raise Problem("本任务未启用按交付核验的分类阅读。", 403)
+        cid = semantic_tools._id(args.get("class_id"), "分类编号")
+        try:
+            snap = _snapshot(self.world, self.scope, "classification", cid)
+            result = semantic_tools.classification_boundary(self.world, self.scope, args)
+            if (_snapshot(self.world, self.scope, "classification", cid) != snap
+                    or result["version"] != snap["version"]):
+                raise Problem("分类正在变化，请刷新后核对边界。", 409)
+        except classes.ClassificationError as exc:
+            raise Problem("请使用本群生效中的语义分类编号。") from exc
+        # The stable snapshot participates in replay even when an omitted decision changes.
+        result["snapshot"] = snap["digest"]
+        if len(_dump(result)) > 8500 or activity.public(result) != result:
+            raise Problem("本次无法完整显示边界和判断，请减少 ids 数量或请管理员核对。")
+        return result, snap
+
+    def _accept_boundary(self, pending):
+        current, snap = self._boundary_view(pending["boundary_args"])
+        if snap != pending["boundary"] or current != {
+                k: v for k, v in pending["outcome"].items() if k != "reading_receipt"}:
+            raise Problem("分类或旧判断依据已变化，请重新核对。", 409)
+        old, delivered = self.boundary_reads.get(snap["id"], (None, set()))
+        selected = {row["object_id"] for row in current["items"]}
+        self.boundary_reads[snap["id"]] = (snap, selected | delivered if old == snap else selected)
+
     def accept_observation(self, observation):
         """Only exact server-staged observations can confer reading authority."""
         self._check()
@@ -380,6 +439,10 @@ class Workbench:
             receipt = value.get("reading_receipt")
             pending = self.pending_readings.get(receipt) if isinstance(receipt, str) else None
             if pending is not None and _json_value(value) == pending["outcome"] and activity.public(value) == value:
+                if "boundary" in pending:
+                    if _dump(value) != _dump(pending["outcome"]):
+                        raise Problem("边界回执与实际发送内容不一致，请重新核对。", 409)
+                    self._accept_boundary(pending)
                 checked = []
                 for old in pending["materials"]:
                     snap = old["snapshot"]
@@ -422,6 +485,8 @@ class Workbench:
         pending = self.pending_readings.get(receipt) if isinstance(receipt, str) else None
         if pending is None or _json_value(outcome) != pending["outcome"]:
             raise Problem("只能投影本次等待交付的准确阅读观察。")
+        if "boundary" in pending:
+            return []
         projected = Workbench(self.world, self.index, self.scope, allowed_uids=self.allowed_uids,
                               task_id=self.task_id, defer_observation=True)
         projected.reads = copy.deepcopy(self.reads)
@@ -570,6 +635,16 @@ class Workbench:
             raise Problem("读取参数必须是对象。")
         if tool == "compare_classifications":
             return self._compare_classifications(args)
+        if tool == _BOUNDARY:
+            view, snap = self._boundary_view(args)
+            self._check()
+            result = self._stage(view, [])
+            self.pending_readings[result["reading_receipt"]].update(boundary=snap, boundary_args=copy.deepcopy(args))
+            return result
+        if tool == "read_neighborhood":
+            return semantic_tools.neighborhood(self.world, self.scope, args)
+        if tool == "read_classification_queue":
+            return semantic_tools.review_queue(self.world, self.scope, args)
         args = dict(args)
         offset = _id(args.pop("offset", 0), "目录偏移", zero=True)
         limit = _id(args.pop("limit", 10), "目录条数")
@@ -636,6 +711,8 @@ class Workbench:
         args = copy.deepcopy(args)
         allowed = {v["name"] for v in _SPECS[tool]["parameters"]} if tool in _SPECS else {
             "title", "rationale", "operations", "questions", "evidence_msg_uids"}
+        if tool in semantic_tools.FIELDS:
+            allowed = semantic_tools.FIELDS[tool] | {"rationale", "evidence_msg_uids"}
         if tool == "propose_record":
             allowed.add("observed_version")
         if set(args) - allowed:
@@ -644,17 +721,29 @@ class Workbench:
             raise Problem("定义必须是结构化对象。")
         reason = args.get("rationale")
         if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 2000:
+            if tool in semantic_tools.WRITE:
+                raise semantic_tools.FormatIssue("缺少有效的顶层 rationale 文本，请与其他字段一并提交完整建议。")
             raise Problem("请给出本次建议的理由（1–2000字）。")
         raw = args.get("evidence_msg_uids", [])
         if not isinstance(raw, list) or len(raw) > 32 or any(not isinstance(v, str) or v not in self.allowed_uids for v in raw):
             raise Problem("只能引用本任务已核对的原话，单稿最多32条。", 403)
         evidence = [_message(self.world, self.scope.group_scope_id, uid) for uid in dict.fromkeys(raw)]
         observed = []
+        boundary, selected = None, None
+        if tool == "propose_semantic_classification" and args.get("target_class_id") is not None:
+            cid = _id(args["target_class_id"], "分类编号")
+            entry = self.boundary_reads.get(cid)
+            if entry and entry[0] != self.reads.get(("classification", cid)):
+                boundary, selected = entry
 
         def seen(kind, ident, version=None):
             ident = _id(ident, "目标")
             old = self.reads.get((kind, ident))
+            if kind == "classification" and boundary and ident == boundary["id"]:
+                old = boundary
             if old is None or (version is not None and old["version"] != _id(version, "已读版本")):
+                if tool == "propose_semantic_classification" and kind == "classification":
+                    raise Problem("请用 read_classification_boundary 核对分类边界和要修订的旧判断，再按返回的版本提交。")
                 raise Problem("请先完整读取目标及其准确版本。")
             if _snapshot(self.world, self.scope, kind, ident) != old:
                 raise Problem("目标在读取后已变化，请重新读取。", 409)
@@ -662,7 +751,18 @@ class Workbench:
                 observed.append(old)
             return old["version"]
 
-        if tool in ("propose_classification", "propose_field_template"):
+        changed = None
+        if tool == "propose_semantic_classification":
+            kind, action = "classification", "publish"
+            p, changed = semantic_tools.semantic_class(self.world, self.scope, args, seen, boundary_ids=selected)
+        elif tool == "propose_class_connection":
+            kind, action = "classification", "publish"
+            p = semantic_tools.class_connection(self.world, self.scope, args, seen)
+        elif tool == "propose_relation":
+            kind = "relation"
+            p = semantic_tools.relation(self.world, self.scope, args, seen, evidence)
+            action = {"add":"create_relation", "edit":"revise_relation", "remove":"remove_relation"}[p["mode"]]
+        elif tool in ("propose_classification", "propose_field_template"):
             is_class = tool == "propose_classification"
             kind, action = ("classification" if is_class else "field_template"), "publish"
             key = "target_class_id" if is_class else "template_id"
@@ -725,19 +825,41 @@ class Workbench:
                 {k: v for k, v in args.items() if k != "evidence_msg_uids"},
                 observed_versions=versions, allowed_source_uids=self.allowed_uids, recheck=self.guard)
             observed = [self.reads[("object", ident)] for ident in versions]
+        if kind == "classification" and tool not in semantic_tools.WRITE and action in ("publish", "merge", "split"):
+            semantic_tools.protect_metadata(self.world, self.scope, p)
         item = {"schema_version": VERSION, "kind": kind, "action": action,
             "account": self.scope.account_scope_id, "group": self.scope.group_scope_id,
             "binding": binding(self.world, self.scope), "task_id": self.task_id,
             "payload": p, "rationale": reason.strip(), "evidence": evidence,
             "observed": observed, "title": str(args.get("title") or (args.get("definition") or {}).get("name") or TOOLS[tool])[:200]}
+        if changed:
+            decisions = p["definition"]["semantic"]["decisions"]
+            item["semantic"] = dict(changed=changed, decisions=[
+                {k: d[k] for k in ("object_id", "version", "verdict")} for d in decisions if d["object_id"] in changed])
+            item["title"] = p["definition"]["name"]
+        elif tool == "propose_class_connection":
+            item["class_connection"] = {"class_id":args["class_id"], "target_class_id":args["target_class_id"],
+                                        "mode":args["mode"]}
+            item["title"] = p["definition"]["name"] + (" · 关联分类" if args["mode"] == "set" else " · 解除分类联系")
+        elif kind == "relation":
+            item["title"] = semantic_tools.describe_relation(
+                _preview(self.world, self.index, self.scope, item, guard=self.guard))
         item["id"] = _digest(item)[:32]
         if kind == "field_template" and len(evidence) > 8:
             raise Problem("模板工作稿最多8条不同的原话依据，请选择后重新准备。")
         # prepare() already computed a full reorganization preview and checked the
         # binding again after trial. Human preview, restore and save still rerun it.
-        preview = p["preview"] if kind == "reorganization" else _preview(
-            self.world, self.index, self.scope, item, guard=self.guard)
+        if kind == "reorganization":
+            preview = p["preview"]
+        elif kind == "relation":
+            preview = {"summary": item["title"]}
+        else:
+            preview = _preview(self.world, self.index, self.scope, item, guard=self.guard)
         item["summary"] = str(preview.get("summary") or "已准备建议，尚未送审或应用。")[:600]
+        if changed:
+            counts = [sum(d["verdict"] == key for d in item["semantic"]["decisions"])
+                      for key in ("include", "exclude", "defer")]
+            item["summary"] = "本次纳入 {} 条，排除 {} 条，待核对 {} 条。尚未送审。".format(*counts)
         item["state_digest"] = _digest(item)
         _validate(self.world, self.scope, item)
         self._check()
@@ -751,12 +873,16 @@ class Workbench:
 
 
 def public_item(item):
-    return {k: copy.deepcopy(item[k]) for k in ("id", "kind", "action", "title", "rationale", "summary")} | {
+    keys = ("id", "kind", "action", "title", "rationale", "summary", "semantic", "class_connection")
+    return {k: copy.deepcopy(item[k]) for k in keys if k in item} | {
         "status": "draft", "evidence_count": len(item["evidence"]),
         "review_required": item["kind"] == "classification" and item["action"] != "retire"}
 
 
 def _fingerprint(item, preview):
+    if item["kind"] == "relation":
+        # Other drafts are advisory. The domain fingerprint covers both endpoints and evidence.
+        preview = {k: v for k, v in preview.items() if k != "impact"}
     return _digest([item["state_digest"], _stable(preview)])
 
 
@@ -821,6 +947,11 @@ def submit_item(world, index, scope, item, *, run_id, actor_id="", review=None, 
         result = task_reorganization.save_candidate(world, index, scope, p,
             task_ref=item["task_id"] + ":" + item["id"], task_id=item["task_id"], actor_id=actor_id,
             confirm_preview=confirm_handoff)
+    elif kind == "relation":
+        try:
+            result = relation_changes.submit(world, scope, p, fingerprint=preview["fingerprint"], run_id=run_id)
+        except relation_changes.RelationError as exc:
+            raise Problem(activity.safe_text(str(exc)), exc.status) from None
     elif kind == "record":
         result = getattr(records, "submit_" + action)(world, scope, **common, **p, **write,
             evidence_msg_uids=[e["uid"] for e in item["evidence"]])
