@@ -15,7 +15,7 @@ from ..context.grounding import CHAPTER_RE, L0Input, parse_chapter_order, read_t
 from ..context.timeline import window
 from ..context.router import route
 from ..core import events
-from ..core.logging import credentials, public_text
+from ..core.logging import credentials, public_text, redact_contacts
 from ..llm.providers import OpenAICompatClient
 from ..pipeline.gate import detect_mention
 from ..pipeline.trials import measured_trial as _lab_call
@@ -100,6 +100,58 @@ def overview(world, scope):
         ORDER BY count(*) DESC, w.object_id LIMIT 3""", (*ids, *ids))]
     return dict(messages=total, last=last, knowledge=sum(counts.values()), counts=counts,
                 activity=activity, suggestions=suggestions)
+
+
+def _home(world, scope, cfg):
+    """A small read-only projection for the selected group, never a global inbox snapshot."""
+    room, account = scope.group_scope_id, scope.account_scope_id
+    secrets = credentials(cfg)
+
+    def label(raw, size):
+        text = " ".join(redact_contacts(public_text(raw, secrets)).split())
+        return text[:size] + ("…" if len(text) > size else "")
+
+    owner = world.execute("SELECT subject_wxid FROM accounts WHERE scope_id=?", (account,)).fetchone()[0]
+    now = int(time.time() * 1000)
+    midnight = (now + 28800000) // 86400000 * 86400000 - 28800000
+    messages, speakers = world.execute("""
+        SELECT count(*), count(DISTINCT CASE WHEN sender_wxid<>? THEN nullif(sender_wxid, '') END)
+        FROM messages WHERE group_scope_id=? AND ts_ms BETWEEN ? AND ?
+    """, (owner, room, midnight, now)).fetchone()
+    latest = [
+        dict(at=at, sender=label(name, 32) or "未记录昵称", own=bool(owner and sender == owner),
+             text=label(message_view(body).text, 100) or "〔非文字消息〕")
+        for at, name, sender, body in world.execute("""
+            SELECT ts_ms, sender_name, sender_wxid, content FROM messages
+            WHERE group_scope_id=? ORDER BY ts_ms DESC, rowid DESC LIMIT 5
+        """, (room,))
+    ]
+    # Only expose counts. A target or explicit group must establish scope.
+    # A shared target or an unrelated job cannot grant visibility to the proposal.
+    pending = world.execute("""
+        WITH items AS (
+          SELECT o.scope_id AS target, r.scope_id AS origin, p.target_object_id,
+                 CASE WHEN json_valid(p.payload_json) THEN p.payload_json ELSE '{}' END AS body
+          FROM proposals p
+          LEFT JOIN objects o ON o.id=p.target_object_id
+          LEFT JOIN curator_runs r ON r.run_id=p.run_id
+          WHERE p.review_status IN ('pending','conflict')
+        )
+        SELECT count(*) FROM items
+        WHERE (target_object_id IS NULL OR target=:room)
+          AND (origin IS NULL OR origin=:room)
+          AND coalesce(target, json_extract(body,'$.group_scope_id'), json_extract(body,'$.scope_id'))=:room
+          AND coalesce(json_extract(body,'$.account_scope_id'),:account)=:account
+          AND coalesce(json_extract(body,'$.group_scope_id'),:room)=:room
+          AND coalesce(json_extract(body,'$.scope_id'),:room)=:room
+    """, dict(account=account, room=room)).fetchone()[0]
+    try:
+        recent = Journal(db_path(cfg, "paths.world_db")).history_page(binding(world, scope), limit=1)["runs"]
+        task = (dict(id=recent[0]["id"], title=label(recent[0]["task"], 72),
+                     status=recent[0]["status"]) if recent else None)
+    except (Problem, OSError, sqlite3.Error, ValueError):
+        task = None
+    return dict(today=messages, speakers=speakers, pending=pending, latest=latest, task=task)
 
 
 def _trace_header(row):
@@ -570,7 +622,10 @@ def dispatch(cfg, action: str, payload: dict[str, Any]):
         if action == "prefill":
             return _prefill(world, scope, payload)
         if action == "overview":
-            return {**overview(world, scope), **records(world, scope)}
+            result = {**overview(world, scope), **records(world, scope)}
+            if payload.get("include_home") is True:
+                result["home"] = _home(world, scope, cfg)
+            return result
         if action == "records":
             page = payload.get("page", 1)
             if type(page) is not int or not 1 <= page <= 1000000:

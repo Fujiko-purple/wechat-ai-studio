@@ -1,6 +1,6 @@
 /* Manual governance, responsive task list and one adjacent evidence panel. */
 #content:has(#govern){margin-block:var(--page-gap);max-width:1720px}
-.gov{display:grid;grid-template-columns:clamp(202px,19%,250px) minmax(0,1fr);min-height:590px;height:calc(100dvh - var(--header-height) - 2 * var(--page-gap));background:white;border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:var(--lift)}
+.gov{display:grid;grid-template-columns:clamp(202px,19%,250px) minmax(0,1fr);min-height:590px;height:calc(100dvh - var(--header-height) - var(--kb-bar,0px) - 2 * var(--page-gap));background:white;border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:var(--lift)}
 .gov :is(h2,h3,h4,p),#gov-dialog :is(h2,h3,p){margin:0}
 .gov :is(h2,h3,h4,p,span,b,small,dd),#gov-dialog :is(p,strong,span,dd){overflow-wrap:anywhere}
 .gov button,#gov-dialog button{text-align:left}

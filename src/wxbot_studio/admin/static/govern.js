@@ -762,14 +762,21 @@
       });
   }
 
-  function cards(type, list) {
+  function cards(type, list, reviewState="") {
     if (!list?.length) return "";
     const classification = type==="classes";
-    return `<div class="gov-cards"><h3>${classification?"分类草案":"知识草案"} <small>${num(list.length)} 条</small></h3>
+    const change = draft => {
+      const after=draft.after || {};
+      const summary=after.summary || after.meaning || after.overview || draft.reason;
+      return typeof summary==="string" ? esc(summary) : "";
+    };
+    return `<div class="gov-cards"><header><h3>${classification?"分类草案":"知识草案"} <small>${num(list.length)} 条</small></h3>${reviewState}</header>
       ${list.map((d,i)=>`<button class="gov-card" type="button" data-type="${type}" data-index="${i}" aria-pressed="false">
           <span class="badge">${classification?"试分":esc(actions[d.action])}</span>
           <div><b>${esc(classification?d.name:d.title)}</b>
+          ${classification?"":`<span class="gov-change">${change(d)}</span>`}
           <small>${classification && d.view ? "匹配 "+num(d.matches)+" 条知识" :d.action==="archive_object"?"版本 "+num(d.base_version):num(d.evidence?.length)+" 条依据"} · ${classification?"预览视图":d.proposal_id?"提案 #"+num(d.proposal_id):trialLabel(d)}</small></div>
+          ${classification?"":`<span class="gov-card-link">${d.proposal_id?"查看详情":d.evidence?.length?"核对原话":"核对详情"}</span>`}
           ${icon("next")}</button>`).join("")}</div>`;
   }
   // Keep open activities and the reader's scroll position intact across polls.
@@ -1233,8 +1240,11 @@
     const name = r.archive_ids ? "归档知识" : r.probe_topics ? "分类试问" : r.sequence ? "核对目录缺项" : r.discover ? "按内容试分" : r.audit_view ? "分类抽查" : day ? "成员近况" : r.source_refs?.length ? "核对来源" : r.compare_ids?.length ? "知识比对" : r.recover ? "断点恢复" : r.parent ? "跟进任务" : "整理任务";
     $("result").hidden = false;
     conversation?.render(r);
-    $("name").textContent = name;
-    update("request",`${esc(r.task)}<small>${esc(parts.filter(Boolean).join(" · "))}</small>`);
+    const heading = String(r.task || "").trim().split(/\n|(?<=[。！？])/u)[0];
+    $("name").textContent = heading || name;
+    $("name").title = heading ? name+" · "+heading : name;
+    if (conversation) $("metadata").textContent=[date(r.created_at),group.name,...parts].filter(Boolean).join(" · ");
+    update("request",esc(r.task));
     update("outcome",`<h3>${day?"单日试算":r.archive_ids?local?"本机申请":"管家评估":local?"本地体检":"知识管家"}</h3>${status(r)}<small>${esc(date(r.created_at))}</small>${r.account_rule?`<small>${esc(r.account_rule.title)} · v${num(r.account_rule.revision)}</small>`:""}`);
     update("meter",`${r.mode==="catalog" && r.catalog_source_paging===true?catalogReadingMeter(r):r.source_refs?.length?`<span>核对进度 <b>${num(r.processed_parts)} / ${num(r.selected_parts)}</b> 段</span>`:r.mode==="catalog"?`<span>可见知识 <b>${num(r.knowledge)}</b> 条</span>`:`<span>范围内 <b>${num(r.total)}</b> 条</span>
        <span>选中 <b>${num(r.selected)}</b> 条</span><span>${local?"本地盘点":"完整检查"} <b>${num(r.processed)}</b> 条</span>${count}${batches}
@@ -1249,19 +1259,20 @@
     if ($("execution-summary")) {
       const steps=r.events?.length || r.steps?.length || 0;
       const tools=r.events?.filter(e=>e.kind==="tool").length || 0;
-      $("execution-summary").textContent=[num(steps)+" 步",tools && num(tools)+" 次工具"].filter(Boolean).join(" · ");
+      $("execution-summary").textContent=tools?num(tools)+" 次工具调用":num(steps)+" 步";
     }
     const unsupported = r.test_target && !live && (r.findings || []).some(f=>f.experiment?.status==="unavailable");
     const summary = live ? latest?.label || "正在准备本次任务…" : r.summary || "没有保存任务摘要";
     const submitted=r.drafts.filter(d=>Number.isSafeInteger(d.proposal_id) && d.proposal_id>0);
     const sent=submitted.length;
-    const reviewLink=sent===1?`<a class="text-link" href="/inbox/${submitted[0].proposal_id}" target="_blank" rel="noopener">查看提案 #${submitted[0].proposal_id} ${icon("arrow")}</a>`:"";
+    const reviewLink=sent===1?`<a class="text-link" href="/inbox/${submitted[0].proposal_id}" target="_blank" rel="noopener">查看提案 #${submitted[0].proposal_id} ${icon("arrow")}</a>`
+      :sent?`<a class="text-link" href="/inbox">查看审核进度 ${icon("arrow")}</a>`:"";
     const reviewState=!live && r.drafts.length
-      ? `<div class="gov-review-state">本次生成 ${num(r.drafts.length)} 份草案 · ${sent?"已送审 "+num(sent)+" 份":"尚未送审"} ${reviewLink || (sent?"· 在各草案中查看提案":"")}</div>`:"";
+      ? `<div class="gov-review-state">${sent?"已送审 "+num(sent)+" 份":"尚未送审"} ${reviewLink}</div>`:"";
     const headline=topicSummary(r) || (r.status==="completed" && conversation
       ? conversation.summary(summary)
       : `<p class="${live?"gov-working":r.status==="failed"?"gov-failure":""}">${esc(summary)}</p>`);
-    update("conclusion",`${reviewState}${headline}
+    update("conclusion",`${headline}
       ${r.sequence?`<p class="gov-tip${r.source_stale?" caution":""}">${r.source_stale?"原帖或相邻目录发生了变化，需重新对齐。":"仅核对选中原帖与相邻两段。作者和版本需人工确认，不记入增量。"}</p>`:""}
       ${r.source_refs?.length?`<p class="gov-tip${r.source_stale?" caution":""}">${r.source_stale?"引用、目标或所选背景已变化，请重新查找。":"本次仅核对 "+num(r.source_refs.length)+" 条所选消息片段，未检查整天消息。"} </p>`:""}
       ${r.samples_stale?'<p class="gov-tip caution">指定样本已变化，请重新选择并预览。当前任务不能用于生成新版视图。</p>':samplesSummary(r.operator_samples)}
@@ -1279,7 +1290,7 @@
       ${r.discover && r.status==="completed"?`<a class="text-link" href="${esc(resultPath)}&amp;compare=1">逐条核对分组 ${icon("arrow")}</a>`:""}
       <a class="text-link" href="${esc(resultPath)}">在知识库查看本次主题 ${icon("arrow")}</a>
       <small>${r.discover?"只展示两次判断共同支持的归属。":""}查看草案不会发布。</small></div>` : "";
-    update("outputs",`${memberDay.result(r)}${cards("drafts",r.drafts)}${topics}${pendingTopics(r,resultPath)}${cards("classes",r.classes)}
+    update("outputs",`${memberDay.result(r)}${cards("drafts",r.drafts,reviewState)}${topics}${pendingTopics(r,resultPath)}${cards("classes",r.classes)}
       ${discarded(r.discarded)}
       ${findings(r)}`);
     outcomes?.render(r);
@@ -1574,6 +1585,8 @@
         else alert("请从知识条目重新进入归档。");
       } else if (params.has("compare") && !modified && !reference) {
         loadComparison(params);
+      } else if (params.get("intent")==="classes" && !modified && !reference) {
+        prepareClassCheck(params);
       } else if (params.get("intent")==="source" && reference?.id && !modified) {
         sources.open(reference.id,options.models.some(m=>m.id!=="local"),group.name);
       } else if (params.get("intent")==="probe" && !modified) {
@@ -1584,6 +1597,35 @@
     }
   }
 
+  async function prepareClassCheck(params) {
+    // Resolve titles only in the authorized scope. Never copy URL text into the task.
+    const ids=["left","right"].map(k=>Number(params.get(k)));
+    if (Number(params.get("account"))!==group.account || Number(params.get("room"))!==group.room ||
+        !ids.every(id=>Number.isSafeInteger(id)&&id>0) || ids[0]===ids[1])
+      return alert("请从本群知识库重新选择两个正式分类。");
+    const ticket=stamp;
+    const current=()=>ticket===stamp && !modified && !reference && !job && !$("task").value;
+    try {
+      const catalog=await AdminUI.api("/api/views/classification_catalog",{method:"POST",json:scope()});
+      if(!current())return;
+      const pair=ids.map(id=>catalog.classes.find(c=>c.class_id===id && c.status==="active"));
+      if(!pair.every(Boolean))return alert("分类已停用或不在本群，请重新选择。");
+      const model=$("model").value!=="local";
+      $("probe").checked=$("semantic").checked=$("contrast").checked=false;
+      if($("catalog-sources"))$("catalog-sources").checked=false;
+      const titles=pair.map(c=>"「"+c.definition.name+"」").join(" 与 ");
+      $("composer-title").hidden=false;
+      $("composer-title").textContent="核对分类 · "+titles;
+      $("task").value="请先读取正式分类 #"+ids[0]+" 和 #"+ids[1]+"，再对比共同条目和各自独有的条目。举例说明哪些归类合理、哪些可能放错了。只给建议，证据不足的请标出。";
+      range("catalog");
+      modified=true;
+      hint();
+      $("task").focus();
+      if(!model)alert("已准备核对说明。调用分类工具需要配置管家模型。");
+    } catch {
+      if(current())alert("无法核对当前分类，请回知识库重选。");
+    }
+  }
   function chooseProbe() {
     $("task").value = examples.probe;
     const model = options.models.find(m=>m.id !== "local");

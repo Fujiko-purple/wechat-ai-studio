@@ -3,12 +3,14 @@
 {% block title %}知识视图 · 示例助手 Studio{% endblock %}
 {% block styles %}<link rel="stylesheet" href="/static/views.css?v={{ asset_version|default('2') }}">
 <link rel="stylesheet" href="/static/suggestions.css?v={{ asset_version }}">
-<link rel="stylesheet" href="/static/classifications.css?v={{ asset_version|default('2') }}">{% endblock %}
+<link rel="stylesheet" href="/static/classifications.css?v={{ asset_version|default('2') }}">
+<link rel="stylesheet" href="/static/knowledge-library.css?v={{ asset_version }}">{% endblock %}
 {% block scripts %}<script src="/static/knowledge-watch.js?v={{ asset_version }}" defer></script>
 <script src="/static/view-checks.js?v={{ asset_version }}" defer></script>
 <script src="/static/topic-run.js?v={{ asset_version }}" defer></script>
 <script src="/static/topic-flow.js?v={{ asset_version }}" defer></script>
 <script src="/static/suggestions.js?v={{ asset_version }}" defer></script>
+<script src="/static/knowledge-library.js?v={{ asset_version }}" defer></script>
 <script src="/static/views.js?v={{ asset_version|default('2') }}" defer></script>
 <script src="/static/classifications.js?v={{ asset_version|default('2') }}" defer></script>{% endblock %}
 {% block content %}
@@ -54,7 +56,15 @@
   </defs>
 </svg>
 <div id="views">
+  <section id="lib-top" hidden aria-label="知识分类和视图">
+    <div id="lib-shortcuts"></div>
+    <label class="lib-picker" hidden>全部分组 {{ icon('down') }}<select id="lib-topics" aria-label="选择分类或视图"></select></label>
+  </section>
   <div class="v-heading">
+    <form id="lib-search" hidden role="search" autocomplete="off">
+      {{ icon('search') }}<input type="search" id="lib-q" placeholder="搜索知识名称或内容" aria-label="搜索知识名称或内容" maxlength="200">
+      <button type="submit" class="text-link">查找</button>
+    </form>
     <div class="v-pick">
       <label for="v-key" title="切换知识视图（含已停用）">{{ icon('layers') }}
         <span id="v-current">知识视图</span><span class="v-all">切换视图</span> {{ icon('down') }}
@@ -71,6 +81,7 @@
       <details id="v-more">
         <summary class="btn">更多 {{ icon('down') }}</summary>
         <div class="v-command-list">
+          <a id="lib-create" hidden>{{ icon('layers') }} 新建视图</a>
           <p id="v-description"></p>
           <button type="button" id="v-audit" hidden>{{ icon('lab') }} 抽查分类</button>
           <button type="button" id="v-log" hidden>{{ icon('clock') }} 历史版本</button>
@@ -84,6 +95,14 @@
   </div>
   <p id="v-success" role="status" hidden></p>
   <div id="v-alert" class="callout callout-error" role="alert" hidden></div>
+  <section id="lib-panel" hidden>
+    <div id="lib-context"></div>
+    <div id="lib-list"></div>
+  </section>
+  <dialog id="lib-sheet" aria-labelledby="lib-name">
+    <header><h2 id="lib-name"></h2><button type="button" class="quiet" id="lib-close" aria-label="关闭知识详情">{{ icon('close') }}</button></header>
+    <div id="lib-body"></div><footer id="lib-footer"></footer>
+  </dialog>
   <section id="v-ideas" hidden aria-label="管家试分"></section>
   <dialog id="sg-dialog" aria-labelledby="sg-title">
     <h2 id="sg-title"></h2>

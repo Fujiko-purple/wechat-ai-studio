@@ -19,7 +19,8 @@
   const types = {context:"layers",model:"spark",tool:"trace",checkpoint:"check",finish:"check",notice:"help"};
   const toolIcons = new Map([
     ["read_material","book"],["read_sources","records"],["reading_status","activity"],
-    ["read_classifications","layers"],["read_field_templates","file"],["read_records","stack"],
+    ["read_classifications","layers"],["compare_classifications","lineage"],
+    ["read_field_templates","file"],["read_records","stack"],
     ["search","search"],["compare_topics","lineage"],["test_view","lab"],["topic_material","stack"],
   ]);
   const live = run => ["queued","running"].includes(run.status);

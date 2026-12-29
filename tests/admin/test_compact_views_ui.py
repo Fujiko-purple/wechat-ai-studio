@@ -204,7 +204,8 @@ class CompactViews(unittest.TestCase):
         page = ctx.new_page()
         page.set_default_timeout(5000)
         page.on("pageerror", lambda err: errors.append(str(err)))
-        page.goto(URL + "?account=2&room=7")
+        # Exercise an explicit saved layout. The landing page now uses the combined library.
+        page.goto(URL + "?account=2&room=7&view=all")
         page.locator(".v-table tbody tr").first.wait_for()
         if width < 700:
             self.assertTrue(page.locator("#mobile-group").is_visible())
@@ -217,7 +218,8 @@ class CompactViews(unittest.TestCase):
             self.assertEqual(links.nth(i).get_attribute("href"), f"/wiki/{i+1}")
         self.assertFalse(page.locator(".v-reason").count())
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
-        self.assertLess(page.locator(".v-table").bounding_box()["y"], 265 if width < 700 else 205)
+        self.assertLess(page.locator(".v-table").bounding_box()["y"] -
+                        page.locator(".knowledge-tabs").bounding_box()["height"], 265 if width < 700 else 205)
         self.assertIn("room=7", page.locator("#v-map").get_attribute("href"))
         hold = True
         with page.expect_request("**/api/views/read"):

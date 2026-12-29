@@ -587,6 +587,7 @@ def investigate(
         allowed.update(task_workbench.READ_TOOLS)
         if not reading_enabled:
             allowed.discard("read_material")
+            allowed.discard("compare_classifications")
         if not catalogue or spec.get("catalog_sources"):
             allowed.update(task_workbench.WRITE_TOOLS)
     source_reader = None
@@ -674,7 +675,7 @@ def investigate(
         observation = driver.remember(action, outcome, label, automatic=automatic)
         if (not reading_enabled or observation is None or not isinstance(observation, dict)
                 or "refused" in observation or action["tool"] not in
-                ("inspect", "inspect_many", "read_sources", *task_workbench.READ_TOOLS)):
+                ("inspect", "inspect_many", "read_sources", *task_workbench.MATERIAL_TOOLS)):
             return
         key = digest([action["tool"], action["arguments"], operation_digest(outcome)])
         pending_observations[len(driver.turns) - 1] = (copy.deepcopy(action), observation, key)
@@ -700,7 +701,7 @@ def investigate(
 
     def accept_reading(action, observation):
         acknowledgement = {}
-        if action["tool"] in ("inspect", "inspect_many", *task_workbench.READ_TOOLS):
+        if action["tool"] in ("inspect", "inspect_many", *task_workbench.MATERIAL_TOOLS):
             ack = workbench.accept_observation(observation)
             prior["reading_progress"] = ack["reading_progress"]
             prior["_reading_state"] = workbench.export_reading_state()
@@ -1663,6 +1664,9 @@ def investigate(
         }
 
     def describe(tool, args, result):
+        if tool == "compare_classifications":
+            return (f"共同 {result['shared']['count']} 条 · 仅「{result['left']['name']}」"
+                    f"{result['left_only']['count']} 条 · 仅「{result['right']['name']}」{result['right_only']['count']} 条")
         if tool in task_workbench.WRITE_TOOLS:
             return f"{result.get('title') or TOOLS[tool]} · 已准备工作稿，等待人工核对"
         if tool in ("read_classifications", "read_field_templates", "read_records"):
@@ -1951,6 +1955,8 @@ def investigate(
                 driver.finish_only = True
                 trace.note("notice", "保留收尾用量", "已暂停新增查阅，下一步只整理已确认的依据和缺口。")
             action, parse_code, intent = driver.call("整理已核对材料" if driver.finish_only else "规划下一步")
+            if workbench is not None:
+                workbench.verify_comparisons()
         if (
             focus
             and action
@@ -2002,6 +2008,9 @@ def investigate(
         label = TOOLS.get(tool, "校验工具请求")
         if tool == _PROGRAM_TOOL:
             trace_args = _program_trace_arguments(args, program_materials if program_enabled else None, analysis)
+        elif tool == "compare_classifications":
+            trace_args = {k: v for k, v in args.items()
+                          if k in ("left_id", "right_id") and type(v) is int and 0 < v < 2**53}
         elif tool == _TIMED_TOOL:
             trace_args = _timed_trace_arguments(args)
             if trace_args.get("invalid_request") is True:

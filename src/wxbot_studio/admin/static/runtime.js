@@ -7,7 +7,8 @@
   const clock=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai",dateStyle:"short",timeStyle:"medium",hour12:false});
   const detail=StudioConsole.dialog($("#log-detail"));
   const flow=r=>r.run||r.trace||r.operation||"";
-  let only="",selectedRow,knownScopes,unfilteredPoint;
+  let only="",selectedRow,knownScopes,unfilteredPoint,around;
+  const flowKey=r=>JSON.stringify([groupKey(r),r.run?"run":r.trace?"trace":"operation",flow(r)]);
   const groups=new Map(),accounts=new Map(),cache=new Map();
   let live=true,follow=true,stream,retry,watch,filterTimer,exclude=0,unread=0,leaving=false,loading=false;
   let level="all",term="",pattern,meta,rows=[],shown=[],lastAt=0,cursor="",startClock=0;
@@ -20,12 +21,15 @@
     const stats=Object.entries(r.metrics).map(([k,v])=>k+" "+v).join("  ");
     return [r.at,"["+r.level+"]",r.source,groupName(r),r.message,stats,flow(r)].filter(Boolean).join(" ");
   }
-  function matches(r) {
-    if (r.seq<=exclude || only && only!==flow(r) || source.value&&r.source!==source.value ||
-        scope.value&&scope.value!==groupKey(r) ||
-        level==="issues"&&r.level==="INFO" || level==="errors"&&r.level!=="ERROR") return false;
+  function inScope(r) {
+    if (r.seq<=exclude || only && only!==flowKey(r) || source.value&&r.source!==source.value ||
+        scope.value&&scope.value!==groupKey(r)) return false;
     return !term || (line(r)+" "+groupKey(r)).toLowerCase().includes(term);
   }
+  function matches(r) {
+    return (level==="all" || (level==="issues" ? r.level!=="INFO" : r.level==="ERROR")) && inScope(r);
+  }
+  const narrowed=()=>Boolean(only||source.value||scope.value||term||level!=="all");
   function mark(value) {
     const text=String(value);
     if (!pattern) return esc(text);
@@ -40,16 +44,32 @@
     detail.show(r.source+" · "+r.level+"  #"+r.seq,
       `<h3>${esc(r.message)}</h3><dl class="log-info">${fields.filter(([,v])=>v).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`,
       `<button id="copy-current" class="btn">复制此行</button>
+       ${narrowed()?'<button id="show-around" class="btn">查看前后日志</button>':""}
        ${dest?`<a class="btn" href="${esc(dest[0])}" target="_blank" rel="noopener">${dest[1]} ${icon("external")}</a>`:""}
        ${flow(r)?'<button class="btn-primary" id="filter-current">只看这次过程</button>':""}`);
   }
   detail.footer.addEventListener("click",e=>{
     const r=selectedRow;
     if(e.target.closest("#copy-current")) {detail.element.close(); copy(line(r));}
+    if(e.target.closest("#show-around")) {
+      detail.element.close();
+      if(!cache.has(r.seq)) {toast("该行已移出缓冲，请重新筛选。");return;}
+      around={level,only,source:source.value,scope:scope.value,term:input.value,seq:r.seq,follow,point:readingPoint(),unfilteredPoint};
+      setFollow(false);
+      leaveFlow();source.value=input.value="";level="all";
+      filters(true);
+      const row=box.querySelector('[data-seq="'+r.seq+'"]');
+      if(row) {
+        row.classList.add("log-located");
+        box.scrollTop+=row.getBoundingClientRect().top-box.getBoundingClientRect().top-box.clientHeight/2;
+      }
+      $("#surrounding span").textContent="已定位 "+r.at.slice(11)+" · "+r.source;
+      $("#surrounding").hidden=false;
+    }
     if(e.target.closest("#filter-current")) {
       detail.element.close();
-      only=flow(r);
-      $("#only-flow span").textContent=(r.run?"管家任务":r.trace?"群回复":"本次操作")+" · "+only;
+      only=flowKey(r);
+      $("#only-flow span").textContent=(r.run?"管家任务":r.trace?"群回复":"本次操作")+" · "+flow(r);
       $("#only-flow").hidden=false;
       source.value=scope.value=input.value="";
       level="all";filters();
@@ -57,6 +77,23 @@
   });
   function leaveFlow() {only=""; $("#only-flow").hidden=true;}
   $("#end-flow").onclick=()=>{leaveFlow(); filters();};
+  function leaveAround() {
+    around=null; $("#surrounding").hidden=true;
+    box.querySelector(".log-located")?.classList.remove("log-located");
+  }
+  $("#restore-filter").onclick=()=>{
+    if(!around) return;
+    const prior=around;
+    only=prior.only; $("#only-flow").hidden=!only;
+    source.value=prior.source;scope.value=prior.scope;level=prior.level;input.value=prior.term;
+    if(source.value!==prior.source || scope.value!==prior.scope) {
+      notify("原筛选范围已经变化，请重新选择。");
+    }
+    setFollow(false);
+    filters();
+    unfilteredPoint=prior.unfilteredPoint;
+    restorePoint(prior.point);setFollow(prior.follow);
+  };
 
   function link(r) {
     const q="?account="+r.account+"&room="+r.room;
@@ -74,7 +111,7 @@
     const group=groupName(r),dest=link(r),level=r.level.toLowerCase();
     const day=r.at.slice(0,10);
     const tags=Object.entries(r.metrics).map(([k,v])=>`<small>${mark(k)}<b>${mark(v)}</b></small>`).join("");
-    return (prev?.at.slice(0,10)===day?"":`<div class="log-day">${day}</div>`)+`<div class="log-entry ${level}" data-seq="${r.seq}">
+    return (prev?.at.slice(0,10)===day?"":`<div class="log-day">${day}</div>`)+`<div class="log-entry ${level}${around?.seq===r.seq?" log-located":""}" data-seq="${r.seq}">
       <time title="${r.at} · #${r.seq}">${r.at.slice(11)}</time>
       <span class="log-level">${r.level==="WARNING"?"WARN":r.level}</span>
       <button class="log-origin" aria-pressed="${source.value===r.source}" title="筛选来源 · ${esc(r.source)}" data-source="${esc(r.source)}">${mark(r.source)}</button>
@@ -107,6 +144,15 @@
     jump.hidden=follow||!shown.length;
   }
   function summary() {
+    let issues=0,errors=0;
+    for(const r of rows) {
+      if(r.level==="INFO" || !inScope(r)) continue;
+      issues++;
+      if(r.level==="ERROR") errors++;
+    }
+    $("#issue-count").textContent=num(issues);
+    $("#error-count").textContent=num(errors);
+    $("#reset-filters").disabled=!narrowed();
     $("#counts").textContent="显示 "+num(shown.length)+" 行 · 缓冲 "+num(meta?.count||0)+" / "+num(meta?.capacity||2000);
     $("#restore-lines").hidden=!exclude;
     $("#earlier").hidden=!!exclude || !meta || rows.length>=meta.count;
@@ -155,7 +201,7 @@
     const reset=data.reset || (meta && meta.instance!==data.instance);
     if(replace && !reset && cursor===data.cursor && rows.length===data.items.length) return;
     if (reset) {
-      exclude=0;unfilteredPoint=null;leaveFlow();
+      exclude=0;unfilteredPoint=null;leaveFlow();leaveAround();
       if (detail.element.open) detail.element.close();
       notify("Studio 进程已重新启动，正在显示新进程的记录。");
     } else if(data.missed) notify("早期日志已移出服务端缓冲，缺少 "+num(data.missed)+" 行。");
@@ -180,6 +226,9 @@
         if(box.firstElementChild?.classList.contains("log-day")) box.firstElementChild.remove();
         box.firstElementChild?.remove();
         shown.shift();
+      }
+      if(around && !cache.has(around.seq)) {
+        $("#surrounding span").textContent="定位的日志已移出缓冲";
       }
       if(shown.length && box.firstElementChild?.classList.contains("log-entry"))
         box.insertAdjacentHTML("afterbegin",`<div class="log-day">${shown[0].at.slice(0,10)}</div>`);
@@ -282,13 +331,13 @@
       if(rows.length) render();
     } catch {scope.disabled=true;}
   }
-  function filters() {
+  function filters(keepAround=false) {
+    if(around && keepAround!==true)leaveAround();
     clearTimeout(filterTimer);
     $$("[data-level]").forEach(v=>v.setAttribute("aria-pressed",String(v.dataset.level===level)));
     term=input.value.trim().toLowerCase();
     pattern=term?new RegExp("("+term.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")","iu"):null;
-    const narrowed=only||source.value||scope.value||term||level!=="all";
-    if(narrowed) {
+    if(narrowed()) {
       unfilteredPoint ??= readingPoint();
       render();
     } else {
@@ -326,10 +375,10 @@
   input.oninput=e=>{clearTimeout(filterTimer);if(!e.isComposing)filterTimer=setTimeout(filters,120);};
   input.onkeydown=e=>{if(!e.isComposing && e.key==="Enter")filters();};
   source.onchange=scope.onchange=filters;
-  $("#show-all").onclick=()=>{leaveFlow();source.value=scope.value=input.value="";level="all";filters();};
+  $("#show-all").onclick=$("#reset-filters").onclick=()=>{leaveFlow();source.value=scope.value=input.value="";level="all";filters();};
   $("#dismiss-note").onclick=()=>{$("#stream-note").hidden=true;};
   $("#reload-logs").onclick=$("#earlier").onclick=loadTail;
-  $("#clear-shown").onclick=()=>{exclude=rows.at(-1)?.seq||0;render();};
+  $("#clear-shown").onclick=()=>{leaveAround();exclude=rows.at(-1)?.seq||0;render();};
   $("#restore-lines").onclick=()=>{exclude=0;render();};
   $("#copy-shown").onclick=()=>copy(shown.map(line).join("\n"));
   $("#export-shown").onclick=()=>{

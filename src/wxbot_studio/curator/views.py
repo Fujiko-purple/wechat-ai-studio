@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+import json
+import sqlite3
 import unicodedata
 
+from ..ontology import classification_registry as registry
 from ..ontology.draft_policy import digest
 from .manifest import Problem, authorize
 
@@ -191,6 +194,7 @@ _ROWS = (
            gm.group_nickname, length(c.content) AS chapter_size,
            (SELECT count(DISTINCT s.msg_uid) FROM object_sources s JOIN messages msg ON msg.msg_uid=s.msg_uid
             WHERE s.object_id=o.id AND msg.group_scope_id=:room
+              AND length(trim(msg.content))>0
               AND (o.scope_id!=:shared OR s.sharing_approved=1)) AS sources
 """
     + _VISIBLE
@@ -208,6 +212,12 @@ _ROWS = (
     + _WHERE
     + " ORDER BY o.id"
 )
+# No term matching or size sorting when browsing a metadata-only directory.
+# Keep the large values in SQLite instead of materializing every chapter in Python.
+_BRIEF_ROWS = """
+    SELECT id,scope_id,kind,updated_at,version,name,category,domain,author,parent_id,book,
+           substr(trim(body),1,240) AS body,group_nickname,0 AS chapter_size,sources
+    FROM (""" + _ROWS + ") ORDER BY id"
 
 
 def _params(world, scope):
@@ -281,7 +291,7 @@ def _stamp(value):
         return ""
 
 
-def _catalogue(world, params, terms):
+def _catalogue(world, params, terms, *, brief=False):
     aliases = defaultdict(list)
     for oid, name in world.execute(
         """
@@ -293,7 +303,7 @@ def _catalogue(world, params, terms):
     ):
         aliases[oid].append(name)
     records, children = {}, defaultdict(set)
-    for row in world.execute(_ROWS, params):
+    for row in world.execute(_BRIEF_ROWS if brief and not terms else _ROWS, params):
         oid, kind, parent = row["id"], row["kind"], row["parent_id"]
         names = aliases[oid]
         if row["group_nickname"]:
@@ -402,15 +412,88 @@ def _terms(config):
 def trial_members(world, scope, definitions):
     """选中的少量视图共享一次目录扫描。按现状重算，禁止按名称推断同一对象。"""
     configs = [normalize(d) for d in definitions]
-    terms = {term for cfg in configs for words in _terms(cfg).values() for term in words}
-    records = _catalogue(world, _params(world, scope), terms)
-    return [_matching(records, cfg, "", False) for cfg in configs]
+    published = {}
+    if any(cfg.get("membership_source") for cfg in configs):
+        published, _, incomplete = published_members(world, scope)
+        if incomplete:
+            raise ViewError("正式分类未能完整核对，请稍后重新试查。")
+    return browse_groups(world, scope, configs, published, brief=False)[2]
 
 
-def _select(world, scope, config, query, strict):
+def _published_candidates(world, scope):
+    # The registry's single alias query binds every target plus its readable scopes.
+    cap = world.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) - len(scope.readable_ids())
+    return registry.candidate_metadata(world, scope, limit=cap, kinds=registry.rules.RUNTIME_KINDS)
+
+
+def published_members(world, scope, *, pair=None):
+    """Compute current official memberships. Pair comparisons only need two active heads."""
+    params = _params(world, scope)
+    if not registry.tables_ready(world):
+        return {}, False, False
+    settings = registry.settings_state(world, params["account"], params["room"])
+    if pair is not None:
+        params.update(left=pair[0], right=pair[1])
+    heads = world.execute(
+        """SELECT c.class_id,c.head_version,v.definition_json FROM semantic_classes c
+           JOIN semantic_class_versions v ON v.class_id=c.class_id AND v.version=c.head_version
+           WHERE c.account_scope_id=:account AND c.group_scope_id=:room AND v.status='active'"""
+        + (" AND c.class_id IN (:left,:right)" if pair is not None else "")
+        + " ORDER BY c.class_id", params
+    ).fetchall()
+    members = {}
+    incomplete = False
+    if heads:
+        pool, incomplete = _published_candidates(world, scope)
+        if pair is not None:
+            visible = visible_versions(world, scope)
+            if any(item["id"] not in visible or item["version"] != visible[item["id"]][1] for item in pool):
+                incomplete = True
+            pool = [item for item in pool if item["id"] in visible]
+        for cid, version, raw in heads:
+            try:
+                definition = json.loads(raw)
+                verdict = registry.rules.evaluate(definition, pool, allowed_kinds=registry.rules.RUNTIME_KINDS)
+            except (ValueError, TypeError, RecursionError):
+                incomplete = True
+                continue
+            members[cid] = dict(version=version, name=definition["name"],
+                                description=definition.get("definition", "")[:120],
+                                members={r["object_id"] for r in verdict["matched"]})
+            if pair is not None:
+                if verdict["stale_refs"]:
+                    incomplete = True
+                members[cid]["matches"] = {r["object_id"]: r for r in verdict["matched"]}
+    return members, settings["enabled"], incomplete
+
+
+def browse_groups(world, scope, configs, published, *, query="", brief=True):
+    """One catalogue scan for the library and map. Omitted formal heads never fall back to old filters."""
+    terms = {term for cfg in configs if not cfg.get("membership_source")
+             for words in _terms(cfg).values() for term in words}
+    needle = _key(query)
+    if needle:
+        terms.add(needle)
+    records = _catalogue(world, _params(world, scope), terms, brief=brief)
+    found = [oid for oid, row in records.items() if not needle or needle in row["hits"]]
+    groups = []
+    for cfg in configs:
+        source = cfg.get("membership_source")
+        if source:
+            head = published.get(source["class_id"])
+            if head is None:
+                groups.append([])
+                continue
+            groups.append([records[oid] if brief else dict(records[oid], reason=f"跟随已发布分类 v{head['version']}")
+                           for oid in sorted(head["members"]) if oid in records])
+        else:
+            groups.append(_matching(records, cfg, "", False, explain=not brief))
+    return records, found, groups
+
+
+def _select(world, scope, config, query, strict, *, metadata=None):
     source = config.get("membership_source")
     if source and source.get("kind") == "published_class":
-        from ..ontology import classification_registry as registry
         if not registry.tables_ready(world):
             raise ViewError("分类功能尚未安装，不能跟随已发布分类。")
         try:
@@ -419,25 +502,28 @@ def _select(world, scope, config, query, strict):
             raise ViewError("所跟随的分类不存在或不在当前账号群。") from None
         if head.get("status") != "active" or head.get("definition") is None:
             raise ViewError("所跟随的分类已停用，无法继续显示成员；可查看历史或切回独立浏览规则。")
-        pool, _truncated = registry.candidate_metadata(world, scope, limit=5000)
+        if metadata is not None:
+            metadata["follow_head"] = dict(name=head["definition"]["name"], version=head["head_version"])
+        pool, truncated = _published_candidates(world, scope)
+        if truncated:
+            raise ViewError("分类候选过多，未能完整核对，不能据此预览或保存。")
         verdict = registry.rules.evaluate(head["definition"], pool,
                                           allowed_kinds=registry.rules.RUNTIME_KINDS)
-        allowed_ids = {m["object_id"] for m in verdict["matched"]}
-        records = _catalogue(world, _params(world, scope), set())
+        reasons = {m["object_id"]: m["reason"] for m in verdict["matched"]}
+        records = _catalogue(world, _params(world, scope), {query} if query else set())
         rows = []
         for oid, row in records.items():
-            if oid not in allowed_ids or (query and query not in row["hits"]):
+            if oid not in reasons or (query and query not in row["hits"]):
                 continue
             rows.append(dict(row, reason="跟随已发布分类 v" + str(head["head_version"]) +
-                             ("（手选引用）" if any(m["object_id"] == oid and m["reason"] == "manual_ref"
-                                                     for m in verdict["matched"]) else "（规则匹配）")))
+                             ("（手选引用）" if reasons[oid] == "manual_ref" else "（规则匹配）")))
         return rows
     terms = {term for words in _terms(config).values() for term in words}
     records = _catalogue(world, _params(world, scope), terms | ({query} if query else set()))
     return _matching(records, config, query, strict)
 
 
-def _matching(records, config, query, strict):
+def _matching(records, config, query, strict, *, explain=True):
     rules = config["match"]
     include, exclude = set(rules["include"]), set(rules["exclude"])
     terms = _terms(config)
@@ -459,6 +545,9 @@ def _matching(records, config, query, strict):
                 continue
             if not hits.issuperset(terms["all"]) or not hits.isdisjoint(terms["none"]):
                 continue
+            if not explain:
+                result.append(row)
+                continue
             words = [word for key in ("all", "any") for word in rules[key] if _key(word) in hits]
             if words:
                 via_children = any(_key(word) not in row.get("direct_hits", hits) for word in words)
@@ -467,7 +556,7 @@ def _matching(records, config, query, strict):
                 reason = "、".join(FACETS[k][1] + "为“" + row[FACETS[k][0]][:50] + "”" for k in facets)
             else:
                 reason = KINDS.get(row["kind"], "其他") if rules["kinds"] else "符合视图条件"
-        result.append(dict(row, reason=reason))
+        result.append(dict(row, reason=reason) if explain else row)
     return result
 
 
@@ -481,7 +570,8 @@ def preview(world, scope, definition, *, query="", page=1, strict=True) -> dict:
     config = normalize(definition)
     if type(page) is not int or page < 1:
         raise ViewError("页码必须为正整数")
-    rows = _select(world, scope, config, _key(_text(query, 200, allow_empty=True)), strict)
+    metadata = {}
+    rows = _select(world, scope, config, _key(_text(query, 200, allow_empty=True)), strict, metadata=metadata)
     sort = config["sort"]
     rows.sort(
         key=lambda r: _key(r["name"]) if sort == "name" else r[sort],
@@ -510,4 +600,5 @@ def preview(world, scope, definition, *, query="", page=1, strict=True) -> dict:
         page=page,
         pages=pages,
         groups=[{"name": k, "rows": v} for k, v in groups.items()],
+        **metadata,
     )

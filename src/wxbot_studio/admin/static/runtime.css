@@ -5,7 +5,14 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;max-width:none}
 .log-filters select{width:clamp(120px,13%,190px)}
 #log-scope{width:clamp(130px,16%,250px)}
 #levels{display:flex;padding:2px;white-space:nowrap}
-#levels button{color:var(--secondary);padding:0 13px;border-radius:6px}
+#levels button{color:var(--secondary);padding:0 12px;border-radius:6px}
+#levels span{display:inline-block;margin-left:6px;font-size:12px;font-variant-numeric:tabular-nums}
+#levels [aria-pressed=false] #issue-count{color:#9d5912}
+#levels [aria-pressed=false] #error-count{color:#bc3646}
+#reset-filters{font-size:13px;flex:none;padding:6px 3px}
+#reset-filters:disabled{color:var(--muted);cursor:default;opacity:.7}
+#surrounding{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-bottom:9px;font-size:13px}
+#surrounding span{min-width:0;overflow-wrap:anywhere}
 #levels button:hover{background:var(--paper)}
 #levels button[aria-pressed=true]{background:var(--action);color:white;font-weight:600}
 .log-query{display:flex;align-items:center;gap:8px;padding:0 10px;min-width:135px;width:clamp(205px,30%,440px);margin-left:auto}
@@ -36,16 +43,18 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;max-width:none}
 #live-lines{height:100%;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#465775 transparent;padding:4px 0 8px;outline-offset:-3px}
 .log-day{display:flex;align-items:center;gap:10px;font:12px/1.5 var(--code);color:var(--low);margin:6px 16px}
 .log-day:after{content:"";height:1px;flex:1;background:var(--border)}
-.log-entry{display:grid;grid-template-columns:66px 52px 80px minmax(0,1fr) max-content;column-gap:9px;align-items:start;padding:5px 13px;border-left:3px solid transparent;font-size:14px;line-height:23px}
+.log-entry{display:grid;grid-template-columns:68px 52px 82px minmax(0,1fr) max-content;column-gap:10px;align-items:start;padding:5px 13px;border-left:3px solid transparent;font-size:14px;line-height:23px}
 .log-entry:hover,.log-entry:focus-within{background:#142034}
 .log-entry time{color:var(--low);font:13px/23px var(--code);white-space:nowrap;font-variant-numeric:tabular-nums}
 .log-level,.log-origin{font-size:12px;line-height:19px;border-radius:4px;justify-self:start;margin-top:2px;padding-inline:6px;white-space:nowrap}
 .log-level{font:600 12px/19px var(--code);color:#89c3ff;background:#142b49}
 .log-origin{max-width:100%;overflow:hidden;text-overflow:ellipsis;color:#afc0d8;background:#1a2434}
 .terminal .log-origin:hover,.terminal .log-origin[aria-pressed=true]{background:#294b77;color:white}
-.log-entry.warning{border-color:#e6ad49;background:#f1b85308}
+.log-entry.warning{border-color:#e6ad49;background:#f1b85310}
+.log-entry.warning .log-message{color:#ffdfb3}
 .warning .log-level{color:#ffd089;background:#423220}
-.log-entry.error{border-color:#fc7a8b;background:#f75e730c}
+.log-entry.error{border-color:#fc7a8b;background:#f75e7319}
+.log-entry.log-located{box-shadow:inset 0 0 0 1px #8abef7;background-color:#1b3554}
 .error .log-level{color:#ff9ba9;background:#4b2535}
 .error .log-message{color:#ffbec7}
 .log-text,.log-metrics,.line-options{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 10px;min-width:0}
@@ -94,11 +103,12 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;max-width:none}
 }
 @media(max-width:760px){
   .frame{min-height:560px}
-  .log-filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+  .log-filters{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;margin-bottom:8px}
   .log-filters select,#log-scope,.log-query{width:100%;min-width:0}
-  #levels{grid-column:1/-1}
+  #levels{grid-column:1/-1;height:36px}
   #levels button{flex:1}
-  .log-query{grid-column:1/-1}
+  .log-query{grid-column:1/3}
+  #log-scope{grid-column:2/4}
   .terminal-bar{flex-wrap:wrap;gap:4px 10px;padding:6px 10px}
   .terminal-source{font-size:12px}
   .term-tools{width:100%;justify-content:space-between}
@@ -111,8 +121,8 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;max-width:none}
   .live-tip,.live-tip a{font-size:11px;line-height:16px}
 }
 @media(min-width:480px) and (max-width:760px){
-  .log-filters{grid-template-columns:1fr 1fr 2fr}
-  .log-query{grid-column:auto}
+  .log-filters{grid-template-columns:1fr 1fr 2fr auto}
+  .log-query,#log-scope{grid-column:auto}
   #connected-since{display:inline}
 }
 @media(max-width:425px){

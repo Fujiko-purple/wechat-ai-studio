@@ -17,8 +17,19 @@
 #gov-results .gov-unresolved li{padding:4px 0}
 #gov-results .gov-unresolved li>div{min-width:0;flex:1}
 #gov-results .gov-unresolved li small{line-height:1.55}
-#gov-results .gov-cards{gap:0;margin-top:16px}
-#gov-results .gov-cards h3{padding:0 0 8px}
+#gov-results .gov-cards{grid-template-columns:minmax(0,1fr);gap:0;margin-top:16px}
+#gov-results .gov-cards header,#gov-work-items header{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:0 0 8px}
+#gov-results .gov-cards header h3{font-size:14px}
+#gov-results .gov-cards header small{font-size:12px;font-weight:400}
+#gov-work-items header a{margin-left:auto;font-size:13px}
+#gov-results .gw-list{margin-top:0;border:1px solid var(--line);border-radius:10px;padding:0 5px}
+.gov-card .gov-card-link{color:var(--action);font-size:13px;white-space:nowrap}
+.gov-card .gov-change{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;color:var(--secondary);white-space:nowrap}
+#gov-results .gov-card[data-type=drafts]{padding:11px 14px;border-inline:1px solid var(--line)}
+#gov-results .gov-card[data-type=drafts] .badge{color:var(--action);background:var(--tint)}
+#gov-results .gov-card[data-type=drafts]:first-of-type{border-radius:10px 10px 0 0}
+#gov-results .gov-card[data-type=drafts]:last-of-type{border-bottom:1px solid var(--line);border-radius:0 0 10px 10px}
+#gov-results .gov-card[data-type=drafts]:only-of-type{border-radius:10px}
 #gov-results .gov-card{border:0;border-top:1px solid var(--line);padding:10px 6px;border-radius:0}
 #gov-results .gov-card b{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 #gov-results .gov-card small{color:var(--secondary);font-size:12px;margin-top:2px}
@@ -29,6 +40,7 @@
   #gov-results .gov-unresolved li>div{display:grid;grid-template-columns:1.1fr 1fr 1.1fr;align-items:baseline;gap:8px}
   #gov-results .gov-unresolved li small{margin:0}
   #gov-results .gov-card>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 12px}
+  #gov-results .gov-card[data-type=drafts]>div{grid-template-columns:minmax(0,20%) minmax(0,1fr) auto}
   #gov-results .gov-card small{margin-top:0}
   .go-examples{grid-column:1/-1}
 }
@@ -37,4 +49,6 @@
   .go-overlap li b{grid-column:1/-1}
   .go-overlap li button{min-height:32px}
   #gov-results .gov-card{padding:10px 3px;gap:7px}
+  #gov-results .gov-card[data-type=drafts]{padding:9px 8px}
+  #gov-results .gov-card[data-type=drafts] .gov-card-link{display:none}
 }

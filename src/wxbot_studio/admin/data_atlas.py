@@ -296,9 +296,13 @@ def atlas(world, scope, log, bucket, body, *, draft=None, batch=None):
     options = [v for v in active if v["key"] != selected["key"]]
     sides = batch or [selected, *prior, *options]
     rules = [views.normalize(v["definition"]) for v in sides]
-    # 另取无条件的可见集合供显式聚焦时展开章、作者等跨视图邻居。不让这份集合充当主题。
-    groups = views.trial_members(world, scope, [*rules, {"name": "当前可见范围"}])
-    rows = {r["id"]: r for r in groups.pop()}
+    # A view can follow a formal class. Its saved match is only a dormant editing draft.
+    published = {}
+    if any(rule.get("membership_source") for rule in rules):
+        published, _, _ = views.published_members(world, scope)
+        if not batch and (source := rules[0].get("membership_source")) and source["class_id"] not in published:
+            raise Problem("当前群找不到此视图跟随的有效分类。", 404)
+    rows, _, groups = views.browse_groups(world, scope, rules, published)
     if any(v["archived"] for v in prior):
         for n, v in enumerate(prior, 1):
             if v["archived"]:
@@ -324,12 +328,15 @@ def atlas(world, scope, log, bucket, body, *, draft=None, batch=None):
             )
         }
     broad = {
-        "t" + str(i) for i, rule in enumerate(rules) if not any(rule["match"].values())
+        "t" + str(i) for i, rule in enumerate(rules)
+        if not rule.get("membership_source") and not any(rule["match"].values())
     }
     catalog, topic_members = [], {}
     specific = set()
     for i, (view, records) in enumerate(zip(sides, groups)):
         tid = "t" + str(i)
+        if (source := rules[i].get("membership_source")) and source["class_id"] not in published:
+            continue
         if tid in broad or (0 < i <= len(prior) and phase not in ("before", "removed")):
             continue
         members = {row["id"] for row in records} & ids

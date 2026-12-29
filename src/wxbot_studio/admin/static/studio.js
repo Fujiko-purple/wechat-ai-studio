@@ -14,7 +14,7 @@ function when(value) {
   return value && Number.isFinite(+d) ? clock.format(d) : "未记录";
 }
 const day = t => new Date(t).toISOString().slice(5,10).replace("-", "/");
-const pages = {home:"工作台", records:"回复记录", lab:"检索实验室"};
+const pages = {home:"工作台", records:"上下文", lab:"检索实验室"};
 const kinds = {chapter:"章节", member:"成员", entity:"词条", work:"作品", meme:"群梗", episode:"事件", record:"通用记录"};
 const colors = ["#3475ea","#20a791","#eca34e","#83b5fa","#d67c9f","#9685d7","#61738d"];
 const empty = text => `<p class="empty">${esc(text)}</p>`;
@@ -84,15 +84,58 @@ function searchBox(lab=false) {
     <button class="primary">${lab?"开始试查":"试查"} ${icon("arrow")}</button>
     </form>`;
 }
+function homeActivity(data,qs,knowledge) {
+  if(!data) return "";
+  const rooms="/rooms"+qs, views="/views"+qs;
+  const cards=[
+    ["records","今日消息",data.today,"条",rooms+"#messages","按北京时间统计今天已归档的消息"],
+    ["group","今日发言人数",data.speakers,"人",rooms+"#members","按发言账号去重，不含当前机器人和身份未知的发言"],
+    ["stack","可见知识",knowledge,"条",views,"本群可见的知识，含共享内容"],
+    ["inbox","本群待审核",data.pending,"项","/inbox","本群范围内的待审和冲突提案，打开全部待审核"]
+  ];
+  const shortcuts=[
+    ["group","查看群成员",rooms+"#members"],["lineage","知识地图","/views/map"+qs],
+    ["logs","运行日志","/logs"],["book","原始资料","/originals"],
+  ];
+  const latest=data.task;
+  const taskState={completed:"已完成",running:"进行中",queued:"排队中",failed:"失败",partial:"部分完成",cancelled:"已停止"};
+  const taskLink="/govern"+qs+(latest?"&amp;run="+encodeURIComponent(latest.id):"");
+  return `<div class="home-numbers">${cards.map(([glyph,title,value,unit,href,hint])=>
+    `<a class="panel" href="${href}" title="${hint}"><span>${icon(glyph)} ${title}${icon("next")}</span>
+      <strong${glyph==="inbox" && value?' class="home-pending"':""}>${num(value)}</strong> <small>${unit}</small></a>`).join("")}</div>
+    <div class="home-overview">
+      <section class="panel home-messages">
+        <div class="heading"><h2>最近消息</h2><a class="link" href="${rooms}#messages">全部消息 ${icon("arrow")}</a></div>
+        ${data.latest.map(item=>`<div class="home-line${item.own?" own":""}">
+          <b>${esc(item.sender)}</b><time>${when(item.at)}</time><span>${esc(item.text)}</span></div>`).join("") || empty("本群暂无归档消息")}
+      </section>
+      <div class="home-side">
+        <section class="panel home-actions">
+          <div class="heading"><h2>知识整理</h2><a class="link" href="/inbox">查看全部审核 ${icon("arrow")}</a></div>
+          <a class="home-review" href="/inbox" title="进入全部账号和群的待审核列表">${icon("inbox")}
+            <span>${data.pending?"本群有 "+num(data.pending)+" 项待你核对":"本群暂无待审核的知识"}</span>${icon("next")}</a>
+          <a class="home-recent" href="${taskLink}" title="${latest?"查看最近一次整理任务":"新建整理任务"}">${icon("bot")}
+            <span>${esc(latest?.title || "新建整理任务")}</span>
+            ${latest?`<small>${esc(taskState[latest.status] || "查看任务")}</small>`:icon("next")}</a>
+        </section>
+        <section class="panel home-quick"><h2>常用功能</h2>
+          <div>${shortcuts.map(([glyph,title,href])=>`<a class="btn" href="${href}">${icon(glyph)}${title}</a>`).join("")}</div>
+        </section>
+      </div>
+    </div>`;
+}
+
 function home(o) {
   const qs = "?account=" + group.account + "&amp;room=" + group.room;
-  return `<div class="home-heading">
+  return `<div class="studio-home"><div class="home-heading">
       <div><h2>${esc(group.name)}</h2><small>${esc(group.owner)} · ${o.last ? "最近消息 "+when(o.last) : "暂无群消息"}</small></div>
       <div class="toolbar">
-        <a class="btn" href="/rooms${qs}">${icon("records")} 查看群聊</a>
-        <a class="btn" href="/views${qs}">${icon("stack")} 知识库</a>
+        <button type="button" class="btn" id="home-refresh">${icon("refresh")}刷新</button>
+        ${o.home?"":`<a class="btn" href="/rooms${qs}">${icon("records")} 查看群聊</a>
+        <a class="btn" href="/views${qs}">${icon("stack")} 知识库</a>`}
         <a class="btn btn-primary" href="/govern${qs}">${icon("bot")} 整理本群知识</a>
       </div></div>
+    ${homeActivity(o.home,qs,o.knowledge)}
     <div class="home-search">${searchBox()}${suggestions()}</div>
     <div class="stats">
       <section class="panel"><div class="heading"><h2>群聊消息</h2><small>${o.last ? day(o.activity[0].day)+" – "+day(o.activity.at(-1).day)+" · 14 天" : "暂无归档"}</small></div>
@@ -102,11 +145,11 @@ function home(o) {
       ${o.knowledge ? distribution(o) : empty("还没有可见知识")}</section>
     </div>
     <section class="panel latest">
-      <div class="heading"><h2>最近回复 <small>${num(o.total)} 条记录</small></h2><a class="link" href="#records">查看全部 ${icon("arrow")}</a></div>
+      <div class="heading"><h2>最近回复 <small>${num(o.total)} 条记录</small></h2><a class="link" href="#records">回复与上下文 ${icon("arrow")}</a></div>
       ${o.records.length ? o.records.slice(0,5).map(r=>`<a class="row" href="${traceHref(r.id)}">
         ${initial(r)}<b>${esc(r.sender)}</b><span class="summary">${esc(r.question || "当时未记录提问")}</span>
         ${statusBadge(r.status)}<time>${when(r.date)}</time>${icon("next")}</a>`).join("") : empty("本群暂无回复记录，可先试查知识")}
-    </section>`;
+    </section></div>`;
 }
 
 function historyPanel(row) {
@@ -122,15 +165,16 @@ function historyPanel(row) {
   const sections = {persona:"人设与约束", background:"相关背景", episodes:"历史情景", outside_quote:"窗口外直接引用", recent_timeline:"近期消息", ontology_assets:"知识与历史消息", web_evidence:"网页材料", turn_info:"本轮消息信息"};
   return `<div class="heading record-time">
       ${current==="records"?"":"<h2>当时记录</h2>"}
-      <span>${esc(row.sender)}　${when(row.date)}${row.seconds!=null?"　·　"+row.seconds.toFixed(1)+" 秒":""}</span>
+      <span><b>${esc(row.sender)}</b>　${when(row.date)}${row.seconds!=null?"　·　"+row.seconds.toFixed(1)+" 秒":""}</span>
       ${statusBadge(row.status)}
     </div>
-    ${consoleReady?`<div class="context-entry"><span>${summary}</span>
-      <div class="toolbar">${window.StudioCases && row.question ? `<button class="text-link" data-check-trace="${esc(row.id)}">标记复测</button>` : ""}
-      <a class="btn" href="/context/${encodeURIComponent(row.id)}?account=${group.account}&amp;room=${group.room}">查看本轮上下文 ${icon("arrow")}</a></div></div>`:""}
+    ${current==="records"?"<h3>触发消息</h3>":""}
     <div class="prompt">${esc(row.question || "当时未记录提问")}</div>
     <h3>回复正文</h3>
     ${row.reply && exposed ? `<div class="prose" data-expires="${row.expires || 0}">${esc(row.reply)}</div>` : "<p class='muted'>当前没有可查看的回复正文</p>"}
+    ${consoleReady?`<div class="context-entry"><span>${summary}</span>
+      <div class="toolbar">${window.StudioCases && row.question ? `<button class="text-link" data-check-trace="${esc(row.id)}">标记复测</button>` : ""}
+      <a class="btn btn-primary" href="/context/${encodeURIComponent(row.id)}?account=${group.account}&amp;room=${group.room}">查看本轮上下文 ${icon("arrow")}</a></div></div>`:""}
     <h3>检索摘要</h3>
     ${row.invalid ? "<p>原记录无法解析</p>" : `<p>候选 ${num(row.count)} 条　 ·　上下文 ${num(row.items)} 项，${num(row.size)} 字</p>
     <div class="tags">${Object.entries(row.sections).map(([k,v])=>`<span>${esc(sections[k] || k)} ${num(v)} 字</span>`).join("")}</div>`}`;
@@ -139,10 +183,10 @@ function detail(row) {
   const unavailable = row.sources.filter(s=>!s).length;
   return `<div class="heading"><a class="link back-records" href="#records">← 返回列表</a>
     <span class="record-heading">${icon("records")} 回复详情</span>
-    <button class="primary" id="rerun" ${row.question?"":"disabled"}>用当前知识试查 ${icon("arrow")}</button></div>
+    <button class="btn" id="rerun" ${row.question?"":"disabled"}>用当前知识试查 ${icon("arrow")}</button></div>
     ${historyPanel(row)}
     <h3>候选对应的现有资料</h3>
-    <p class="muted">最多保存前 8 条候选的标识。内容可能已变更，切片编号无法单独还原旧版。</p>
+    ${row.sources.length ? '<p class="muted">最多列出 8 条候选，当前内容可能与当时不同。</p>':""}
     ${unavailable ? `<p class="muted">${unavailable} 条候选无法可靠定位</p>` : ""}
     ${row.sources.length ? row.sources.filter(Boolean).map(s=> `<details><summary><span class="badge">${esc(s.kind)}</span>
       ${esc(s.title)} <small>${s.ts?when(s.ts):"现版本 "+num(s.version)}</small></summary>
@@ -350,6 +394,12 @@ function objectLinks(oid, reader) {
 }
 
 function updateNav() {
+  const library = document.querySelector('.app-nav [data-nav-page="views"]');
+  if(library) {
+    library.classList.toggle("is-active", current==="lab");
+    if(current==="lab")library.setAttribute("aria-current","page");
+    else library.removeAttribute("aria-current");
+  }
   document.querySelectorAll("[data-view]").forEach(a => {
     const active = a.dataset.view === current;
     a.classList.toggle("is-active", active);
@@ -379,7 +429,6 @@ async function render() {
   const layout = key==="lab" && id==="layout";
   const study = key==="lab" && id==="quality";
   const discussions = key==="lab" && id==="history" && !!window.StudioDiscussions;
-  if (!group && !layout && !study) return noGroups();
   const ticket = ++generation;
   current = Object.hasOwn(pages, key) ? key : "home";
   AdminUI.drawer(false);
@@ -388,6 +437,11 @@ async function render() {
   $("h1").textContent = layout ? "主回复对照" : study ? "同题回答对照" : discussions ? "群聊原题" : pages[current];
   document.title = $("h1").textContent + AdminUI.titleSuffix;
   window.scrollTo(0,0);
+  if (!group && !layout && !study) {
+    content.inert = false;
+    content.removeAttribute("aria-busy");
+    return noGroups();
+  }
   // Keep the last successful frame during same-group requests; switching
   // accounts clears it immediately in choose(). Do not expose stale actions.
   content.inert = true;
@@ -446,7 +500,7 @@ async function render() {
         draft = seed.text;
         history.replaceState(null,"","#lab");
       }
-      const o = await api("overview");
+      const o = await api("overview",current==="home"?{include_home:true}:{});
       if (ticket!==generation) return;
       overview = o;
       content.innerHTML = current==="home"?home(o):lab();
@@ -570,6 +624,14 @@ content.onclick = e => {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.id==="retry") location.reload();
+  if (b.id==="home-refresh" && current==="home") {
+    const text=$("#question").value, target=group;
+    const pendingRefresh=render(), ticket=generation;
+    pendingRefresh.then(()=>{
+      if(ticket===generation && group===target && current==="home" && $("#question")) $("#question").value=text;
+    });
+    return;
+  }
   if (b.dataset.checkTrace) StudioCases.open(group,b.dataset.checkTrace);
   if (b.id==="case-list") StudioCases.list(group);
   if (b.id==="record-reset") {

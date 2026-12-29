@@ -15,7 +15,7 @@ sys.path[:0] = [str(ROOT / name) for name in ("src", "tests/curator", "tools/eva
 
 from fastapi.testclient import TestClient
 from test_discovery import SCOPE, run_guided, sample, seed
-from test_manual import DONE, MODEL, launch, service
+from test_manual import DONE, DRAFT, FIND, MODEL, launch, service
 from wxbot_studio.admin.app import AdminSecurityPolicy, create_app
 from wxbot_studio.storage.schema_world import utc_now_iso
 
@@ -130,6 +130,11 @@ class TaskMap(unittest.TestCase):
             page.locator("#gov-previous .gov-load-round").wait_for()
             self.assertEqual(self.actions["/api/govern/detail"], 1)
             self.assertTrue(page.locator("#gov-presets").is_hidden())
+            self.assertTrue(page.locator("#gov-history").is_hidden())
+            self.assertEqual(page.locator("#gov-toggle-history").get_attribute("aria-expanded"), "false")
+            self.assertEqual(page.locator("#gov-name").inner_text(), second["task"])
+            page.locator("#gov-toggle-history").click()
+            self.assertTrue(page.locator("#gov-history").is_visible())
             page.locator("#gov-toggle-history").click()
             self.assertTrue(page.locator("#gov-history").is_hidden())
             page.locator("#gov-toggle-history").click()
@@ -138,6 +143,16 @@ class TaskMap(unittest.TestCase):
             self.assertEqual(page.locator("#gov-runs a:visible").count(), 0)
             page.locator("[data-run-filter=all]").click()
             self.assertEqual(page.locator("#gov-runs a:visible").count(), 3)
+            page.locator("#gov-toggle-history").click()
+            page.locator("#gov-tools > summary").click()
+            self.assertTrue(page.locator("#gov-coverage").is_visible())
+            page.keyboard.press("Escape")
+            self.assertFalse(page.locator("#gov-tools").evaluate("el=>el.open"))
+            page.locator("#gov-info > summary").click()
+            self.assertTrue(page.locator("#gov-meter").is_visible())
+            page.locator("#gov-show-activity").click()
+            self.assertEqual(page.locator("#govern").get_attribute("data-pane"), "activity")
+            page.locator("#gov-panes [data-pane=chat]").click()
             task = page.locator("#gov-task")
             self.assertIn("备注", page.locator("#gov-composer-title").inner_text())
             self.assertLessEqual(page.locator("#gov-editor").bounding_box()["height"], 108)
@@ -150,6 +165,10 @@ class TaskMap(unittest.TestCase):
             self.assertEqual(page.locator("#gov-model").input_value(), "local")
             self.assertIn("备注", task.get_attribute("placeholder"))
             page.set_viewport_size(dict(width=375, height=812))
+            page.locator("#gov-list").click()
+            self.assertTrue(page.locator("#gov-history").is_visible())
+            page.locator("#gov-hide-list").click()
+            self.assertFalse(page.locator("#gov-history").is_visible())
             for key in ("activity", "results", "chat"):
                 button = page.locator("#gov-panes [data-pane=" + key + "]")
                 button.click()
@@ -227,6 +246,32 @@ class TaskMap(unittest.TestCase):
                 self.assertTrue(page.locator(".gov-bottom").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
                 self.assertTrue(page.locator("#gov-preview").is_visible())
         self.browse(check)
+
+    @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
+    def test_draft_summary_and_evidence_are_available_before_review(self):
+        draft = dict(DRAFT, arguments=dict(DRAFT["arguments"],
+            fields=dict(term="蓝灯", meaning="周四读书会集合信号，见到蓝灯就到约定地点集合。")))
+        worker = service(self.client.app.state.cfg, FIND, draft, DONE)
+        run = launch(worker)
+        self.assertEqual(len(run["drafts"]), 1)
+
+        def check(page):
+            page.goto("https://studio.invalid/govern?" + urlencode(dict(SCOPE, run=run["id"])))
+            card = page.locator(".gov-card[data-type=drafts]")
+            self.assertIn("尚未送审", page.locator(".gov-review-state").inner_text())
+            self.assertIn("集合信号", card.locator(".gov-change").inner_text())
+            for width in (1280, 375, 320):
+                page.set_viewport_size(dict(width=width, height=760))
+                self.assertTrue(page.locator("#gov-stream").evaluate(
+                    "el=>el.scrollWidth<=el.clientWidth+1"))
+            card.click()
+            page.locator("#gov-submit").wait_for()
+            self.assertIn("集合信号", page.locator("#gov-inspector").inner_text())
+            self.assertTrue(page.locator("#gov-inspector blockquote").first.is_visible())
+            self.assertFalse(self.actions["/api/govern/submit"])
+
+        with patch("wxbot_studio.admin.routers.govern.Manual", return_value=worker):
+            self.browse(check)
 
     @unittest.skipUnless(os.environ.get("WXBOT_RUN_BROWSER_TESTS") == "1", "optional browser checks")
     def test_optional_limit_is_separate_from_each_model_window(self):

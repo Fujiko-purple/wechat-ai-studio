@@ -122,6 +122,8 @@ class ReviewLineageUI(unittest.TestCase):
                         page.set_default_timeout(5000)
                         page.route("**/*", self.serve)
                         page.on("pageerror", lambda err: self.errors.append(str(err)))
+                        if width == 1440:
+                            self.side_by_side(page)
                         self.review(page)
                         self.lookup(page)
                         if width == 320:
@@ -130,6 +132,56 @@ class ReviewLineageUI(unittest.TestCase):
             finally:
                 browser.close()
         self.assertFalse(self.errors)
+
+    def side_by_side(self, page):
+        tmp, _, ids, self.client = test_inbox._fixture()
+        self.addCleanup(self.client.close)
+        creation, change = str(ids["p_create"]), str(ids["p_update"])
+        db = test_inbox.db.connect(tmp / "world.db")
+        try:
+            now = test_inbox.NOW
+            # The same visible name in two groups must not hide different write targets.
+            other = db.execute(
+                "INSERT INTO scopes(scope_type,scope_key,created_at) VALUES('group','second-demo',?)",
+                (now,),
+            ).lastrowid
+            db.execute("INSERT INTO groups(scope_id,wx_group_id,name,created_at,updated_at) VALUES(?,?,?,?,?)",
+                       (other, "second-demo", test_inbox.GROUP_NAME, now, now))
+            db.execute("UPDATE proposals SET payload_json=json_set(payload_json, '$.scope_id',?) WHERE id=?",
+                       (other, creation))
+        finally:
+            db.close()
+        self.actions, self.posts = [], set()
+        page.goto(SITE + "/inbox")
+        reader = page.locator("#inbox-reader")
+        reader.locator('.review-document[data-proposal="' + str(ids["p_stale"]) + '"]').wait_for()
+        self.assertEqual(reader.locator("#inbox-approve").count(), 0)
+        page.locator("#proposal-" + str(ids["p_stale2"])).click()
+        self.assertTrue(reader.locator("#inbox-approve").is_disabled())
+        page.locator("#proposal-" + creation).click()
+        reader.locator('#inbox-approve[data-proposal="' + creation + '"]').wait_for()
+        self.assertIn("#" + str(other), reader.locator(".review-bar").inner_text())
+        self.assertEqual(reader.locator("#review-evidence .review-quote:visible").count(), 2)
+        page.locator("#proposal-" + change).click()
+        reader.locator('#inbox-approve[data-proposal="' + change + '"]').wait_for()
+        self.assertIn("#" + str(ids["group_scope"]), reader.locator(".review-bar").inner_text())
+        self.assertIn("《测试长篇》", reader.locator("#review-title").inner_text())
+        self.assertGreater(reader.locator(".review-change mark").count(), 0)
+        for pid in (creation, change):
+            page.locator('input[name="proposal"][value="' + pid + '"]').check()
+        page.locator("#inbox-approve-selected").click()
+        targets = page.locator("#review-items").inner_text()
+        for scope in (ids["group_scope"], other):
+            self.assertIn("范围 #" + str(scope), targets)
+        page.locator("#review-cancel").click()
+        page.locator("#inbox-filter").fill("不匹配任何建议")
+        self.assertEqual(reader.locator("#inbox-approve").count(), 0)
+        self.assertTrue(page.locator("#inbox-approve-selected").is_disabled())
+        page.locator("#inbox-filter").fill("#" + creation)
+        reader.locator('#inbox-approve[data-proposal="' + creation + '"]').click()
+        self.assertIn("范围 #" + str(other), page.locator("#review-items").inner_text())
+        page.locator("#review-cancel").click()
+        self.assertFalse(self.actions)
 
     def review(self, page):
         _, _, ids, self.client = test_inbox._fixture()

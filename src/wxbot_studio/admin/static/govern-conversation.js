@@ -22,6 +22,9 @@
       const from=$("from").value, to=$("to").value;
       const dates=from && to ? (from===to ? from : from+" – "+to) : "自选日期";
       dateMode.textContent=rangeSelect.value==="range"?dates:"自选日期";
+      const catalog=rangeSelect.querySelector('[value="catalog"]');
+      const sources=!local && $("catalog-sources").checked && !$("catalog-sources-field").hidden;
+      catalog.textContent=sources?"知识与关联原话":"仅现有知识";
       rangeSelect.title=rangeSelect.selectedOptions[0]?.textContent || "";
       $("model").title=$("model").selectedOptions[0]?.textContent || "";
       options.classList.toggle("tuned", ($("depth").value==="extended" || $("token-limit").value) && !local || !$("dates").hidden ||
@@ -180,9 +183,11 @@
         if((event.kind==="finish" && event.summary===job.summary) || pairedValidation(event,events[index+1]))continue;
         // Keep a recorded plan, skip a bare tool name repeated by the next row
         // and the verbatim final answer. Both remain in the full event log.
-        if(event.kind==="model" && !problem(event) && !event.intent && event.summary &&
-          (event.summary===job.summary || (events[index+1]?.kind==="finish" && job.status==="completed") ||
-           (event.summary.startsWith("请求调用 ") && events[index+1]?.kind==="tool")))continue;
+        const next=events[index+1];
+        if(event.kind==="model" && !problem(event) &&
+          (event.summary===job.summary || (next?.kind==="finish" && job.status==="completed") ||
+           (next?.kind==="tool" && next.batch===event.batch && next.round===event.round &&
+            (!event.intent || event.intent===next.intent))))continue;
         const previous=groups.at(-1)?.at(-1);
         const repeatedRejection=event.kind==="notice" && rejected(event) && previous?.kind==="notice" &&
           rejected(previous) && previous.batch===event.batch && previous.summary===event.summary;
@@ -191,21 +196,27 @@
           groups.at(-1).push(event);
         }else groups.push([event]);
       }
+      const actionNames={catalog:"查找知识",find:"查找知识",inspect:"核对条目",inspect_many:"核对条目",
+        read_sources:"查看原话",read_material:"阅读材料",draft:"整理建议"};
+      const symbols={catalog:"search",find:"search",inspect:"book",inspect_many:"book",draft:"file",
+        read_sources:"records",read_material:"book",check_source:"records",classify:"stack"};
       function line(events) {
         const event=events[0], tool=event.kind==="tool", model=event.kind==="model";
         const problemEvent=problem(event);
         const head=events.length>1 ? (tool?"工具调用":"请求未执行")+" ×"+num(events.length) :
           rejected(event)?(event.kind==="notice"?"请求未执行":"未执行 · "+visible(event.label || "工具请求")):
-            visible(event.label) || (model?"分析":tool?"调用工具":"执行步骤");
+            (tool && actionNames[event.tool]) || visible(event.label) || (model?"分析":tool?"调用工具":"执行步骤");
         const detail=events.length>1 && tool?events.map(e=>e.label||e.tool).join("、"):
           problemEvent?event.summary:tool?([event.subject,event.summary].filter(Boolean).join(" · ") || event.intent || event.tool):
             event.intent || event.subject || event.summary;
         const full=detail && detail!==head?visible(detail).replace(/\s+/g," ").trim():"";
-        const text=refusalHint(event) || full;
-        const glyph=problemEvent?"warning":adjustment(event)?"refresh":model?"spark":tool?"trace":"check";
+        const draft=!problemEvent && event.tool==="draft" && job.drafts?.find(d=>d.title && event.summary?.startsWith(d.title+" · "));
+        const trial=({ok:"试查有改善",warning:"试查需复核",unavailable:"暂未验证"})[draft?.trial?.status];
+        const text=refusalHint(event) || (draft && trial ? draft.title+" · "+trial : full);
+        const glyph=problemEvent?"warning":adjustment(event)?"refresh":model?"spark":tool?symbols[event.tool]||"trace":"check";
         return `<button type="button" class="gov-action-line${problemEvent?" has-issue":adjustment(event)?" adjusted":""}" data-step="${Number(event.seq)}"
           aria-label="查看执行步骤 ${num(event.seq)} · ${esc(head)}"
-          title="${esc(text || head)}">${icon(glyph)}<span>${esc(head)}</span>${text?`<small>${esc(text)}</small>`:""}${icon("next")}</button>`;
+          title="${esc(full || head)}">${icon(glyph)}<span>${esc(head)}</span>${text?`<small>${esc(text)}</small>`:""}${icon("next")}</button>`;
       }
       const last=groups.slice(-5);
       const older=groups.slice(0,-last.length);
@@ -251,13 +262,35 @@
       $("stream").scrollTop = positions[key];
     }
     for (const button of paneButtons) button.onclick = () => showPane(button.dataset.pane);
+    $("show-activity").onclick=()=>{
+      showPane("activity");
+      paneButtons[1].focus({preventScroll:true});
+    };
     $("toggle-history").onclick = () => {
       const hidden=root.classList.toggle("history-hidden");
       const button=$("toggle-history");
       button.setAttribute("aria-expanded",String(!hidden));
-      button.title=hidden?"展开任务列表":"收起任务列表";
+      button.title=hidden?"展开历史任务":"收起历史任务";
       button.setAttribute("aria-label",button.title);
     };
+    const menus=[$("tools"),$("tools-small")];
+    for (const menu of menus) {
+      menu.addEventListener("click",event=>{
+        if(event.target.closest("a,button")) menu.open=false;
+      });
+      menu.addEventListener("keydown",event=>{
+        if(event.key==="Escape" && menu.open){
+          event.preventDefault();
+          menu.open=false;
+          menu.querySelector("summary").focus();
+        }
+      });
+    }
+    function closeTools(event){
+      for(const menu of menus)if(menu.open && !menu.contains(event.target))menu.open=false;
+    }
+    document.addEventListener("pointerdown",closeTools);
+    document.addEventListener("focusin",closeTools);
 
     function filterRecent(key=recentFilter) {
       recentFilter=key;
@@ -319,6 +352,10 @@
       $("previous").replaceChildren();
       $("previous").hidden=true;
       $("panes").hidden=true;
+      $("state").textContent="";
+      $("metadata").textContent="";
+      $("name").removeAttribute("title");
+      for(const menu of menus)menu.open=false;
       showPane("chat");
       for (const key of Object.keys(positions)) positions[key]=0;
       $("options").open=false;
@@ -336,6 +373,7 @@
       }
       if (current!==job.id) {
         current=job.id;
+        $("info").open=Boolean(job.catalog_source_paging || ["queued","running"].includes(job.status));
         seen.add(job.id);
         if(job.parent && !seen.has(job.parent)) {
           $("previous").hidden=false;
@@ -364,6 +402,7 @@
         $("elapsed").title="从任务创建到结束步骤";
       }
       paneButtons[1].disabled=!steps && !job.program_receipts?.items?.length;
+      $("show-activity").hidden=paneButtons[1].disabled || ["running","queued"].includes(job.status);
       paneButtons[2].disabled=!count && !job.summary && !job.findings?.length;
       if(paneButtons.some(b=>b.disabled && b.dataset.pane===root.dataset.pane)) showPane("chat");
     }

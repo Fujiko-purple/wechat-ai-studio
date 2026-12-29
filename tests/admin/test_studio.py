@@ -116,13 +116,24 @@ def test_common_navigation_and_linked_assets():
         nav = html.split('<nav aria-label="主导航"', 1)[1].split("</nav>", 1)[0]
         assert nav.count('aria-current="page"') == 1
         assert "作品书架" not in nav and 'href="/bookshelf"' not in nav
-        assert 'href="/views"' in nav
-        assert nav.count('class="nav-link') == (22 if path == "/curator-runs" else 21)
-        assert 'href="/originals"' in nav
-        assert 'href="/rooms"' in nav and "群聊管理" in nav
-        assert 'href="/logs"' in nav and 'href="/usage"' in nav
-        assert "/assistant#persona" in nav and "/assistant#models" in nav
-        assert "/studio#records" in nav and "/studio#lab" in nav and "/studio#home" in nav
+        assert re.findall(r'<(?:a|button) [^>]*aria-label="([^"]+)"', nav) == [
+            "工作台", "最近消息", "上下文", "群成员", "知识库", "设置", "运行日志", "用量统计"
+        ], path
+        assert re.findall(r'<a [^>]*href="([^"]+)"', nav) == [
+            "/studio#home", "/rooms", "/studio#records", "/rooms#members", "/views", "/logs", "/usage"
+        ]
+        assert 'aria-controls="console-settings"' in nav
+        assert 'href="/govern"' not in nav
+        settings = html.split('<dialog id="console-settings"', 1)[1].split("</dialog>", 1)[0]
+        directory = html.split('<div id="knowledge-directory" hidden>', 1)[1].split("</div>", 1)[0]
+        assert set(re.findall(r'<a [^>]*href="([^"]+)"', settings)) == {
+            "/assistant#persona", "/assistant#models", "/media", "/rooms", "/rehearsal", "/channels",
+            "/rooms/daily", "/rooms/memo", "/rooms/games", "/", "/traces", "/ops", "/internal"
+        }
+        assert set(re.findall(r'<a [^>]*href="([^"]+)"', directory)) == {
+            "/govern", "/records", "/reorganize", "/wiki", "/studio#lab", "/originals", "/lineage",
+            "/inbox", "/curator-runs"
+        }
         ids = re.findall(r'(?<![-\w])id="([^"]+)"', html)
         assert len(ids)==len(set(ids)), (path, [name for name in ids if ids.count(name)>1])
         assert html.count('src="/static/admin.js?v=') == 1

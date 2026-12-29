@@ -35,11 +35,14 @@
   {% set cs = snapshot.classification %}
   {% set run = snapshot.run %}
   {% set target_name = pr.name or pv.object_type_label or "未命名知识" %}
+  {% set action_names = {"create_object":"新增","update_object":"修改","archive_object":"归档"} %}
+  <article class="review-document" data-proposal="{{ pr.id }}" aria-labelledby="review-title">
+  <div class="review-reading">
   <div class="review-top">
     <a href="{{ inbox_url(origin_page,origin_view) }}" class="back-link" id="review-back" data-focus-id="{{ pr.id }}">{{ icon("back") }} 返回审核列表</a>
     {% if snapshot.activity and run %}
-      <a class="link" href="/govern?run={{ run.run_id | urlencode }}&amp;room={{ snapshot.activity.room }}&amp;account={{ snapshot.activity.account }}">查看管家执行记录 {{ icon("arrow") }}</a>
-    {% elif run %}<a class="link" href="/curator-runs/{{ run.run_id | urlencode }}">查看整理任务 {{ icon("arrow") }}</a>{% endif %}
+      <a class="link" href="/govern?run={{ run.run_id | urlencode }}&amp;room={{ snapshot.activity.room }}&amp;account={{ snapshot.activity.account }}">{{ icon("bot") }} 查看管家执行记录</a>
+    {% elif run %}<a class="link" href="/curator-runs/{{ run.run_id | urlencode }}">{{ icon("bot") }} 查看整理任务</a>{% endif %}
   </div>
   {% if snapshot.activity and snapshot.activity.partial and pr.pending %}
     <p class="notice">这份草案来自部分完成的任务。请核对后续批次有无撤销或更正，再决定是否批准。</p>
@@ -55,19 +58,18 @@
     <div class="review-column">
       <section class="panel">
         <div class="review-heading">
-          <h2>{{ target_name }}</h2><span class="review-status tag-{{ pr.review_status }}">{{ pr.status_label }}</span>
+          <h2 id="review-title" tabindex="-1">{{ target_name }}</h2><span class="review-status tag-{{ 'conflict' if cf else pr.review_status }}">{{ "待复核" if cf and pr.pending else pr.status_label }}</span>
         </div>
         <div class="review-meta">
-          <span class="badge">{{ pr.action_label }}</span>
-          {% if tg %}<span>{{ tg.type_label }} · 知识 #{{ tg.object_id }}</span>{% elif pv.object_type_label %}<span>{{ pv.object_type_label }}</span>{% endif %}
-          <span>提案 #{{ pr.id }}</span><time>{{ pr.created_at | ts }}</time>
+          <strong>{{ pv.scope_label or "未记录写入范围" }}</strong>
+          <span>{{ action_names.get(pr.action_type, pr.action_label) }}{% if tg %} · {{ tg.type_label }}{% elif pv.object_type_label %} · {{ pv.object_type_label }}{% endif %}</span>
+          <span>提案 #{{ pr.id }}</span>
         </div>
         <nav class="review-jumps" aria-label="跳到提案内容">
           <a href="#review-evidence">群聊证据 {{ snapshot.evidence | length }}</a>
           {% if snapshot.manual_draft or snapshot.recheck %}<a href="#review-trials">检索核对</a>{% endif %}
           <a href="#review-decision">影响与{{ "审核" if pr.pending else "记录" }}</a>
         </nav>
-        <div class="review-why"><h3>提案理由</h3>{{ value(pr.rationale or "未记录理由") }}</div>
         {% if pv.kind in ("create", "classification", "template") %}
           <h2>{{ "字段模板定义" if pv.kind == "template" else ("分类定义" if pv.kind == "classification" else "新增内容") }} <small>{{ pv.fields | length }} 项</small></h2>
           <dl class="review-fields">
@@ -76,16 +78,16 @@
             {% endfor %}
           </dl>
         {% elif pv.changes %}
-          <h2>修改对比 <small>{{ pv.changes | length }} 项</small></h2>
+          <h2>修改对比 <small>{{ (pv.changes[0].label or pv.changes[0].field) if pv.changes | length == 1 else (pv.changes | length ~ " 项") }}</small></h2>
           {% if pv.source == "current" %}
             <p class="muted">没有保存旧版本。以下旧值取自当前知识库。</p>
           {% endif %}
           {% for c in pv.changes %}
-            <h3 title="{{ c.field }}">{{ c.label or c.field }}</h3>
+            {% if pv.changes | length > 1 %}<h3 title="{{ c.field }}">{{ c.label or c.field }}</h3>{% endif %}
             <div class="review-change{% if c.current is defined %} review-three{% endif %}">
-              <div class="review-before"><b>旧值</b>{{ value(c.old) }}</div>
+              <div class="review-before"><b title="旧值">原有内容</b>{{ value(c.old) }}</div>
               {% if c.current is defined %}<div class="review-current"><b>当前版本</b>{{ value(c.current) }}</div>{% endif %}
-              <div class="review-after"><b>新值</b>{{ value(c.new) }}</div>
+              <div class="review-after"><b title="新值">建议改为</b>{{ value(c.new) }}</div>
             </div>
           {% endfor %}
         {% endif %}
@@ -96,6 +98,7 @@
         {% elif not pv.changes and not pv.fields %}
           <p class="note">{{ "批准后，这条知识将归档。" if pr.action_type == "archive_object" else "这条提案没有可展示的变更字段。" }}</p>
         {% endif %}
+        <div class="review-why"><h3>为什么这样改</h3>{{ value(pr.rationale or "未记录理由") }}</div>
         {% if snapshot.archive or cs or pv.kind == "template" %}<div class="review-divider"></div>{% endif %}
         {% if snapshot.archive %}
           <h2>归档影响</h2>
@@ -151,15 +154,14 @@
         {% if snapshot.archive %}<p class="notice">此次操作依据管理员选择的条目及其版本，不修改原群消息。</p>
         {% elif not snapshot.evidence %}<p class="notice">没有附上原消息，建议先核实来源。</p>{% endif %}
         {% for ev in snapshot.evidence %}
-          <details{% if loop.first %} open{% endif %}>
+          <details{% if loop.index <= 2 %} open{% endif %}>
             <summary>
               <span class="review-status{% if ev.evidence_role == 'contradict' %} tag-conflict{% endif %}">{{ ev.role_label }}</span>
-              <b>{{ ev.sender_display }}</b> <small>{{ ev.sent_at | ts }}</small>
+              <b>{{ ev.sender_display }}</b> <small>{{ ev.sent_at | ts }}{% if ev.group_label %} · {{ ev.group_label }}{% endif %}</small>
             </summary>
             <p class="review-quote">{{ ev.excerpt_text or "未保存摘录" }}</p>
-            <small>消息摘录 · {{ ev.excerpt_length }} 字{% if ev.group_label %} · {{ ev.group_label }}{% endif %}</small>
             {% if ev.missing %}<p class="notice">库中找不到原消息，暂时无法核对。</p>{% endif %}
-            <details class="review-raw"><summary>消息标识</summary><div class="review-ref">消息 {{ ev.msg_uid }} · {{ ev.sender_display }}{% if ev.show_wxid %}（{{ ev.show_wxid }}）{% endif %}</div></details>
+            <details class="review-raw"><summary>消息标识</summary><div class="review-ref">消息 {{ ev.msg_uid }} · {{ ev.sender_display }}{% if ev.show_wxid %}（{{ ev.show_wxid }}）{% endif %} · 摘录 {{ ev.excerpt_length }} 字</div></details>
           </details>
         {% endfor %}
       </section>
@@ -243,31 +245,21 @@
       </section>
       {% endif %}
     </div>
-    <div class="review-column review-sticky" id="review-decision" tabindex="-1">
+    <div class="review-column" id="review-decision" tabindex="-1">
       <section class="panel">
         <h2>影响范围</h2>
         <dl class="review-info">
-          <dt>写入范围</dt><dd>{{ pv.scope_label or "未记录" }}</dd>
+          <dt>写入范围</dt><dd>{{ pv.scope_label or "未记录" }}{% if pv.scope_id %} · 范围 #{{ pv.scope_id }}{% endif %}</dd>
           <dt>变更</dt><dd>{{ pr.action_label }}</dd>
+          <dt>提案时间</dt><dd><time>{{ pr.created_at | ts }}</time></dd>
           {% if pr.base_version is not none %}<dt>提案依据</dt><dd>v{{ pr.base_version }}</dd>{% endif %}
           {% if tg %}
             <dt>当前版本</dt>
-            <dd>v{{ tg.version }} · <a href="/lineage/{{ tg.object_id }}" class="review-inline">来源与修订</a></dd>
+            <dd>v{{ tg.version }} · 知识 #{{ tg.object_id }} · <a href="/lineage/{{ tg.object_id }}" class="review-inline">来源与修订</a></dd>
           {% endif %}
           {% if run %}<dt>整理任务</dt><dd><a href="/curator-runs/{{ run.run_id | urlencode }}" class="review-inline">{{ run.created_at | ts }}</a></dd>{% endif %}
         </dl>
-        {% if pr.pending %}
-          <div class="review-divider"></div>
-          {% if cf %}<p class="review-conflict">版本已变化，无法直接批准。</p>{% else %}
-          <p class="muted">批准会写入知识库。拒绝只更新提案状态。</p>
-          {% endif %}
-          <div class="review-actions" data-description="#{{ pr.id }} · {{ pr.action_label }} · {{ target_name }} · {{ pv.scope_label or '范围未记录' }}">
-            <button class="btn" type="button" id="inbox-reject" data-proposal="{{ pr.id }}">拒绝</button>
-            {% set approve_labels = {"retire_classification":"批准停用分类","publish_classification":"批准发布分类","merge_classification":"批准合并分类","split_classification":"批准拆分分类","retire_field_template":"批准停用字段模板","publish_field_template":"批准发布字段模板","apply_reorganization":"批准应用重组","revert_reorganization":"批准补偿撤销"} %}
-            {% set approve_label = "批准归档" if snapshot.archive else approve_labels.get(pr.action_type, "批准这条") %}
-            <button class="btn btn-primary" type="button" id="inbox-approve" data-proposal="{{ pr.id }}"{% if snapshot.archive %} data-archive="true"{% endif %}{% if cf %} disabled{% endif %}>{{ approve_label }}</button>
-          </div>
-        {% elif pr.reviewed_at %}
+        {% if not pr.pending and pr.reviewed_at %}
           <div class="review-divider"></div>
           <h3>审核记录</h3>
           <small>{{ pr.reviewed_by or "未记录审核人" }} · {{ pr.reviewed_at | ts }}</small>
@@ -296,28 +288,46 @@
       </section>
     </div>
   </div>
+  </div>
+  {% if pr.pending %}
+    <footer class="review-bar">
+      {% if cf %}<p class="review-conflict">版本已变化，无法直接批准。</p>{% else %}
+        <p>写入范围 <b>{{ pv.scope_label or "未记录" }}</b>{% if pv.scope_id %} · #{{ pv.scope_id }}{% endif %}</p>
+      {% endif %}
+      <div class="review-actions" data-description="#{{ pr.id }} · {{ pr.action_label }} · {{ target_name }} · {{ pv.scope_label or '范围未记录' }}{% if pv.scope_id %}（范围 #{{ pv.scope_id }}）{% endif %}">
+        <button class="btn" type="button" id="inbox-reject" data-proposal="{{ pr.id }}">拒绝</button>
+        {% set approve_labels = {"create_object":"批准新增","update_object":"批准修改","retire_classification":"批准停用分类","publish_classification":"批准发布分类","merge_classification":"批准合并分类","split_classification":"批准拆分分类","retire_field_template":"批准停用字段模板","publish_field_template":"批准发布字段模板","apply_reorganization":"批准应用重组","revert_reorganization":"批准补偿撤销"} %}
+        {% set approve_label = "批准归档" if snapshot.archive else approve_labels.get(pr.action_type, "批准这条") %}
+        <button class="btn btn-primary" type="button" id="inbox-approve" data-proposal="{{ pr.id }}"{% if snapshot.archive %} data-archive="true"{% endif %}{% if cf %} disabled{% endif %}>{{ approve_label }}</button>
+      </div>
+    </footer>
+  {% endif %}
+  </article>
 {% else %}
   {% set page = snapshot.page %}
   {% set pages = snapshot.pages %}
   {% set run = snapshot.latest_run %}
   {% set view = snapshot.view %}
   {% set selectable = snapshot.rows | selectattr("selectable") | list %}
-  <div class="review-tools">
-    <form class="review-find" role="search" id="inbox-find" autocomplete="off">
-      {{ icon("search") }}
-      <input type="search" id="inbox-filter" aria-label="筛选本页提案，输入井号和编号可直接打开" placeholder="筛选本页 · 输入 #编号直达提案" maxlength="100">
-      <button type="submit" hidden>打开</button>
-    </form>
-    <a class="btn" href="/curator-runs">{{ icon("bot") }} 查看整理记录</a>
-  </div>
+  {% set action_names = {"create_object":"新增","update_object":"修改","archive_object":"归档"} %}
+  <div class="review-desk">
   <section class="panel review-list" data-view="{{ view }}" data-page="{{ page }}">
+    <div class="review-tools">
+      <strong>{{ "已处理" if view == "handled" else "审核队列" }} · {{ snapshot.total | num }}</strong>
+      <a class="link" href="/curator-runs">{{ icon("bot") }} 整理记录</a>
+    </div>
     <div class="review-tabs" role="navigation" aria-label="按审核状态筛选">
-      {% for key, label in [("open","全部待处理"),("pending","待审提案"),("conflict","版本冲突"),("handled","已处理")] %}
-        <a href="/inbox{% if key != 'open' %}?view={{ key }}{% endif %}" {% if view == key %}aria-current="page"{% endif %}>
+      {% for key, label, desc in [("open","待处理","全部待处理"),("pending","待审","待审提案"),("conflict","冲突","版本冲突"),("handled","已处理","已处理")] %}
+        <a href="/inbox{% if key != 'open' %}?view={{ key }}{% endif %}" title="{{ desc }}" {% if view == key %}aria-current="page"{% endif %}>
           {{ label }} <span>{{ snapshot.counts[key] | num }}</span>
         </a>
       {% endfor %}
     </div>
+    <form class="review-find" role="search" id="inbox-find" autocomplete="off">
+      {{ icon("search") }}
+      <input type="search" id="inbox-filter" aria-label="筛选本页提案，输入井号和编号可直接打开" placeholder="筛选本页或输入 #编号" maxlength="100">
+      <button type="submit" hidden>打开</button>
+    </form>
     <div class="review-found" id="inbox-matches" role="status" hidden></div>
     {% if snapshot.rows %}
       {% if selectable %}
@@ -325,12 +335,13 @@
           {% set withdrawals = selectable | selectattr("action_type", "equalto", "archive_object") | list %}
           <label><input type="checkbox" id="inbox-select-all" autocomplete="off"> {{ "全选本页非归档项" if withdrawals else "全选本页可批准项" }}</label>
           {% if withdrawals %}<small>归档须单独勾选</small>{% endif %}
-          <small id="inbox-selected-count" aria-live="polite">已选 0 条</small>
+          <small id="inbox-selected-count" aria-live="polite"></small>
           <button class="btn btn-primary" type="button" id="inbox-approve-selected" disabled>批准所选</button>
         </div>
         <div id="inbox-batch-result" role="status" tabindex="-1"></div>
       {% endif %}
-      <table class="review-table review-queue">
+      <div class="review-scroll">
+      <table class="review-table review-queue" aria-label="审核队列">
         <thead><tr>
           <th>提案</th><th>写入范围</th><th>证据</th><th>创建时间</th><th>状态</th>
         </tr></thead>
@@ -340,23 +351,24 @@
             <td><div class="review-pick">
               {% if row.selectable %}
                 <input type="checkbox" name="proposal" aria-label="选择提案 #{{ row.id }}" autocomplete="off" value="{{ row.id }}"{% if row.action_type == "archive_object" %} data-archive="true"{% endif %}
-                       data-description="#{{ row.id }} · {{ row.action_label }} · {{ row.target_display }} · {{ row.scope_label }}">
+                       data-description="#{{ row.id }} · {{ row.action_label }} · {{ row.target_display }} · {{ row.scope_label }}{% if row.scope_id %}（范围 #{{ row.scope_id }}）{% endif %}">
               {% endif %}
               <div>
                 <a id="proposal-{{ row.id }}" class="review-subject" href="/inbox/{{ row.id }}{% if page > 1 or view != 'open' %}?page={{ page }}&amp;view={{ view }}{% endif %}">{{ row.target_display }}</a>
-                <small>#{{ row.id }} · {{ row.action_label }}{% if row.target_hint %} · {{ row.target_hint }}{% endif %}{% if row.base_version is not none %} · v{{ row.base_version }}{% endif %}</small>
+                <small class="review-row-meta">{{ row.action_label }}{% if row.target_hint %} · {{ row.target_hint }}{% endif %} · #{{ row.id }}{% if row.base_version is not none %} · v{{ row.base_version }}{% endif %}</small>
                 {% if row.rationale_preview %}<span class="review-preview">{{ row.rationale_preview }}</span>{% endif %}
                 {% if row.conflict_line %}<span class="review-conflict">{{ row.conflict_line }}</span>{% endif %}
               </div>
             </div></td>
-            <td>{{ row.scope_label }}{% if row.run_id %}<small><a class="review-inline" title="{{ row.run_id }}" href="/curator-runs/{{ row.run_id | urlencode }}">查看整理任务</a></small>{% endif %}</td>
+            <td>{{ row.scope_label or "范围未记录" }}{% if row.scope_id %} · #{{ row.scope_id }}{% endif %}{% if row.run_id %}<small><a class="review-inline" title="{{ row.run_id }}" href="/curator-runs/{{ row.run_id | urlencode }}">整理任务</a></small>{% endif %}</td>
             <td class="num">{{ row.evidence_count | num }}</td>
             <td><time>{{ row.created_at | ts }}</time></td>
-            <td><span class="review-status tag-{{ 'conflict' if row.conflict_line else row.review_status }}">{{ "待复核" if row.review_status == "pending" and row.conflict_line else row.status_label }}</span></td>
+            <td><span class="review-status tag-{{ 'conflict' if row.conflict_line else row.review_status }}">{{ "待复核" if row.review_status == "pending" and row.conflict_line else (action_names.get(row.action_type, row.action_label) if row.review_status == "pending" else row.status_label) }}</span></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
+      </div>
       <div class="review-pages">
         <small>共 {{ snapshot.total | num }} 条 · 第 {{ page }}/{{ pages }} 页</small>
         {% if page > 1 %}<a class="btn" href="{{ inbox_url(page - 1,view) }}">上一页</a>{% endif %}
@@ -381,8 +393,14 @@
       </div>
     {% endif %}
   </section>
+  {% if snapshot.rows %}
+    <section id="inbox-reader" aria-label="审核详情" aria-busy="false">
+      <p class="review-placeholder" role="status">选择左侧提案，核对改动和依据。</p>
+    </section>
+  {% endif %}
+  </div>
 {% endif %}
-{% if not error and ((mode == "detail" and (snapshot.proposal.pending or (snapshot.archive and snapshot.archive.restorable))) or (mode != "detail" and selectable)) %}
+{% if not error and ((mode == "detail" and (snapshot.proposal.pending or (snapshot.archive and snapshot.archive.restorable))) or (mode != "detail" and snapshot.rows)) %}
   <dialog class="review-confirm" id="review-confirm" aria-labelledby="review-question">
     <h2 id="review-question"></h2>
     <p id="review-impact"></p>

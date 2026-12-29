@@ -165,11 +165,11 @@ def _catalog(conn, bucket, *, with_rules=False):
     return items
 
 
-def catalog(log, bucket):
+def catalog(log, bucket, *, with_rules=False):
     """包括已停用的视图。两项内置视图固定在前，其余按创建顺序排列。"""
     _check(bucket)
     with _open(log) as conn:
-        return list(_catalog(conn, bucket).values())
+        return list(_catalog(conn, bucket, with_rules=with_rules).values())
 
 
 def active_definitions(log, bucket):

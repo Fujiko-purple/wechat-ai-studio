@@ -10,25 +10,31 @@ import hashlib
 import json
 import re
 
+from ..core.logging import public_text, redact_contacts
 from ..ontology import classification_registry as classes
 from ..ontology import field_templates as templates
 from ..ontology import records, repo
-from . import classification_tools, record_tools, activity, reading_coverage
+from . import classification_tools, record_tools, activity, reading_coverage, views
 from .manifest import Problem, authorize
 from .workspace import binding
 
 VERSION = 1
-READ_TOOLS = frozenset({"read_classifications", "read_field_templates", "read_records", "read_material"})
+MATERIAL_TOOLS = frozenset({"read_classifications", "read_field_templates", "read_records", "read_material"})
+READ_TOOLS = MATERIAL_TOOLS | {"compare_classifications"}
 WRITE_TOOLS = frozenset({"propose_classification", "suggest_classification_change",
     "propose_field_template", "suggest_field_template_change", "propose_record",
     "propose_classification_merge", "propose_classification_split", "propose_reorganization"})
 TOOLS = {"read_classifications": "查阅正式分类", "read_field_templates": "查阅字段模板",
+    "compare_classifications": "对比正式分类",
     "read_records": "查阅结构化记录", "read_material": "完整阅读知识材料", "propose_classification": "准备正式分类工作稿",
     "suggest_classification_change": "准备分类状态变更", "propose_field_template": "准备模板工作稿",
     "suggest_field_template_change": "准备模板状态变更", "propose_record": "准备记录工作稿",
     "propose_classification_merge": "准备分类合并", "propose_classification_split": "准备分类拆分",
     "propose_reorganization": "准备知识重组"}
 _SPECS = {s["name"]: copy.deepcopy(s) for s in (*classification_tools.TOOL_SPECS, *record_tools.TOOL_SPECS)}
+_SPECS["compare_classifications"] = {"name": "compare_classifications", "parameters": (
+    {"name": "left_id", "type": "integer", "required": True},
+    {"name": "right_id", "type": "integer", "required": True})}
 _SPECS["read_material"] = {"name": "read_material", "parameters": (
     {"name": "kind", "type": "string", "required": True},
     {"name": "id", "type": "integer", "required": True},
@@ -41,7 +47,7 @@ for _name, _spec in _SPECS.items():
         _spec["parameters"] = (*_spec["parameters"], {"name": "evidence_msg_uids", "type": "array", "required": False})
 _SPECS["propose_record"]["parameters"] = (*_SPECS["propose_record"]["parameters"],
     {"name": "observed_version", "type": "integer", "required": False})
-for _name in READ_TOOLS:
+for _name in MATERIAL_TOOLS:
     _params = list(_SPECS[_name]["parameters"])
     for _param in ("offset", "limit"):
         if not any(p["name"] == _param for p in _params):
@@ -57,6 +63,10 @@ read_records只读取类型为record的结构化记录；普通词条、作品�
 分类与模板状态操作 mode=retire/restore，恢复给 restore_from_version。
 模型不能设置 confirmed、preview_token、scope、account、group 或运行审批。
 正式目录支持 limit/offset；按返回 next_offset 继续读取，未返回的条目不能当作已读。
+对比本群两项生效中的正式分类，先用 read_classifications 完整读取两项（过长时用 read_material 补齐），
+再调用 compare_classifications {"left_id":第一个class_id,"right_id":第二个class_id}。只用本次已读的正式分类编号。
+shared、left_only、right_only 各含数量及至多3个样本。共同归类不代表存在直接关系，样本不算读过正文，
+不能作为合并、修改或发布依据。不得使用试分、视图编号或停用分类。
 长材料用 read_material {"kind":"object","id":实际编号}；正式分类kind=classification，字段模板kind=field_template。
 按返回的fields清单选择field，并以version、next_offset接续；不填field会选下一个未完整读取字段。
 文本字段按原字符分段，结构化值以固定JSON分段。context_fields是本次同时完整返回的短字段；摘要不代替正文。
@@ -200,6 +210,7 @@ class Workbench:
         self.reading_identity = binding(world, scope)
         self.coverage = reading_coverage.CoverageLedger()
         self.pending_readings = {}
+        self.compared_heads = {}
 
     def _check(self):
         if self.guard:
@@ -502,6 +513,53 @@ class Workbench:
                 self.reads.pop((snap.get("kind"), snap.get("id")), None)
         return self.reading_progress()
 
+    def verify_comparisons(self):
+        """Recheck the observed heads even if a model returns a conclusion after a concurrent edit."""
+        if not self.compared_heads:
+            return
+        self._check()
+        for key, observed in self.compared_heads.items():
+            try:
+                current = _snapshot(self.world, self.scope, "classification", key)
+            except classes.ClassificationError:
+                current = None
+            if current != observed:
+                raise Problem("对比中的正式分类已变化，请重新核对。", 409)
+
+    def _compare_classifications(self, args):
+        if set(args) != {"left_id", "right_id"}:
+            raise Problem("请只提供 left_id 和 right_id 两个正式分类编号。")
+        pair = args["left_id"], args["right_id"]
+        if any(type(cid) is not int or not 0 < cid < 2**53 for cid in pair) or pair[0] == pair[1]:
+            raise Problem("需要两个不同的正式分类正整数编号。")
+        observed = {cid: self.reads.get(("classification", cid)) for cid in pair}
+        if not all(observed.values()):
+            raise Problem("请先用 read_classifications 完整读取本群两项正式分类，过长时用 read_material 补齐。")
+        groups, enabled, incomplete = views.published_members(self.world, self.scope, pair=pair)
+        if incomplete or any(cid not in groups or groups[cid]["version"] != observed[cid]["version"] for cid in pair):
+            raise Problem("分类已变化、已停用或命中资料不完整，无法对比，请重新核对。", 409)
+        self.compared_heads.update(observed)
+        self.verify_comparisons()
+
+        def head(cid):
+            group = groups[cid]
+            return dict(class_id=cid, name=redact_contacts(activity.safe_text(group["name"])), version=group["version"],
+                        count=len(group["members"]))
+
+        def section(ids, cid):
+            samples = []
+            for oid in sorted(ids)[:3]:
+                row = groups[cid]["matches"][oid]
+                title = redact_contacts(public_text(activity.safe_text(row["title"])))
+                samples.append(dict(object_id=oid, kind=row["kind"], title=" ".join(title.split())[:64]))
+            return dict(count=len(ids), samples=samples)
+
+        left, right = (groups[cid]["members"] for cid in pair)
+        return dict(left=head(pair[0]), right=head(pair[1]), shared=section(left & right, pair[0]),
+                    left_only=section(left - right, pair[0]), right_only=section(right - left, pair[1]),
+                    classification_search_enabled=enabled,
+                    note="仅对比当前可见的词条、群梗、作品、章节和记录。交集不代表直接关系，样本不计已读，不能作为发布依据。")
+
     def read(self, tool, args):
         self._check()
         if tool not in READ_TOOLS:
@@ -510,6 +568,8 @@ class Workbench:
             return self.read_material(args)
         if not isinstance(args, dict):
             raise Problem("读取参数必须是对象。")
+        if tool == "compare_classifications":
+            return self._compare_classifications(args)
         args = dict(args)
         offset = _id(args.pop("offset", 0), "目录偏移", zero=True)
         limit = _id(args.pop("limit", 10), "目录条数")

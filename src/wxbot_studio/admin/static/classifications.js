@@ -4,7 +4,8 @@
 
   const root = document.getElementById("classification-workspace");
   const toggle = document.getElementById("classification-toggle");
-  if (!root || !toggle || !window.AdminUI) return;
+  const scopeSelect = document.getElementById("scope");
+  if (!root || !toggle || !scopeSelect || !window.AdminUI) return;
 
   const KINDS = [
     { value: "entity", label: "entity 词条" },
@@ -82,7 +83,7 @@
   function freshReferences() { return { seq: 0, status: "idle", options: [], error: "" }; }
   function blankState(open) {
     return {
-      open: !!open, ticket: 0, opSeq: 0, groups: [], group: null, catalog: null, schemaReady: false,
+      open: !!open, ticket: 0, opSeq: 0, group: null, catalog: null, schemaReady: false,
       catalogBusy: false, settingsBusy: false, historySeq: 0, history: null,
       editor: freshEditor(), preview: null, previewBusy: false, submitBusy: false, repreviewBusy: false,
       previewKind: null, failedPreview: null, restoreIntent: null, review: freshReview(), notice: null, retire: null,
@@ -99,15 +100,25 @@
     if (err && err.name === "TypeError") return "暂时无法连接管理台，请检查本机服务后重试。";
     return "操作未完成，请稍后重试。";
   }
+  function denyScope(error) {
+    if (!state.group || ![401,403].includes(error.status)) return false;
+    const { account, room } = state.group;
+    scopeSelect.dispatchEvent(new CustomEvent("views:denied", { detail: { account, room, error } }));
+    return true;
+  }
   function api(name, body) {
     if (!state.group) {
       const missing = new Error("scope missing");
       missing.payload = { error: "尚未选定当前账号与群，请重新读取范围。" };
       return Promise.reject(missing);
     }
+    const owner = state;
     return AdminUI.api("/api/views/" + name, {
       method: "POST",
       json: Object.assign({}, body || {}, { account: state.group.account, room: state.group.room })
+    }).catch(error => {
+      if (state === owner) denyScope(error);
+      throw error;
     });
   }
 
@@ -489,21 +500,13 @@
     focusEl(toggle);
   }
 
-  function waitForScopeIndex(at, op, timeoutMs) {
-    const started = Date.now();
-    return new Promise(resolve => {
-      function check() {
-        if (stale(at, op)) { resolve(null); return; }
-        const select = byId("scope");
-        if (select && !select.disabled) {
-          const n = asInt(select.value);
-          if (n !== null && n >= 0 && n < state.groups.length) { resolve(n); return; }
-        }
-        if (Date.now() - started >= timeoutMs) { resolve(null); return; }
-        setTimeout(check, 40);
-      }
-      check();
-    });
+  // Never apply the index of a previously fetched options list to a new list.
+  // views.js owns the selection. Every API request reauthorizes these exact IDs.
+  function selectedScope() {
+    const account = asPos(scopeSelect.dataset.account);
+    const room = asPos(scopeSelect.dataset.room);
+    if (scopeSelect.disabled || account === null || room === null) return null;
+    return { account, room, name: byId("group-name").textContent, owner: byId("owner").textContent };
   }
 
   async function reloadCurrentScope() {
@@ -519,38 +522,11 @@
     mountSkeleton();
     root.setAttribute("aria-busy", "true");
     focusEl(byId("cls-page-title"));
-    let data;
-    try {
-      data = await AdminUI.api("/api/govern/options", { method: "POST", json: {} });
-    } catch (err) {
-      if (stale(at, op)) return;
-      showFatal("无法读取账号与群范围：" + apiError(err) + " 请稍后重试。");
+    state.group = selectedScope();
+    if (!state.group) {
+      closeWorkspace();
       return;
     }
-    if (stale(at, op)) return;
-    state.groups = isObj(data) && Array.isArray(data.groups) ? data.groups : [];
-    if (!state.groups.length) {
-      showFatal("当前没有可管理的账号与群。请先在知识库左侧确认范围授权，再重新读取。");
-      return;
-    }
-    const index = await waitForScopeIndex(at, op, 6000);
-    if (stale(at, op)) return;
-    if (index === null) {
-      showFatal("还未能读取左侧当前选择的账号与群。请先在左侧选定范围，再点“重新读取”。");
-      return;
-    }
-    const raw = state.groups[index];
-    const account = isObj(raw) ? asPos(raw.account) : null;
-    const room = isObj(raw) ? asPos(raw.room) : null;
-    if (account === null || room === null) {
-      showFatal("当前范围缺少有效的账号或群编号，请重新选择后再读取。");
-      return;
-    }
-    state.group = {
-      account, room,
-      name: typeof raw.name === "string" && raw.name ? raw.name : "未命名群",
-      owner: typeof raw.owner === "string" && raw.owner ? raw.owner : "当前账号"
-    };
     state.catalogBusy = true;
     let catalogData;
     try {
@@ -1256,6 +1232,7 @@
       data = await AdminUI.api("/api/records/catalog", { method: "POST", json: { account, room } });
     } catch (err) {
       if (state !== owner || !state.open || state.ticket !== at || state.refs !== refs || refs.seq !== seq) return;
+      if (denyScope(err)) return;
       refs.options = [];
       refs.status = "error";
       refs.error = apiError(err);
@@ -2920,10 +2897,16 @@
       if (state.open) closeWorkspace();
       else openWorkspace();
     });
-    const scopeSelect = byId("scope");
-    if (scopeSelect) scopeSelect.addEventListener("change", () => {
+    let launch = new URLSearchParams(location.search).get("classifications") === "1";
+    function scopeChanged() {
+      toggle.disabled = !selectedScope();
+      if (toggle.disabled) return closeWorkspace();
       if (state.open) reloadCurrentScope();
-    });
+      else if (launch) openWorkspace();
+      launch = false;
+    }
+    scopeSelect.addEventListener("views:scope", scopeChanged);
+    scopeChanged();
     root.addEventListener("click", onRootClick);
     root.addEventListener("input", onRootInput);
     root.addEventListener("change", onRootChange);
